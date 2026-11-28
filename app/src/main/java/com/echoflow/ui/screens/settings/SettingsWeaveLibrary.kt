@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.TextButton
@@ -49,10 +52,11 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
         val scope = rememberCoroutineScope()
         // a widget tap asked for this block (05 §16.6): open it, then let the request go
         val request by WeaveWidgets.openRequest.collectAsState()
-        var opening by remember { mutableStateOf<String?>(null) }
+        // each tap is its own request object, so a second tap for the same block opens it again
+        var opening by remember { mutableStateOf<WeaveWidgets.OpenRequest?>(null) }
         LaunchedEffect(request) {
-            val id = request ?: return@LaunchedEffect
-            if (id.isNotEmpty()) opening = id
+            val r = request ?: return@LaunchedEffect
+            if (r.libraryId.isNotEmpty()) opening = r
             WeaveWidgets.openRequest.value = null
         }
         // pinning a block whose queries use tools asks first whether its widget may run them (05 §16.3)
@@ -89,8 +93,16 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 rows.forEach { row ->
                     var open by remember(row.id) { mutableStateOf(false) }
-                    LaunchedEffect(opening) { if (opening == row.id) open = true }
-                    OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    val inView = remember(row.id) { BringIntoViewRequester() }
+                    LaunchedEffect(opening) {
+                        if (opening?.libraryId != row.id) return@LaunchedEffect
+                        open = true
+                        // after the expanded block has laid out, scroll the card into view
+                        withFrameNanos { }
+                        withFrameNanos { }
+                        inView.bringIntoView()
+                    }
+                    OutlinedCard(Modifier.fillMaxWidth().bringIntoViewRequester(inView), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Row(Modifier.fillMaxWidth().padding(start = Spacing.base, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(TokenResolver.icon(row.icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                             Text(row.title, Modifier.weight(1f).padding(start = Spacing.s), style = MaterialTheme.typography.titleSmall)
