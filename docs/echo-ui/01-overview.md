@@ -1737,16 +1737,21 @@ harness follows the build instead of gating it; Weave keeps its own token names,
 the app's `Spacing` and `Shapes`.
 
 
+All seven are settled as of spec 1.10.
+
 1. **Names.** Settled: the engine is **Echo UI**, the setting is **Intelligent UI**, and the levels
-   are Off / Balanced / Immersive. Open: should the `weave` fence and language name stay as an
-   internal codename, or become `echoui`?
-2. **Default tier for flagship models** — start every top model at tier 2 and let evals promote to
-   3/4, or trust tier 3 from day one?
-3. **`!ask` cost UX** — show a per-block spend indicator, or only a monthly summary?
+   are Off / Balanced / Immersive. Settled in spec 1.10: the `weave` fence and language name stay
+   as they are. Models see only the fence, and renaming it would orphan every block already in
+   chat history.
+2. **Default tier for flagship models** — Settled in spec 1.10: every model starts at tier 2 or
+   lower, and only an eval run promotes it to 3 or 4 (05 §10.1). Users can still raise a model
+   with the per-model override (05 §10.3).
+3. **`!ask` cost UX** — Settled in spec 1.10: no spend indicator and no monthly summary. The cost
+   guard (05 §8.4, one request in flight and 20 per block per hour) is the only cost UX.
 4. **Maps provider** — Settled in spec 1.6: OpenStreetMap through osmdroid, keyless and consistent
    with the "no account" identity (04 §10).
 5. **QuickJS** — Settled in spec 1.5: shipped in the APK (quickjs-kt, ~1 MB per ABI; 03 §10.12).
-6. **Library sync** — kept blocks are local-only today; export/import via `.weave` covers backup.
-   Anything more needs a decision about EchoFlow's no-backend principle.
+6. **Library sync** — Settled in spec 1.10: kept blocks stay local-only, in keeping with the
+   no-backend principle. Export and import via `.weave` cover backup and moving to another device.
 7. **Widget scope** — Settled in spec 1.9: the full Glance profile ships in Phase 3, with
    background `every` and `query` refresh (05 §16).
