@@ -15,7 +15,9 @@ are verified instead: `T-410` (popups, on the emulator) and `T-450` (process dea
 **Release runs.** Two tests are larger on a release run than on every build: `T-401` renders 3
 random argument sets per component on every build and 200 with `-Dweave.fuzzSets=200`; `T-408`
 renders monochrome light at font scale 1.0 on every build and the full matrix with
-`-Dweave.themeMatrix=true` (record the goldens with `recordRoborazziDebug`). A test
+`-Dweave.themeMatrix=true` (record the goldens with `recordRoborazziDebug`). On the JVM, `T-401`
+leaves out `Markdown` and `Code`, whose Markdown parser is a native ARM library; they are fuzzed in
+an instrumented run on a device or emulator. A test
 **applies to a build only when everything it exercises ships in that build**: every component, mark
 and action it names has a renderer or handler in the build's registry (05 §3.3), and every feature
 it relies on (`!ask`, `lazy`, `query`, `frame`, Weave-JSON, the per-chat override, …) is in a phase
@@ -321,7 +323,7 @@ lists diagnostic codes in order.
 | T-460 | Effects can't do outbound actions (T-275). |
 | T-461 | Max blocks: Balanced level, reply with 2 blocks → second renders as a code fence. |
 | T-462 | Existing blocks still render and work after switching the level to Off. |
-| T-463 | Room migration N → N + 1 (05 §9.2; N = `AppDatabase.version` when shipped) passes `MigrationTestHelper` (like the existing migration tests). |
+| T-463 | Room migration N → N + 1 (05 §9.2; N = `AppDatabase.version` when shipped) passes a JVM migration test like the existing ones: the previous version's tables, the migration run on them, data kept and the new tables usable. (Room's `MigrationTestHelper` needs a device; the exported schema JSON is checked by Room at build time.) |
 | T-464 | History to model: a block whose `$rate` was moved to 9.1 is sent as its current canonical source followed by `# state {"rate":9.1}` inside the fence. No `<weave-state>` tag appears anywhere. |
 | T-464b | 250 changed states named `s000`…`s249`: the state line is ≤ 2,000 characters, keeps a prefix of keys in declaration order with `"…"` values, and ends with `"…":"+<n> more"` where `<n>` is the number dropped. |
 | T-465 | Debug build: reading a binding from `Dispatchers.Default` throws; chart downsampling receives a `WValue` list and never calls the evaluator. |

@@ -673,8 +673,9 @@ SharedPreferences key `echoui_tier_override_<modelId>` as an int, absent = autom
 
 For each model, keep a rolling record (SharedPreferences `echoui_quality_<modelId>`, a JSON array of
 the last 10 blocks' error counts, counting each error that removed a statement or produced an error
-chip). If the average exceeds 2.0, the automatic tier is lowered by one for 7 days
-(`echoui_downgrade_until_<modelId>` = epoch ms). User overrides are never downgraded.
+chip). Once the record holds at least 5 blocks, an average above 2.0 lowers the automatic tier by
+one for 7 days (`echoui_downgrade_until_<modelId>` = epoch ms) and starts a fresh record; fewer than
+5 blocks are too few to judge a model by. User overrides are never downgraded.
 
 ---
 
