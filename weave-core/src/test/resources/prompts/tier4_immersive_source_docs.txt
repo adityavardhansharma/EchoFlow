@@ -142,7 +142,7 @@ root = Card(gap: m) [
     area(x: "year", y: "principal", tone: primary, stack: true),
     area(x: "year", y: "interest", tone: tertiary, stack: true)
   ],
-  Button("Compare banks", icon: "compare_arrows", onTap: !say("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years"))
+  Button("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years", icon: "compare_arrows", onTap: !say("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years"))
 ]
 monthly = emi($principal, $rate / 100, $years)
 on change($years) -> !haptic(tick)

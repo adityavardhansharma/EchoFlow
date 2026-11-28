@@ -55,6 +55,10 @@ class EvalContext(
      * the record `{value, loading, error, at}`; null when the host runs no queries.
      */
     val queryValue: (stmt: String, tool: String, args: WValue, everyMs: Long?) -> WValue? = { _, _, _, _ -> null },
+    /** Runs tier 4 `js fn` bodies for this block (03 §10.12); null = no engine, calls are `null`. */
+    val js: JsHost? = null,
+    /** Called with a `js fn` failure the block doesn't show (a throw, bad JSON), for logging. */
+    val onJsError: (name: String, message: String) -> Unit = { _, _ -> },
 ) {
     fun device() = WRec.of(
         "width" to WSym(deviceWidth), "landscape" to WBool.of(landscape), "dark" to WBool.of(dark),
@@ -309,13 +313,46 @@ class Evaluator(
         CallKind.FUNCTION -> function(c, scope)
     }
 
+    /**
+     * A `js fn` call (03 §10.12). Below tier 4 the checker refused it (`jsAllowed`), so it is `null`.
+     * Arguments go in as JSON and the result comes back through [StateCodec.decode]; values JSON
+     * can't carry (nodes, actions, functions) arrive as their placeholder strings.
+     */
+    private fun jsCall(fd: com.echoflow.weave.core.parse.FnDecl, c: Call, scope: Scope): WValue =
+        jsInvoke(fd, c.leads.map { eval(it, scope) }, c.span)
+
+    /** Time this evaluation has spent in `js fn` calls; past [Limits.JS_EVAL_MS] the rest are `null`. */
+    private var jsNanos = 0L
+    private var jsBudgetReported = false
+
+    private fun jsInvoke(fd: com.echoflow.weave.core.parse.FnDecl, args: List<WValue>, span: Span): WValue {
+        val source = fd.js?.takeIf { fd.jsAllowed } ?: return WNull
+        val host = ctx.js ?: return WNull
+        if (jsNanos > Limits.JS_EVAL_MS * 1_000_000L) {
+            if (!jsBudgetReported) { report(Diag.budget(span, fd.name, currentStmt())); jsBudgetReported = true }
+            return WNull
+        }
+        // only the arguments supplied: a missing one is `undefined` in JavaScript, not `null`
+        val argsJson = args.take(fd.params.size).joinToString(",", "[", "]") {
+            com.echoflow.weave.core.program.StateCodec.encode(it, ctx.formatter.zone)
+        }
+        val start = System.nanoTime()
+        val r = runCatching { host.call(fd.name, fd.params, source, argsJson) }.getOrElse { JsResult.Error(it.message ?: "failed") }
+        jsNanos += System.nanoTime() - start
+        return when (r) {
+            is JsResult.Ok -> com.echoflow.weave.core.program.StateCodec.decode(r.json)
+            is JsResult.Limit -> { report(Diag.budget(span, fd.name, currentStmt())); WNull }
+            is JsResult.Error -> { ctx.onJsError(fd.name, r.message); WNull }
+        }
+    }
+
     private fun function(c: Call, scope: Scope): WValue {
         // locals (lambda/fn params, event vars) first, then user fns, then built-ins (02 §6.1)
         scope.lookup(c.callee)?.let { v ->
             return if (v is WFn) callFn(v, c.leads.map { eval(it, scope) }) else { report(Diag.notCallable(c.span, c.callee)); WNull }
         }
         program.functions[c.callee]?.let { fd ->
-            if (fd.body == null) return WNull // js fn: tier 4 only
+            if (fd.body == null) return jsCall(fd, c, scope)
             return callFn(WFn(fd.params, fd.body, null, fd.span, name = fd.name), c.leads.map { eval(it, scope) })
         }
         if (c.callee in program.bindings) {
@@ -386,7 +423,9 @@ class Evaluator(
             val spec = catalog.full.function(b) ?: return WNull
             return Builtins.call(b, if (b in BuiltinCatalog.VARIADIC) args else args.take(maxOf(spec.params.size, args.size)), this, fn.origin ?: Span.NONE)
         }
-        val body = fn.body ?: return WNull
+        // a `js fn` passed as a value (`map(xs, double)`) runs through the same host
+        val body = fn.body ?: return fn.name?.let { program.functions[it] }?.takeIf { it.js != null }
+            ?.let { jsInvoke(it, args, fn.origin ?: Span.NONE) } ?: WNull
         depth++
         if (depth > Limits.RECURSION) throw BudgetExceeded()
         try {

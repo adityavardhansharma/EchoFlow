@@ -32,8 +32,8 @@ import com.echoflow.weave.runtime.WeaveRuntime
 
 /** "Made for you" (01 §23.5): kept blocks, each running standalone with its saved state. */
 @Composable
-internal fun WeaveLibraryPage(onBack: () -> Unit) {
-    WeaveHostLayer(onSay = {}) {
+internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
+    WeaveHostLayer(onSay = {}, scripts = scripts) {
         val runtime = LocalWeaveRuntime.current ?: return@WeaveHostLayer
         val rows by remember(runtime) { runtime.observeLibrary() }.collectAsState(initial = emptyList())
         val context = LocalContext.current
