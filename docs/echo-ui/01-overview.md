@@ -2,7 +2,7 @@
 
 **Name:** **Echo UI** (the engine) · language codename **Weave** (the fenced `weave` syntax)
 **User-facing setting:** **Intelligent UI**: Off · Balanced (default) · Immersive (§20.5)
-**Version:** spec 1.6 (see the [change log](README.md)) · November 2026
+**Version:** spec 1.10 (see the [change log](README.md)) · November 2026
 **Status:** informative. This is the **overview**; the exact rules are in
 [02–07](README.md), which win wherever they differ from this document.
 **Scope:** cloud models only. On-device models get tier 0 and no live UI in this version

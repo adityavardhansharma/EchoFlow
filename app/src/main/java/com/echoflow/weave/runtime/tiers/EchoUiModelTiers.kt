@@ -16,6 +16,9 @@ object EchoUiModelTiers {
         // by one block (96.7 % < 97 %).
         "google/gemini-4-hydrogen" to 4,
         "openai/gpt-6-luna" to 3,
+        // the same models through a direct provider, which passes the bare id
+        "gemini-4-hydrogen" to 4,
+        "gpt-6-luna" to 3,
         // flagship cloud families not measured yet: tier 2 until an eval run promotes them (01 §31.2)
         "anthropic/" to 2, "claude-" to 2,
         "openai/" to 2, "gpt-" to 2, "o3" to 2, "o4" to 2,

@@ -36,6 +36,9 @@ class EchoUiPolicyTest {
         assertEquals(2, EchoUiModelTiers.tierFor("anthropic/claude-x", isLocal = false, override = null))
         assertEquals(3, EchoUiModelTiers.tierFor("openai/gpt-6-luna", isLocal = false, override = null))
         assertEquals(4, EchoUiModelTiers.tierFor("google/gemini-4-hydrogen", isLocal = false, override = null))
+        // a direct provider passes the bare id: the measured tier still applies
+        assertEquals(3, EchoUiModelTiers.tierFor("gpt-6-luna", isLocal = false, override = null))
+        assertEquals(4, EchoUiModelTiers.tierFor("gemini-4-hydrogen", isLocal = false, override = null))
         assertEquals(1, EchoUiModelTiers.tierFor("openai/gpt-4o-mini", isLocal = false, override = null))
         assertEquals(2, EchoUiModelTiers.tierFor("someone/new-model", isLocal = false, override = null))
         assertEquals(1, EchoUiModelTiers.tierFor("someone/new-model", isLocal = false, override = 1))
