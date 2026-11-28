@@ -128,9 +128,14 @@ object WeaveWidgets {
         prefs(context).edit().putString("consent:$libraryId", tools.sorted().joinToString(",")).apply()
     }
 
-    /** The tools a kept block's queries call, found by evaluating it once with no query results. */
+    /**
+     * The tools a kept block's queries call. Read from the source as well as by evaluating it once
+     * with no query results, so a query that is only reached after another one answers (a
+     * `web.read` of a search's URL) is offered too.
+     */
     fun queryTools(row: WeaveLibraryRow): Set<String> = runCatching {
         val tools = LinkedHashSet<String>()
+        Regex("""\bquery\(\s*"([A-Za-z_.]+)"""").findAll(row.source).forEach { tools += it.groupValues[1] }
         val program = Compiler.compile(row.source, BuiltinCatalog)
         val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
         session.restore(StateCodec.decodeState(program, row.stateJson))
