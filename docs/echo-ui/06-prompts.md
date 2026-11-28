@@ -1,6 +1,6 @@
 # 06 — Prompts
 
-**Spec version:** 1.2 · **Status:** normative
+**Spec version:** 1.4 · **Status:** normative
 
 This document gives the **exact text** sent to models. Text in fenced `text` blocks is sent verbatim,
 with `{{placeholders}}` substituted. Do not paraphrase, re-order or "improve" it in code; change it
@@ -39,8 +39,9 @@ it ships.
 carries the full component lines for everything it advertises; there is no index. A prompt MUST
 never name a component without giving the model a way to get its signature in the same request.
 
-From phase 3, if the model supports tool use and `tier ≥ 3`, parts 4–5 are **trimmed**, not
-replaced: the
+From phase 3, if the model supports tool use, `tier ≥ 3`, and the request path can offer the
+`weave_docs` tool (in EchoFlow: the OpenRouter chat paths, not local models, custom providers or the
+Echo Agent / Adviser / Fusion modes), parts 4–5 are **trimmed**, not replaced: the
 **common set** keeps its full component lines (§3.3) and all functions, actions and effects stay
 inline; only the long tail moves to the **index** (§8) behind the `weave_docs` tool. The common set
 is the phase 1a slice (01 §29): `Column Row Card Title Text Metric Stat Callout Button Slider
@@ -124,7 +125,7 @@ Tier 3 adds:
 
 ```text
 `!ask("prompt", update: [part1, part2], with: [$a, $b])` asks you, silently, to rewrite only those parts of this block; the rest stays interactive. `lazy("prompt", key: value)` is a part that you will generate the first time it is shown (for tabs, details, deeper levels).
-`query("tool", {args}, every: 30m)` fetches live data and returns `{value, loading, error, at}`.
+`query("tool", {q: "…"}, every: 30m)` fetches live data and returns a record with `value`, `loading`, `error` and `at`.
 To change an existing block in a later reply, write a fence with the info string `weave edit <id>` containing only the statements to add or replace; `-name` deletes one. An `on` effect in an edit replaces every effect the block has on that same trigger, so to change one guarded effect, restate all the others on that trigger too.
 `export name, $state` lets later blocks read `id::name`.
 ```
@@ -214,7 +215,7 @@ Tier 3 adds `lazy query pending loading`; tier 4 adds `spring tween loop stagger
 
 ```text
 ### Actions
-local: !set($x, v) !inc($x, by: 1) !dec !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
+local: !set($x, v) !inc($x, by: 1) !dec($x) !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [$data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)
@@ -503,7 +504,17 @@ Text: Rich Markdown Icon Avatar Badge Chip Link Quote Code Kbd Empty
 }
 ```
 
-The tool result is the §3.3 lines for the requested names (and the §3.4–3.6 text for group names),
-each followed by one short example line from the catalog. Unknown names are listed as
+The tool result is the §3.3 lines for the requested names (and the §3.4–3.6 text for group names).
+Each component and mark entry is followed by one short example from the catalog
+(`CatalogExamples`): a usage line, preceded by the state and data lines it needs; group names have
+no example. A container component (`Chart`, `Canvas`) also lists its marks; a mark name gives the
+mark's line once per container the request can draw, and its example is the mark inside that
+container with the data it reads. Entries are separated by a
+blank line. Names are trimmed, a leading `!` or trailing `()` is dropped, duplicates are answered
+once and only the first 30 are answered. Names are looked up in the request's own catalog, so a
+component above its tier or phase, or one the renderer doesn't register, is listed as
 `unknown: <name>`. The tool call and result are part of that reply's tool exchange and are not stored
 in chat history.
+
+A reply may call `weave_docs` at most 4 times; after that the tool answers that the limit is reached.
+If the provider rejects tools for the request, the retry sends the untrimmed prompt with no tools.
