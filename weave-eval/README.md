@@ -33,7 +33,11 @@ SDK, a CLI coding agent standing in for the model (how the first run was produce
 A model meets the tier bar (07 §10.3) at parse ≥ 95 %, dropped ≤ 0.5, render ≥ 97 %,
 completion ≥ 85 % and over-use ≤ 10 %.
 
-Phase 1 ships tier 2 (05 §15), so `play` tasks (tier 4) are skipped until phase 3.
+`prepare --phase n` builds the prompt and grades with that phase's catalog (phase 1 is the 1a
+renderer slice; phases 2 and 3 are every component of the phase). `play` tasks (tier 4) need
+`--phase 3`; tier 1 is graded on the tasks whose checks only read the block. Runs and findings:
+[2026-11-26 (tier 2)](runs/2026-11-26-tier2-balanced/FINDINGS.md),
+[2026-11-28 (tiers 1, 3, 4)](runs/2026-11-28-FINDINGS.md).
 
 ## Checks
 

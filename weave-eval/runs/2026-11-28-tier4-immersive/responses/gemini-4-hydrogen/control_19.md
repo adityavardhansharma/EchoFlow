@@ -1,0 +1,1 @@
+Sunlight contains all colours, and shorter blue wavelengths scatter much more strongly off air molecules in Earth's atmosphere (Rayleigh scattering) than longer red wavelengths—so looking up, we see scattered blue light from every direction.

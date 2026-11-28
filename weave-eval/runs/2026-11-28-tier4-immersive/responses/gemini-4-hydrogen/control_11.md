@@ -1,0 +1,1 @@
+For most healthy adults, moderate coffee intake (around 3–4 cups a day, or up to ~400 mg of caffeine) is safe and linked to benefits like lower risk of type 2 diabetes and heart disease. Too much can cause jitteriness, poor sleep, or acid reflux, and people who are pregnant or sensitive to caffeine should limit it.

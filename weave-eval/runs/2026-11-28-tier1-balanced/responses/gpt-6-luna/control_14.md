@@ -1,0 +1,1 @@
+Use slicing: `reversed_text = text[::-1]`.

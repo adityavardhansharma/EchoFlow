@@ -133,7 +133,13 @@ formats: int num(2) dec(1) compact percent pct currency(USD) inr money inrCompac
             val comps = c.components.filter { it.group == g && (only == null || it.name in only) }
             if (comps.isEmpty()) continue
             sb.append("\n#### ").append(g)
-            for (comp in comps) sb.append('\n').append(componentLine(comp))
+            for (comp in comps) {
+                sb.append('\n').append(componentLine(comp))
+                // Canvas lists its own marks right under it (06 §3.3); they differ from Chart's
+                if (comp.name == "Canvas" && comp.children is ChildrenSpec.Marks) {
+                    for (m in c.marks.filter { "Canvas" in it.container }) sb.append('\n').append("  ").append(markLine(m))
+                }
+            }
             if (g == "Charts" && comps.any { it.children is ChildrenSpec.Marks }) {
                 for (m in c.marks.filter { "Chart" in it.container }) sb.append('\n').append("  ").append(markLine(m))
             }

@@ -1,0 +1,1 @@
+Two young lovers from feuding Verona families secretly marry despite the hatred between their houses. After a series of misunderstandings and tragic deaths, they take their own lives, finally reconciling their grieving families.

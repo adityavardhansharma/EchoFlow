@@ -1,0 +1,1 @@
+GDP, or gross domestic product, is the total market value of the final goods and services produced within a country during a given period. It’s commonly used to track the size and growth of an economy.

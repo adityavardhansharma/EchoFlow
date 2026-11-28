@@ -1,0 +1,1 @@
+Two young lovers from feuding families, Romeo and Juliet fall in love and secretly marry. A chain of violence, mistaken messages, and bad timing leads them to take their own lives; their deaths finally reconcile their families.

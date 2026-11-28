@@ -1,0 +1,1 @@
+GDP, or gross domestic product, is the total market value of final goods and services produced within a country over a set period.

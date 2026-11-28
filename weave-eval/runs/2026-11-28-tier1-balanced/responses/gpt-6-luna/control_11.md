@@ -1,0 +1,1 @@
+For most adults, moderate coffee is generally safe and may have benefits, but caffeine can disrupt sleep or cause jitters, and some people should limit it. Pregnancy and certain health conditions can change recommended limits.

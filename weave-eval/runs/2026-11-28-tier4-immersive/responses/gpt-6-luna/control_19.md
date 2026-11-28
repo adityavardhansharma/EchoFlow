@@ -1,0 +1,1 @@
+Sunlight contains many colours. As it passes through the atmosphere, tiny air molecules scatter shorter blue wavelengths more strongly than longer red ones, so blue light reaches your eyes from across the sky.

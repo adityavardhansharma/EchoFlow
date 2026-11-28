@@ -1,0 +1,1 @@
+For most healthy adults, moderate coffee intake (around 3–4 cups a day) is not bad for you and is linked with lower risks of several chronic conditions. Too much caffeine, however, can cause jitters, anxiety, rapid heartbeat, acid reflux, or disrupted sleep—especially if consumed late in the day or by people who are pregnant or sensitive to caffeine.

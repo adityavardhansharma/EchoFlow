@@ -1,0 +1,2 @@
+Two young lovers from feuding Verona families secretly marry, but a chain of violence and failed messages leads to both their deaths.
+Their families reconcile too late, grieving the tragedy their feud caused.

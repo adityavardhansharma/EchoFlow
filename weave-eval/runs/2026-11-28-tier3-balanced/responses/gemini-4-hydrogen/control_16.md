@@ -1,0 +1,1 @@
+I'd recommend ***Project Hail Mary*** by Andy Weir—a gripping, science-grounded story about a lone astronaut trying to save Earth with wit, problem-solving, and an unforgettable unexpected friendship. If you prefer classic epic world-building, ***Dune*** by Frank Herbert is also hard to beat.

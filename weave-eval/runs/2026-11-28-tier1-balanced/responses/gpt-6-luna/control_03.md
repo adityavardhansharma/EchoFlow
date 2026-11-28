@@ -1,0 +1,1 @@
+Place the egg in boiling water: about 6–7 minutes for a soft yolk, 9–10 for jammy, or 11–12 for fully set. Cool in ice water, then peel.

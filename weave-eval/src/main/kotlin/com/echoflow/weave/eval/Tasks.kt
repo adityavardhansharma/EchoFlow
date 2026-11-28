@@ -192,5 +192,18 @@ object Tasks {
     val all: List<EvalTask> = calculators + data + planning + learning + comparison + play + controls
 
     /** Tasks that apply at [shippedTier] (phase 1 ships tier 2: play is skipped). */
-    fun forTier(shippedTier: Int) = all.filter { it.tier <= shippedTier }
+    /**
+     * The tasks a tier can be graded on. Tier 1 blocks have no state or local actions (05 §10), so
+     * a tier 2 task also counts at tier 1 when its checks only read what the block shows (numbers,
+     * text, node types): the data, comparison and read-only planning tasks, plus every control.
+     */
+    fun forTier(shippedTier: Int) = all.filter { it.tier <= shippedTier || (shippedTier == 1 && it.tier == 2 && readOnly(it.checks)) }
+
+    private fun readOnly(checks: List<Check>): Boolean = checks.all { c ->
+        when (c) {
+            is Check.Input, Check.Interactive -> false
+            is Check.AnyOf -> readOnly(c.any)
+            else -> true
+        }
+    }
 }

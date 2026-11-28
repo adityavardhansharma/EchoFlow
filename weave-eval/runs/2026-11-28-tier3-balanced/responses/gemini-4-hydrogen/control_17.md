@@ -1,0 +1,1 @@
+**GDP (Gross Domestic Product)** is the total monetary value of all finished goods and services produced within a country's borders over a specific period (usually a quarter or a year). It's the standard measure of the size and growth of an economy.

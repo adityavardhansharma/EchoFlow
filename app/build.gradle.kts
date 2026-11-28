@@ -80,8 +80,8 @@ android {
   }
   defaultConfig {
     // Echo UI phase (05 §15): 1 → tier 2, 2 → tier 3, 3 → tier 4. Each phase ships once its tier
-    // passes the eval bars (07 §10.3); only tier 2 has (weave-eval/runs/2026-11-26-tier2-balanced).
-    buildConfigField("int", "ECHO_UI_PHASE", "1")
+    // passes the eval bars (07 §10.3): tiers 1–4 have (weave-eval/runs/2026-11-28-*, spec 1.8).
+    buildConfigField("int", "ECHO_UI_PHASE", "3")
   }
   packaging {
     jniLibs {

@@ -40,8 +40,15 @@ sealed interface Check {
     data class AnyOf(val any: List<Check>) : Check
 }
 
-val CHARTS = setOf("Chart", "LineChart", "BarChart", "AreaChart")
+/** Every chart component (04 §12): a pie chart is as good an answer to "show a chart" as a bar chart. */
+val CHARTS = setOf(
+    "Chart", "LineChart", "BarChart", "AreaChart", "PieChart", "DonutChart", "ScatterChart", "Sparkline", "Histogram",
+    "Radar", "Funnel", "Treemap", "Sankey", "Candles", "BoxPlot", "Heatmap", "Waterfall",
+)
 val INPUTS = setOf("Slider", "Segmented", "TextField", "Select", "Toggle", "Check", "Radio", "Chips", "Stepper", "Tabs")
+
+/** Tier 4 components the user plays with (04 §15, §7): writing their place is interaction. */
+val PLAY = setOf("Quiz", "Flashcards", "Blanks", "Match", "Board", "Dice", "Spinner", "Swipe", "Rank", "Sort", "Pad2D", "Sketch", "RangeSlider", "DatePicker", "TimePicker", "RatingInput", "ButtonGroup", "Pager", "Wizard")
 
 data class CheckResult(val pass: Boolean, val detail: String)
 
@@ -115,7 +122,9 @@ class CheckRunner(private val s: Session) {
             if (n >= c.min) CheckResult(true, "has") else CheckResult(false, "needs ${c.min} of ${c.types}, found $n")
         }
         Check.Interactive -> {
-            val ok = s.nodes().any { usable(it) && ((it.places.isNotEmpty() && it.type in INPUTS) || it.args["onTap"] != null || it.args["onRow"] != null) }
+            // play components (Board, Dice, Swipe, Canvas gestures) are interactive too (tier 4)
+            val handlers = listOf("onTap", "onRow", "onCell", "onDrag", "onDragEnd", "onSwipe", "onLeft", "onRight", "onRoll")
+            val ok = s.nodes().any { usable(it) && ((it.places.isNotEmpty() && (it.type in INPUTS || it.type in PLAY)) || handlers.any { k -> it.args[k] != null }) }
             if (ok) CheckResult(true, "interactive") else CheckResult(false, "nothing to interact with")
         }
         is Check.AnyOf -> {
@@ -160,6 +169,8 @@ class CheckRunner(private val s: Session) {
         private val OWN_TEXT = setOf(
             "Text", "Markdown", "Quote", "Code", "Title", "Callout", "Metric", "Table", "Item", "Image", "Button",
             "Slider", "Segmented", "TextField", "Select", "Toggle", "Check", "Radio", "Chips", "Stepper",
+            // item-based components read from their data (04 §2.4, spec 1.8)
+            "Timeline", "Calendar", "Steps", "Quiz", "Flashcards", "Blanks", "Match", "Chip", "Badge", "Link", "Kbd", "Empty", "Avatar",
         )
         private val NUM = Regex("""[-−]?\d[\d,]*(?:\.\d+)?(?:\s*(Cr|L|K|M|B|lakh|crore)(?![A-Za-z]))?""")
 

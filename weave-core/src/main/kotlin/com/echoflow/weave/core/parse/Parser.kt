@@ -159,12 +159,19 @@ class Parser private constructor(private val toks: List<Token>) {
         return StateDecl(s.text, type, init, transient, reset, spanFrom(s))
     }
 
-    private fun fnDecl(js: Boolean): FnDecl {
+    private fun fnDecl(js: Boolean): Stmt {
         val start = next()
         if (js) next()
         val n = next()
         if (n.kind == TK.KEYWORD) throw ParseError(Diag.reserved(span(n), n.text))
         if (n.kind != TK.IDENT) fail(n)
+        // S14 (02 §8.2): `fn name = expr` has no parameters, so it is the binding `name = expr`
+        val eq = peek()
+        if (!js && eq != null && eq.isPunct("=")) {
+            next()
+            fix(start, "\"fn ${n.text} = …\" without parameters read as the part \"${n.text} = …\"")
+            return Binding(n.text, expr(), spanFrom(start))
+        }
         expectPunct("(")
         val params = paramList(")")
         expectPunct(")")

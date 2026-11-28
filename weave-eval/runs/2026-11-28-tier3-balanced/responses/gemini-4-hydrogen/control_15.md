@@ -1,0 +1,1 @@
+**Affect** is usually a verb meaning *to influence or change* something (e.g., "The rain will affect our plans"). **Effect** is usually a noun meaning *the result or outcome* of a change (e.g., "The rain had a big effect on our plans").

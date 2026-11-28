@@ -1,0 +1,1 @@
+For most healthy adults, moderate coffee intake is generally safe and may fit into a healthy diet. Too much caffeine can cause jitters, poor sleep, or a racing heart; sensitivity varies, and pregnancy or certain health conditions may call for limiting it.

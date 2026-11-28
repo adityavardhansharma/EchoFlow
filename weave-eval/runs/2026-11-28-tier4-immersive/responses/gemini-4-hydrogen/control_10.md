@@ -1,0 +1,1 @@
+Two teenagers from feuding families in Verona fall deeply in love and secretly marry. A string of tragic misunderstandings leads both of them to take their own lives, finally uniting their rival families in grief.
