@@ -92,6 +92,14 @@ class WeaveRuntime(
         controllers.values.forEach { it.redraw() }
     }
 
+    /**
+     * The block that runs `frame` effects (01 §15.4, T-452): the most visible composed block that
+     * has any. Ties go to the earlier block.
+     */
+    fun frameOwner(): WeaveBlockController? = controllers.values
+        .filter { it.onScreen && it.visibleFraction > 0f && it.session?.hasFrameEffects == true }
+        .maxWithOrNull(compareBy<WeaveBlockController> { it.visibleFraction }.thenByDescending { it.blockKey })
+
     /** Live controllers of a chat, for exports and edits. */
     private fun live(chatId: String) = controllers.values.filter { it.chatId == chatId }
 
@@ -378,6 +386,27 @@ class WeaveRuntime(
         private val HEADER = Regex("""^@weave\s+(\d+)([^\n]*)""")
 
         /** Ensures the stored source's header carries the thread id, so later edits can target it. */
+        /** 02 §7: a header id is `[a-z][a-z0-9_]{0,31}`. */
+        fun validBlockId(id: String) = Regex("[a-z][a-z0-9_]{0,31}").matches(id)
+
+        /**
+         * 02 §11.1 (T-107): the body of an edit fence whose target the thread doesn't have,
+         * as a new block with that id. `-name` deletions have nothing to delete and are dropped.
+         */
+        /**
+         * 02 §11.4 (T-107): an edit for a block the thread doesn't have. With a `root` it is that new
+         * block, its deletions dropped (they name nothing yet); without one it stays a code fence
+         * (null). Statements are read with the parser, so a raw string line that starts with `-` is
+         * kept.
+         */
+        fun newBlockFromEdit(body: String, id: String): String? {
+            val stmts = com.echoflow.weave.core.program.Compiler.parseLines(com.echoflow.weave.core.lex.Normalize.body(body)).mapNotNull { it.stmt }
+            if (stmts.none { it is com.echoflow.weave.core.parse.Binding && it.name == "root" }) return null
+            val base = com.echoflow.weave.core.program.Compiler.compile("@weave 1 id: $id", com.echoflow.weave.core.catalog.BuiltinCatalog)
+            val built = com.echoflow.weave.core.program.Edits.apply(base, body, com.echoflow.weave.core.catalog.BuiltinCatalog).program
+            return withHeaderId(built.print(com.echoflow.weave.core.catalog.BuiltinCatalog), id)
+        }
+
         fun withHeaderId(source: String, id: String): String {
             val m = HEADER.find(source)
             if (m == null) return "@weave 1 id: $id\n$source"
