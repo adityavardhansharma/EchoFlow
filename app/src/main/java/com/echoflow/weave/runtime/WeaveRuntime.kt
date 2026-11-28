@@ -393,8 +393,19 @@ class WeaveRuntime(
          * 02 §11.1 (T-107): the body of an edit fence whose target the thread doesn't have,
          * as a new block with that id. `-name` deletions have nothing to delete and are dropped.
          */
-        fun newBlockFromEdit(body: String, id: String): String =
-            withHeaderId(body.lines().filterNot { it.startsWith("-") }.joinToString("\n"), id)
+        /**
+         * 02 §11.4 (T-107): an edit for a block the thread doesn't have. With a `root` it is that new
+         * block, its deletions dropped (they name nothing yet); without one it stays a code fence
+         * (null). Statements are read with the parser, so a raw string line that starts with `-` is
+         * kept.
+         */
+        fun newBlockFromEdit(body: String, id: String): String? {
+            val stmts = com.echoflow.weave.core.program.Compiler.parseLines(com.echoflow.weave.core.lex.Normalize.body(body)).mapNotNull { it.stmt }
+            if (stmts.none { it is com.echoflow.weave.core.parse.Binding && it.name == "root" }) return null
+            val base = com.echoflow.weave.core.program.Compiler.compile("@weave 1 id: $id", com.echoflow.weave.core.catalog.BuiltinCatalog)
+            val built = com.echoflow.weave.core.program.Edits.apply(base, body, com.echoflow.weave.core.catalog.BuiltinCatalog).program
+            return withHeaderId(built.print(com.echoflow.weave.core.catalog.BuiltinCatalog), id)
+        }
 
         fun withHeaderId(source: String, id: String): String {
             val m = HEADER.find(source)

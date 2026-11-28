@@ -30,25 +30,25 @@ object WeaveHistory {
             if (m.role != "assistant" || !m.content.contains("weave")) return@mapIndexed m
             val turnsBack = assistantIdx.size - 1 - assistantIdx.indexOf(i)
             val all = byMessage[m.id].orEmpty()
-            // an edit whose target didn't exist became a block of this message with that id (T-107)
-            val editTargets = FENCE.findAll(m.content).mapNotNull { f ->
-                f.groupValues[3].trim().split(Regex("\\s+")).takeIf { it.firstOrNull() == "edit" }?.getOrNull(1)
-            }.toSet()
-            val editBorn = all.filter { it.blockId in editTargets }
-            val blocks = all - editBorn.toSet()
+            val fences = FENCE.findAll(m.content).toList()
+            // a row is stored under its fence's offset in the message (the block key), so each fence
+            // finds its own row: an edit that made a new block (T-107) included, in either syntax
+            val byKey = all.associateBy { it.blockKey }
+            val keyed = fences.any { it.range.first in byKey }
             var ordinal = 0
+            val plain = all.filter { r -> fences.none { it.range.first == r.blockKey } }
             val out = FENCE.replace(m.content) { match ->
                 val json = match.groupValues[2].isNotEmpty()
                 val info = match.groupValues[3].trim()
                 val fenceBody = match.groupValues[4]
-                // edits are dropped: their effect is in the target's stored source
-                if (info.startsWith("edit")) {
-                    val own = editBorn.firstOrNull { it.blockId == info.split(Regex("\\s+")).getOrNull(1) }
-                    return@replace own?.let { "```weave\n" + body(it, turnsBack > FULL_SOURCE_TURNS) + "\n```" } ?: ""
+                val isEdit = info.startsWith("edit") || (json && com.echoflow.weave.core.json.JsonLowering.lower(fenceBody)?.editTarget != null)
+                val row = if (keyed) byKey[match.range.first] else if (isEdit) null else plain.getOrNull(ordinal++)
+                when {
+                    row != null -> "```weave\n" + body(row, turnsBack > FULL_SOURCE_TURNS) + "\n```"
+                    // edits are dropped: their effect is in the target's stored source
+                    isEdit -> ""
+                    else -> match.value
                 }
-                if (json && com.echoflow.weave.core.json.JsonLowering.lower(fenceBody)?.editTarget != null) return@replace ""
-                val row = blocks.getOrNull(ordinal++) ?: return@replace match.value
-                "```weave\n" + body(row, turnsBack > FULL_SOURCE_TURNS) + "\n```"
             }
             if (out == m.content) m else m.copy(content = out.replace(Regex("\n{3,}"), "\n\n"))
         }
