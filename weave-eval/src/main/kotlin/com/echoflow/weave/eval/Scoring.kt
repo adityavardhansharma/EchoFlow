@@ -82,7 +82,7 @@ object Scoring {
 
     fun formatter() = Formatter(Locale.forLanguageTag("en-IN"), ZoneId.of("Asia/Kolkata"), { Instant.parse("2026-11-26T04:30:00Z") })
 
-    fun score(task: EvalTask, reply: String?, tier: Int, maxBlocks: Int = 1): TaskScore {
+    fun score(task: EvalTask, reply: String?, tier: Int, maxBlocks: Int = 1, phase: Int = 1): TaskScore {
         if (reply == null) return TaskScore(task, false, 0, false, 0, false, false, 0, "no reply", emptyList())
         val blocks = weaveBlocks(reply)
         if (blocks.isEmpty()) {
@@ -91,7 +91,7 @@ object Scoring {
         }
         // Only the first `maxBlocks` render (05 §11.4); grade the first block.
         val body = blocks.first().body
-        val catalog = BuiltinCatalog.forBuild(tier)
+        val catalog = catalogFor(tier, phase)
         val program: WeaveProgram = try { Compiler.compile(body, catalog) } catch (e: Throwable) {
             return TaskScore(task, true, blocks.size, false, 1, false, false, tokens(body), "compiler threw ${e.javaClass.simpleName}", emptyList())
         }

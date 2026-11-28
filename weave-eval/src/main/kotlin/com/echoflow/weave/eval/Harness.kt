@@ -11,7 +11,7 @@ import kotlin.system.exitProcess
 /**
  * The model eval harness (07 §10), file-based so no provider API key is needed:
  *
- *   prepare --run eval/runs/<name> [--tier 2] [--level balanced]
+ *   prepare --run eval/runs/<name> [--tier 2] [--level balanced] [--phase 1]
  *       writes system.md (the 06 prompt section), tasks/<id>.md (one user turn each),
  *       manifest.tsv and AGENT.md (instructions for whoever answers the requests)
  *   score --run eval/runs/<name> --model <model-id>
@@ -27,7 +27,7 @@ fun main(args: Array<String>) {
     val opts = args.drop(1).chunked(2).filter { it.size == 2 }.associate { (k, v) -> k.removePrefix("--") to v }
     val run = File(opts["run"] ?: usage())
     when (cmd) {
-        "prepare" -> prepare(run, opts["tier"]?.toInt() ?: EchoUiTiers.shippedTier(1), IntelligentUiLevel.fromStorage(opts["level"]))
+        "prepare" -> prepare(run, opts["tier"]?.toInt() ?: EchoUiTiers.shippedTier(1), IntelligentUiLevel.fromStorage(opts["level"]), opts["phase"]?.toInt() ?: 1)
         "score" -> println(score(run, opts["model"] ?: usage()).summaryLine())
         "compare" -> println(compare(run))
         else -> usage()
@@ -35,18 +35,26 @@ fun main(args: Array<String>) {
 }
 
 private fun usage(): Nothing {
-    System.err.println("usage: prepare|score|compare --run <dir> [--tier n] [--level balanced|immersive] [--model id]")
+    System.err.println("usage: prepare|score|compare --run <dir> [--tier n] [--level balanced|immersive] [--phase 1|2|3] [--model id]")
     exitProcess(2)
 }
 
-fun prepare(run: File, tier: Int, level: IntelligentUiLevel) {
-    val tasks = Tasks.forTier(tier)
+/**
+ * The catalog a run's prompt and grading use. Phase 1 is the 1a renderer slice (what the release
+ * build advertises today); phases 2 and 3 are every component of that phase, as the app registers
+ * them all (05 §3.3).
+ */
+fun catalogFor(tier: Int, phase: Int) = if (phase <= 1) BuiltinCatalog.forBuild(tier) else BuiltinCatalog.restrictedTo(tier, phase)
+
+fun prepare(run: File, tier: Int, level: IntelligentUiLevel, phase: Int = 1) {
+    // `play` tasks need tier 4 and phase 3 (frame, Canvas gestures, games)
+    val tasks = Tasks.forTier(if (phase >= 3) tier else minOf(tier, 3))
     File(run, "tasks").mkdirs()
     File(run, "responses").mkdirs()
-    File(run, "system.md").writeText(EchoUiPrompt.section(tier, level, catalog = BuiltinCatalog.forBuild(tier)))
+    File(run, "system.md").writeText(EchoUiPrompt.section(tier, level, catalog = catalogFor(tier, phase)))
     for (t in tasks) File(run, "tasks/${t.id}.md").writeText(t.prompt + "\n")
     File(run, "manifest.tsv").writeText(
-        "tier\t$tier\nlevel\t${level.storageKey}\n" + tasks.joinToString("\n") { "${it.id}\t${it.category}\t${it.control}" } + "\n",
+        "tier\t$tier\nlevel\t${level.storageKey}\nphase\t$phase\n" + tasks.joinToString("\n") { "${it.id}\t${it.category}\t${it.control}" } + "\n",
     )
     File(run, "AGENT.md").writeText(
         """
@@ -64,25 +72,29 @@ fun prepare(run: File, tier: Int, level: IntelligentUiLevel) {
         |Some messages are ordinary questions. Answer those the way the system prompt says.
         |""".trimMargin() + "\n",
     )
-    println("prepared ${tasks.size} tasks (tier $tier, ${level.storageKey}) in $run")
+    println("prepared ${tasks.size} tasks (tier $tier, ${level.storageKey}, phase $phase) in $run")
 }
 
-private fun manifest(run: File): Triple<Int, IntelligentUiLevel, List<EvalTask>> {
+private data class Manifest(val tier: Int, val level: IntelligentUiLevel, val phase: Int, val tasks: List<EvalTask>)
+
+private fun manifest(run: File): Manifest {
     val lines = File(run, "manifest.tsv").readLines().filter { it.isNotBlank() }
     val tier = lines.first { it.startsWith("tier\t") }.substringAfter('\t').toInt()
     val level = IntelligentUiLevel.fromStorage(lines.first { it.startsWith("level\t") }.substringAfter('\t'))
-    val ids = lines.filterNot { it.startsWith("tier\t") || it.startsWith("level\t") }.map { it.substringBefore('\t') }
+    // runs prepared before phases existed are phase 1
+    val phase = lines.firstOrNull { it.startsWith("phase\t") }?.substringAfter('\t')?.toInt() ?: 1
+    val ids = lines.filterNot { it.startsWith("tier\t") || it.startsWith("level\t") || it.startsWith("phase\t") }.map { it.substringBefore('\t') }
     val byId = Tasks.all.associateBy { it.id }
-    return Triple(tier, level, ids.mapNotNull { byId[it] })
+    return Manifest(tier, level, phase, ids.mapNotNull { byId[it] })
 }
 
 fun score(run: File, model: String): ModelReport {
-    val (tier, level, tasks) = manifest(run)
+    val (tier, level, phase, tasks) = manifest(run)
     val dir = File(run, "responses/$model")
     val max = EchoUiTiers.maxBlocks(level)
     val scores = tasks.map { t ->
         val f = File(dir, "${t.id}.md")
-        Scoring.score(t, if (f.exists()) f.readText() else null, tier, max)
+        Scoring.score(t, if (f.exists()) f.readText() else null, tier, max, phase)
     }
     val report = ModelReport(model, tier, scores)
     File(run, "report-$model.md").writeText(markdown(report))
