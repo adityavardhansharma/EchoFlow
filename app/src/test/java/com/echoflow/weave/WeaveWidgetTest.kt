@@ -131,6 +131,45 @@ class WeaveWidgetTest {
         assertEquals(2, calls)
     }
 
+    @Test fun `T-472d a tap on a button the block has since replaced is dropped`() = runBlocking {
+        keep("\$on = true\n\$n = 0\n\$m = 0\nroot = Column [if(\$on, Button(\"A\", onTap: !inc(\$n)), Button(\"B\", onTap: !inc(\$m)))]")
+        val tapA = taps(model().tree).single()
+        assertEquals("A", tapA.label)
+        // the app switches the block to B before the widget redraws
+        dao.updateState("lib1", "{\"on\":false,\"n\":0,\"m\":0}", 1)
+        assertEquals(false, WeaveWidget.tap(context, "lib1", tapA.key, tapA.label))
+        assertTrue(dao.get("lib1")!!.stateJson, dao.get("lib1")!!.stateJson.contains("\"m\":0"))
+    }
+
+    @Test fun `T-475b a query that reads another query's result runs after it`() = runBlocking {
+        val now = 1_800_000_000_000L
+        val reads = ArrayList<String>()
+        val search = object : WeaveTool {
+            override val name = "web.search"
+            override fun consentText(args: WValue) = "search"
+            override suspend fun run(args: WValue): WValue = com.echoflow.weave.core.eval.WRec.of(
+                "results" to com.echoflow.weave.core.eval.WList(listOf(com.echoflow.weave.core.eval.WRec.of("url" to WStr("https://example.com/new")))))
+        }
+        val read = object : WeaveTool {
+            override val name = "web.read"
+            override fun consentText(args: WValue) = "read"
+            override suspend fun run(args: WValue): WValue { reads += ((args as com.echoflow.weave.core.eval.WRec)["url"] as WStr).v; return WStr("page") }
+        }
+        keep("s = query(\"web.search\", {q: \"news\"})\n" +
+            "p = query(\"web.read\", {url: coalesce(s.value.results[0].url, \"https://example.com/old\")})\n" +
+            "root = Text(coalesce(p.value, \"none\"))", pinnedAt = now)
+        WeaveWidgets.setConsent(context, "lib1", setOf("web.search", "web.read"))
+        WidgetRefresh.refresh(context, "lib1", now, mapOf("web.search" to search, "web.read" to read))
+        assertEquals("the read waited for the search's URL", "https://example.com/new", reads.last())
+    }
+
+    @Test fun `T-474d a widget pinned before clocks existed starts its clock`() = runBlocking {
+        dao.upsert(WeaveLibraryRow("old", "Old", "widgets", "root = Text(\"x\")", "{}", "{}", null, 0, 0))
+        WeaveWidgets.prefs(context).edit().putString("w:12", "old").commit()
+        assertEquals("old", WeaveWidgets.libraryIdFor(context, 12))
+        assertTrue(WeaveWidgets.prefs(context).contains("anchor:old"))
+    }
+
     @Test fun `T-476 a removed block says so, and removing the widget forgets it`() = runBlocking {
         keep(TRACKER)
         WeaveWidgets.setConsent(context, "lib1", setOf("web.read"))

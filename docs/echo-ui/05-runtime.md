@@ -929,7 +929,7 @@ makes no further decisions.
 
 | Node | Drawn as |
 |---|---|
-| `Column`, `Row`, `Box` | themselves (6 dp gap in a column, 8 dp in a row) |
+| `Column`, `Row`, `Box` | themselves (6 dp gap in a column, 8 dp in a row, as padding on each child, since a spacer would count against Glance's 10 children) |
 | `Card`, `Section`, `Surface`, `Stat` | a `Column` of their children (their chrome doesn't fit a widget) |
 | `Text`, `Markdown` | text, Markdown marks removed, `maxLines` capped at 4, `tone` honoured |
 | `Title` | bold 16 sp text; a `subtitle` below it as a 12 sp caption |
@@ -965,10 +965,14 @@ after a widget is added. It cancels itself when the last widget is removed. For 
 
 1. **Effects.** The widget's clock starts at 0 when it is pinned. A refresh at time `t` after a
    previous one at `t0` runs each `every(p)` effect with `p ≥ 15m` once for every multiple of `p`
-   in (`t0`, `t`], in time order, at most 96 runs in all (`Session.catchUpEvery`). Shorter periods
-   don't run in a widget. `appear` doesn't run again (it ran in the app).
+   in (`t0`, `t`], in time order, at most 96 runs in all (`Session.catchUpEvery`): the cap keeps the
+   earliest runs across all effects, so a slower effect isn't crowded out. Shorter periods don't run
+   in a widget. `appear` doesn't run again (it ran in the app). A widget pinned before widgets had a
+   clock starts one at its next refresh.
 2. **Queries.** Only `web.search` and `web.read`, only the tools the user allowed when pinning, and
-   at most `QUERIES_PER_BLOCK`. A query runs when it has never run in the widget, when its
+   at most `QUERIES_PER_BLOCK` runs per refresh, each query at most once. They run one at a time and
+   the tree is evaluated again after each, so a query whose arguments read another's result (a
+   `web.read` of a URL a `web.search` found) asks with the new result. A query runs when it has never run in the widget, when its
    arguments changed, or, with `every`, when `max(every, 15m)` minus one minute has passed since its
    last run. `web.read` keeps its provenance rule (01 §6.5): the URL must appear in the source or an
    earlier result. A failure keeps the previous value with the error. Until a query has run, its
@@ -983,8 +987,11 @@ the block's last widget forgets the consent.
 ### 16.4 Taps and redraws
 
 A local button tap compiles the kept block, restores its saved state and query cache, finds the
-button by its node key (04 §2.5) so a refresh in between can't redirect the tap, runs the action,
-saves the state and redraws every widget. Widgets also redraw, coalesced to once a second, when the
+button by its node key (04 §2.5) and checks that it is still a `Button` with the same label (a key
+is structural, so `if($on, Button("A", …), Button("B", …))` gives both buttons one key), runs the
+action, saves the state and redraws every widget. A tap whose button was replaced is dropped and
+the widget redraws. A tap and a refresh of the same block hold one lock across their read and
+write, so neither overwrites the other; the refresh's network requests run outside it. Widgets also redraw, coalesced to once a second, when the
 kept block's source, state or lazy parts are written in the app, and when the palette or light/dark
 setting changes.
 
