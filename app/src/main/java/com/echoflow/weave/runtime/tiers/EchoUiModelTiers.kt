@@ -11,10 +11,11 @@ import com.echoflow.weave.core.prompt.IntelligentUiLevel
  */
 object EchoUiModelTiers {
     private val TABLE: Map<String, Int> = mapOf(
-        // measured (weave-eval/runs/2026-11-26-tier2-balanced): validated at tier 2 only, so they
-        // stay there until a tier-3 run passes
-        "google/gemini-4-hydrogen" to 2,
-        "openai/gpt-6-luna" to 2,
+        // measured (weave-eval/runs/2026-11-2{6,8}-tier*, 07 §10.3): each at the highest tier whose
+        // bar it met. Gemini 4 Hydrogen met tiers 1–4; GPT 6 Luna met 1–3 and missed tier 4 render
+        // by one block (96.7 % < 97 %).
+        "google/gemini-4-hydrogen" to 4,
+        "openai/gpt-6-luna" to 3,
         // flagship cloud families
         "anthropic/" to 3, "claude-" to 3,
         "openai/" to 3, "gpt-" to 3, "o3" to 3, "o4" to 3,
