@@ -24,6 +24,15 @@ class ReviewSixTest {
         assertEquals(WStr("more"), (m.binding("actions") as WNode).args["anchor"])
     }
 
+    @Test fun `T-106c a deleted anchor keeps its E301 and is null`() {
+        val base = Compiler.compile(CatalogExamples.component("Popover")!!, BuiltinCatalog)
+        // the edit deletes `info` and names it as an anchor in the same breath
+        val r = com.echoflow.weave.core.program.Edits.apply(base, "-info\ntip = Popover(info) [Text(\"x\")]", BuiltinCatalog)
+        assertTrue(r.program.diagnostics.map { it.code }.toString(), r.program.diagnostics.any { it.code == "E301" })
+        val tip = Session(r.program, EvalContext()).binding("tip") as WNode
+        assertEquals(com.echoflow.weave.core.eval.WNull, tip.args["anchor"] ?: com.echoflow.weave.core.eval.WNull)
+    }
+
     @Test fun `lazy keeps its named context`() {
         val p = Compiler.compile("\$budget = 5\nplan = lazy(\"Plan a trip\", budget: \$budget)\nroot = Column [plan]", BuiltinCatalog)
         assertTrue(p.diagnostics.map { it.code }.toString(), p.diagnostics.none { it.code == "W401" })

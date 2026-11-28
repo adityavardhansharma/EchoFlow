@@ -440,7 +440,8 @@ class Checker(
             return Lit(WStr(text), e.span)
         }
         // a `name` slot (Popover/Menu `anchor`) names a binding; it never takes the binding's value
-        if (t == TypeSpec.NAME && e is Name) return Lit(WStr(e.name), e.span)
+        // (a name an edit deleted keeps its E301 and is null, T-106)
+        if (t == TypeSpec.NAME && e is Name && e.name !in deleted) return Lit(WStr(e.name), e.span)
         val set = tokenSet(t)
         // S4: a number in a spacing/height/shape slot snaps to the nearest token
         if (e is Lit && e.value is WNum && set != null && Tokens.dpTable(set) != null && !(t is TypeSpec.Union && t.options.contains(TypeSpec.NUM))) {
