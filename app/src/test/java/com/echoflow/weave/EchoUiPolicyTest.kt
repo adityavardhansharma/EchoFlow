@@ -32,11 +32,14 @@ class EchoUiPolicyTest {
         // a local model's effective tier is 0, so the turn gets no Weave section
         assertEquals(0, EchoUiModelTiers.plan(IntelligentUiLevel.IMMERSIVE, EchoUiModelTiers.tierFor("local/gemma", isLocal = true, override = null), "make me a chart").tier)
         assertEquals(0, EchoUiModelTiers.tierFor("local/gemma", isLocal = true, override = 3))
-        assertEquals(3, EchoUiModelTiers.tierFor("anthropic/claude-x", isLocal = false, override = null))
+        // flagships start at 2; a measured model has the tier it passed (01 §31.2)
+        assertEquals(2, EchoUiModelTiers.tierFor("anthropic/claude-x", isLocal = false, override = null))
+        assertEquals(3, EchoUiModelTiers.tierFor("openai/gpt-6-luna", isLocal = false, override = null))
+        assertEquals(4, EchoUiModelTiers.tierFor("google/gemini-4-hydrogen", isLocal = false, override = null))
         assertEquals(1, EchoUiModelTiers.tierFor("openai/gpt-4o-mini", isLocal = false, override = null))
         assertEquals(2, EchoUiModelTiers.tierFor("someone/new-model", isLocal = false, override = null))
         assertEquals(1, EchoUiModelTiers.tierFor("someone/new-model", isLocal = false, override = 1))
-        assertEquals(2, EchoUiModelTiers.tierFor("anthropic/claude-x", isLocal = false, override = null, downgraded = true))
+        assertEquals(2, EchoUiModelTiers.tierFor("openai/gpt-6-luna", isLocal = false, override = null, downgraded = true))
     }
 
     @Test fun `levels decide the prompt and the block limit`() {
