@@ -433,7 +433,39 @@ object PlainText {
         n.type == "Row" -> kids(n, f, b, "  ").trim()
         n.type == "Image" -> (n.args["alt"] as? WStr)?.v ?: ""
         n.type == "Button" -> f.auto(n.args["label"] ?: WNull)
+        n.type in LABELS -> labelText(n, f)
+        n.type == "Timeline" -> items(n.args["items"]).joinToString("\n") { itemLine(it, f) }
+        n.type == "Calendar" -> items(n.args["events"]).joinToString("\n") { itemLine(it, f) }
+        n.type == "Steps" -> items(n.args["labels"]).joinToString(" → ") { f.auto(it) }
+        n.type == "Quiz" -> items(n.args["questions"]).joinToString("\n\n") { q ->
+            val r = q as? WRec ?: return@joinToString f.auto(q)
+            listOfNotNull(r["q"].takeIf { it != WNull }?.let { f.auto(it) }, items(r["options"]).joinToString("  ") { f.auto(it) }.ifEmpty { null }).joinToString("\n")
+        }
+        n.type == "Flashcards" -> items(n.args["cards"]).joinToString("\n") { c ->
+            (c as? WRec)?.let { "${f.auto(it["front"])} — ${f.auto(it["back"])}" } ?: f.auto(c)
+        }
+        n.type == "Blanks" -> f.auto(n.args["text"] ?: WNull).replace(Regex("""\[\[[^\]]*]]"""), "___")
+        n.type == "Match" -> listOf(items(n.args["left"]), items(n.args["right"])).joinToString("\n") { side -> side.joinToString("  ") { f.auto(it) } }
         else -> kids(n, f, b, "\n")
+    }
+
+    /** Components whose text is their label (04 §2.4). */
+    private val LABELS = setOf("Chip", "Badge", "Link", "Kbd", "Empty", "Avatar")
+
+    private fun labelText(n: WNode, f: Formatter): String = when (n.type) {
+        "Badge" -> f.auto(n.args["content"] ?: WNull)
+        "Kbd" -> (n.args["keys"] as? WList)?.items?.joinToString(" + ") { f.auto(it) } ?: f.auto(n.args["keys"] ?: WNull)
+        "Empty" -> listOfNotNull(n.args["title"]?.let { f.auto(it) }, (n.args["body"] as? WStr)?.v).joinToString("\n")
+        "Avatar" -> (n.args["name"] as? WStr)?.v ?: ""
+        else -> f.auto(n.args["label"] ?: WNull)
+    }
+
+    private fun items(v: WValue?): List<WValue> = (v as? WList)?.items ?: emptyList()
+
+    /** One line for a data item: its text, number and date fields in order, or the value itself. */
+    private fun itemLine(v: WValue, f: Formatter): String = when (v) {
+        is WRec -> v.fields.values.filter { it is WStr || it is WNum || it is WDate || it is WDateTime || it is WTime }.joinToString(" · ") { f.auto(it) }
+        else -> f.auto(v)
     }
 
     fun metricValue(n: WNode, f: Formatter): String {
