@@ -200,7 +200,12 @@ class Lexer(private val src: String, private val baseOffset: Int = 0, private va
                     k = src.length
                     break
                 }
-                content.append(src, k, end)
+                val body = src.substring(k, end)
+                // A10 (02 §8.1): `\"…\"` as the quotes of a string inside an interpolation reads as `"…"`
+                if (escapedQuotes) {
+                    note(k, "escaped quotes inside an interpolation read as plain quotes")
+                    content.append(body.replace("\\\"", "\""))
+                } else content.append(body)
                 for (x in k until end) if (src[x] == '\n') line++
                 k = end
                 continue
@@ -218,20 +223,33 @@ class Lexer(private val src: String, private val baseOffset: Int = 0, private va
         i = k
     }
 
+    /** Set by [scanInterp] when the interpolation used `\"` as nested string quotes (A10). */
+    private var escapedQuotes = false
+
     /** From a `{` at [k], returns the index just after the matching `}`, or -1 at end of input. */
-    private fun scanInterp(k: Int): Int {
+    private fun scanInterp(k: Int, nested: Boolean = false): Int {
+        if (!nested) escapedQuotes = false
         var depth = 0
         var x = k
         while (x < src.length) {
             val c = src[x]
             when {
+                // A10: a nested string written with escaped quotes, `{join($h, \", \")}`
+                c == '\\' && charAt(x + 1) == '"' -> {
+                    escapedQuotes = true
+                    x += 2
+                    while (x < src.length && !(src[x] == '\\' && charAt(x + 1) == '"') && src[x] != '\n') x++
+                    if (x >= src.length || src[x] == '\n') return -1
+                    x += 2
+                    continue
+                }
                 c == '"' -> {
                     // nested string inside the interpolation
                     x++
                     while (x < src.length && src[x] != '"') {
                         if (src[x] == '\\') x++
                         else if (src[x] == '{' && charAt(x + 1) != '{') {
-                            val e = scanInterp(x)
+                            val e = scanInterp(x, nested = true)
                             if (e < 0) return -1
                             x = e
                             continue
