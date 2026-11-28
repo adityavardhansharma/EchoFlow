@@ -93,7 +93,7 @@ Actions start with `!` and run when something happens: `onTap: !set(${'$'}n, ${'
 Effects: `on change(${'$'}x) -> !haptic(tick)`, `on every(1s) when ${'$'}running -> !dec(${'$'}left)`."""
 
     private const val SYNTAX_3 = """`!ask("prompt", update: [part1, part2], with: [${'$'}a, ${'$'}b])` asks you, silently, to rewrite only those parts of this block; the rest stays interactive. `lazy("prompt", key: value)` is a part that you will generate the first time it is shown (for tabs, details, deeper levels).
-`query("tool", {args}, every: 30m)` fetches live data and returns `{value, loading, error, at}`.
+`query("tool", {q: "…"}, every: 30m)` fetches live data and returns a record with `value`, `loading`, `error` and `at`.
 To change an existing block in a later reply, write a fence with the info string `weave edit <id>` containing only the statements to add or replace; `-name` deletes one. An `on` effect in an edit replaces every effect the block has on that same trigger, so to change one guarded effect, restate all the others on that trigger too.
 `export name, ${'$'}state` lets later blocks read `id::name`."""
 
@@ -203,7 +203,7 @@ helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)"""
     }
 
     private const val ACTIONS = """### Actions
-local: !set(${'$'}x, v) !inc(${'$'}x, by: 1) !dec !toggle(${'$'}b) !reset(${'$'}x) !push(${'$'}list, item) !remove(${'$'}list, i) !patch(${'$'}rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
+local: !set(${'$'}x, v) !inc(${'$'}x, by: 1) !dec(${'$'}x) !toggle(${'$'}b) !reset(${'$'}x) !push(${'$'}list, item) !remove(${'$'}list, i) !patch(${'$'}rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [${'$'}data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)"""

@@ -85,7 +85,7 @@ object CatalogExamples {
         "Tree" to """Tree({name: "src", kids: [{name: "main.kt", kids: []}]}, children: n => n.kids, render: n => Text(n.name))""",
         "Timeline" to """Timeline([{t: "9:00", what: "Amber Fort"}, {t: "13:00", what: "Lunch"}], time: i => i.t, render: i => Text(i.what))""",
         "Calendar" to """Calendar([{date: date("2026-12-05"), title: "Flight"}])""",
-        "Heatcal" to """Heatcal([0, 2, 5, 1, 0, 3, 4])""",
+        "Heatcal" to """Heatcal([{date: today(), value: 5}, {date: today() - 1d, value: 2}])""",
         "Diff" to """Diff("the quick fox", "the slow fox")""",
         "Json" to """Json({name: "Asha", tags: ["a", "b"]})""",
         // navigation
@@ -123,7 +123,7 @@ object CatalogExamples {
         "ScatterChart" to """ScatterChart([{h: 160, w: 55}, {h: 175, w: 72}], x: "h", y: "w")""",
         "Sparkline" to """Sparkline([3, 5, 4, 8, 6])""",
         "Histogram" to """Histogram([2, 3, 3, 4, 5, 5, 5, 7], bins: 4)""",
-        "Radar" to """Radar([{skill: "Speed", score: 7}, {skill: "Power", score: 5}, {skill: "Skill", score: 8}], axes: ["Speed", "Power", "Skill"])""",
+        "Radar" to """Radar([{Speed: 7, Power: 5, Skill: 8}], axes: ["Speed", "Power", "Skill"])""",
         "Funnel" to """Funnel([{stage: "Visits", n: 1000}, {stage: "Sign-ups", n: 240}, {stage: "Paid", n: 40}], value: "n", label: "stage")""",
         "Treemap" to "$SHARE\n" + """Treemap(spend, value: "value", label: "label")""",
         "Sankey" to """Sankey([{a: "Salary", b: "Rent", v: 18000}, {a: "Salary", b: "Savings", v: 12000}], from: "a", to: "b", value: "v")""",
@@ -142,7 +142,7 @@ object CatalogExamples {
         "Quiz" to "\$answers = []\n" + """Quiz(${'$'}answers, [{q: "2 + 2?", options: ["3", "4", "5"], answer: 1, why: "Two pairs make four."}])""",
         "Flashcards" to "\$progress = {}\n" + """Flashcards(${'$'}progress, [{front: "Hola", back: "Hello"}, {front: "Gracias", back: "Thank you"}])""",
         "Blanks" to "\$filled = []\n" + """Blanks(${'$'}filled, "Water boils at [[100]] degrees Celsius.")""",
-        "Match" to "\$pairs = []\n" + """Match(${'$'}pairs, ["Paris", "Rome"], ["Italy", "France"])""",
+        "Match" to "\$pairs = []\n" + """Match(${'$'}pairs, ["Paris", "Rome"], ["France", "Italy"])""",
         "Board" to "\$cells = [[\"\", \"\", \"\"], [\"\", \"\", \"\"], [\"\", \"\", \"\"]]\n" +
             """Board(${'$'}cells, 3, 3, render: (cell, r, c) => Text(cell, style: headlineMedium, align: center), onCell: (r, c) => !set(${'$'}cells[r][c], "X"))""",
         "Dice" to "\$roll = [1, 1]\n" + """Dice(${'$'}roll, count: 2)""",
@@ -175,4 +175,14 @@ object CatalogExamples {
 
     fun component(name: String): String? = components[name]
     fun mark(container: String, name: String): String? = marks["$container.$name"]
+
+    /** Data every Chart mark example can read. */
+    const val MARK_DATA = """data = [{month: "Jan", total: 80, low: 70, high: 90, day: "Mon", hour: "9", n: 3, a: "Salary", b: "Rent", v: 18000}, {month: "Feb", total: 120, low: 95, high: 130, day: "Tue", hour: "9", n: 5, a: "Salary", b: "Savings", v: 12000}]"""
+
+    /** A mark example inside its container, with the data it reads: a block a model can copy as is. */
+    fun markInContext(container: String, name: String): String? {
+        val m = mark(container, name) ?: return null
+        return if (container == "Chart") "$MARK_DATA\nChart(data${if (name == "arc") ", polar: true" else ""}) [$m]"
+        else "Canvas(view: [0, 0, 100, 60]) [$m]"
+    }
 }
