@@ -145,6 +145,10 @@ object WidgetRefresh {
 class WeaveWidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
+        inputData.getIntArray(FORGET)?.let { ids ->
+            WeaveWidgets.forget(context, ids)
+            return Result.success()
+        }
         if (WeaveWidgets.widgetIds(context).isEmpty()) {
             WeaveWidgets.cancelRefresh(context)
             return Result.success()
@@ -162,5 +166,7 @@ class WeaveWidgetWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     companion object {
         const val REDRAW_ONLY = "redrawOnly"
+        /** Widget ids the user removed: forget them (05 §16.7). */
+        const val FORGET = "forget"
     }
 }

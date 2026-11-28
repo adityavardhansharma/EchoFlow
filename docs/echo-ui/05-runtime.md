@@ -981,7 +981,8 @@ after a widget is added. It cancels itself when the last widget is removed. For 
    value is `null` with the error "Open EchoFlow to load".
 3. The state is saved to the kept block when it changed, then every widget redraws.
 
-**Consent.** Pinning a block whose queries use those tools first asks "Keep it up to date?",
+**Consent.** Pinning a block whose queries use those tools (found in its source, so a query
+reached only after another answers counts too) first asks "Keep it up to date?",
 naming what it would do ("search the web", "read the web pages it links to"). "Allow" stores the
 tools for that block; "Don't refresh" stores none, and the widget shows the last results. Removing
 the block's last widget forgets the consent.
@@ -1020,4 +1021,5 @@ Widgets need no schema change. A SharedPreferences file `weave_widgets` holds th
 assignments (`w:<appWidgetId>`), a pin request in flight (`pending`), each block's pin and
 last-refresh times (`anchor:`, `last:`), its background-tool consent (`consent:`) and its query cache
 (`q:`, Weave JSON). `weave_library.pinnedWidgetId` is kept as a fallback for widgets pinned before
-the assignments existed, and cleared when that widget is removed.
+the assignments existed, and cleared when that widget is removed. Removal cleanup runs as a
+WorkManager job, so it finishes even if the process stops right after the broadcast.

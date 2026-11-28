@@ -116,6 +116,9 @@ class WeaveWidgetTest {
         }
         val row = keep("r = query(\"web.read\", {url: \"https://example.com/rate\"}, every: 15m)\nroot = Text(coalesce(r.value, \"none\"))", pinnedAt = now)
         assertEquals(setOf("web.read"), WeaveWidgets.queryTools(row))
+        // a query reached only after another answers is still offered at pin time
+        val chained = row.copy(source = "s = query(\"web.search\", {q: \"x\"})\np = if(s.value == null, null, query(\"web.read\", {url: \"https://example.com\"}))\nroot = Text(\"x\")")
+        assertEquals(setOf("web.search", "web.read"), WeaveWidgets.queryTools(chained))
 
         WidgetRefresh.refresh(context, "lib1", now, mapOf("web.read" to tool))
         assertEquals("no consent, no request", 0, calls)

@@ -56,9 +56,6 @@ import com.echoflow.weave.compose.tokens.TokenResolver
 import com.echoflow.weave.core.program.StateCodec
 import com.echoflow.weave.core.widget.WidgetProfile
 import com.echoflow.weave.core.widget.WidgetProfile.W
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /** What one widget shows, loaded before Glance composes it (05 §16). */
@@ -276,8 +273,12 @@ class WeaveWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        val app = context.applicationContext
-        CoroutineScope(Dispatchers.IO).launch { WeaveWidgets.forget(app, appWidgetIds) }
+        // in WorkManager, so the cleanup finishes even if the process stops after this broadcast
+        androidx.work.WorkManager.getInstance(context).enqueue(
+            androidx.work.OneTimeWorkRequestBuilder<WeaveWidgetWorker>()
+                .setInputData(androidx.work.workDataOf(WeaveWidgetWorker.FORGET to appWidgetIds))
+                .build(),
+        )
     }
 
     override fun onDisabled(context: Context) {
