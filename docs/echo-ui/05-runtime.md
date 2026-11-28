@@ -1,6 +1,6 @@
 # 05 — Runtime, storage, model loop and settings
 
-**Spec version:** 1.9 · **Status:** normative
+**Spec version:** 1.10 · **Status:** normative
 
 This document says how Echo UI is built inside EchoFlow: modules, classes, threading, streaming
 integration, rendering, the hidden model requests, storage, tiers, the **Intelligent UI** setting,
@@ -637,11 +637,13 @@ Popups/overlays are not included. Animated content renders at its current frame.
 ### 10.1 Tier table
 
 `EchoUiTiers.kt` holds a curated `Map<String, Int>` from model-id **prefix** to tier, longest prefix
-wins, updated each release from the eval harness (07 §10). Initial rules until evals run:
+wins, updated each release from the eval harness (07 §10). A measured model gets the highest tier
+whose bar it met (07 §10.3). Every other model starts from these rules, and only an eval run
+promotes it (01 §31.2):
 
 | Model | Default tier |
 |---|---|
-| Flagship cloud models (curated list: large frontier models from the providers EchoFlow supports) | 3 |
+| Flagship cloud models (curated list: large frontier models from the providers EchoFlow supports) | 2 |
 | Mid-size cloud models with tool use | 2 |
 | Small cloud models (< 20B parameters where known) | 1 |
 | On-device (local) models | 0 |

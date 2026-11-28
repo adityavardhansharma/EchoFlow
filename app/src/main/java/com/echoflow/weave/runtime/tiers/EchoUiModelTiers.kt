@@ -16,13 +16,16 @@ object EchoUiModelTiers {
         // by one block (96.7 % < 97 %).
         "google/gemini-4-hydrogen" to 4,
         "openai/gpt-6-luna" to 3,
-        // flagship cloud families
-        "anthropic/" to 3, "claude-" to 3,
-        "openai/" to 3, "gpt-" to 3, "o3" to 3, "o4" to 3,
-        "google/gemini" to 3, "gemini-" to 3,
-        "x-ai/grok" to 3, "grok-" to 3,
-        "moonshotai/kimi" to 3,
-        "z-ai/glm" to 3,
+        // the same models through a direct provider, which passes the bare id
+        "gemini-4-hydrogen" to 4,
+        "gpt-6-luna" to 3,
+        // flagship cloud families not measured yet: tier 2 until an eval run promotes them (01 §31.2)
+        "anthropic/" to 2, "claude-" to 2,
+        "openai/" to 2, "gpt-" to 2, "o3" to 2, "o4" to 2,
+        "google/gemini" to 2, "gemini-" to 2,
+        "x-ai/grok" to 2, "grok-" to 2,
+        "moonshotai/kimi" to 2,
+        "z-ai/glm" to 2,
         // mid-size
         "deepseek/" to 2, "qwen/" to 2, "mistralai/" to 2, "meta-llama/" to 2, "minimax/" to 2,
         "xiaomi/mimo" to 2, "nvidia/" to 2, "cohere/" to 2,
