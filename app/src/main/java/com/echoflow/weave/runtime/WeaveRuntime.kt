@@ -49,6 +49,9 @@ class WeaveRuntime(
 ) {
     var modelLoop: WeaveModelLoop? = null
 
+    /** Called with a kept block's id after its source, state or lazy parts are written: its widget redraws (05 §16.4). */
+    var onLibraryChanged: (libraryId: String) -> Unit = {}
+
     /** "Script functions" (03 §10.12): read on every `js fn` call, so turning it off applies at once. */
     @Volatile var scriptsEnabled: () -> Boolean = { true }
 
@@ -69,6 +72,13 @@ class WeaveRuntime(
 
     /** The catalog this build can render: phase-filtered and limited to registered renderers (05 §3.3). */
     val catalog: Catalog = BuiltinCatalog.restrictedTo(4, BuildConfig.ECHO_UI_PHASE).registeredOnly(registry)
+
+    init { synchronized(LIVE) { LIVE += this } }
+
+    /** A widget wrote a kept block's state: an open Library copy takes it, so its next save keeps it. */
+    private fun reloadLibrary(libraryId: String, stateJson: String) {
+        controllers.values.filter { it.messageId == LIBRARY + libraryId }.forEach { it.reloadState(stateJson) }
+    }
 
     private val controllers = object : LinkedHashMap<String, WeaveBlockController>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, WeaveBlockController>): Boolean {
@@ -246,7 +256,7 @@ class WeaveRuntime(
     }
 
     fun observeLibrary() = library.observeAll()
-    fun deleteFromLibrary(id: String) { writes.launch { library.delete(id) } }
+    fun deleteFromLibrary(id: String) { writes.launch { library.delete(id); onLibraryChanged(id) } }
 
     /** Inserts the row for a block whose fence just closed (05 §9.3); returns the stored row. */
     suspend fun createRow(controller: WeaveBlockController, program: WeaveProgram, source: String): WeaveBlockRow? {
@@ -285,8 +295,10 @@ class WeaveRuntime(
 
     fun saveState(rowId: String, stateJson: String) {
         writes.launch {
-            if (rowId.startsWith(LIBRARY)) library.updateState(rowId.removePrefix(LIBRARY), stateJson, System.currentTimeMillis())
-            else dao.updateState(rowId, stateJson, "[]", System.currentTimeMillis())
+            if (rowId.startsWith(LIBRARY)) {
+                library.updateState(rowId.removePrefix(LIBRARY), stateJson, System.currentTimeMillis())
+                onLibraryChanged(rowId.removePrefix(LIBRARY))
+            } else dao.updateState(rowId, stateJson, "[]", System.currentTimeMillis())
         }
     }
 
@@ -302,15 +314,23 @@ class WeaveRuntime(
     fun saveAskLog(rowId: String, json: String) { writes.launch { dao.updateAskLog(rowId, json, System.currentTimeMillis()) } }
     fun saveLazy(rowId: String, json: String) {
         writes.launch {
-            if (rowId.startsWith(LIBRARY)) library.updateLazy(rowId.removePrefix(LIBRARY), json, System.currentTimeMillis())
-            else dao.updateLazy(rowId, json, System.currentTimeMillis())
+            if (rowId.startsWith(LIBRARY)) {
+                library.updateLazy(rowId.removePrefix(LIBRARY), json, System.currentTimeMillis())
+                onLibraryChanged(rowId.removePrefix(LIBRARY))
+            } else dao.updateLazy(rowId, json, System.currentTimeMillis())
         }
     }
     fun saveQueries(rowId: String, json: String) { writes.launch { dao.updateQueries(rowId, json, System.currentTimeMillis()) } }
     fun saveConsent(rowId: String, json: String) { writes.launch { dao.updateConsent(rowId, json, System.currentTimeMillis()) } }
 
     fun saveVersion(rowId: String, version: Int, source: String, cause: String) {
-        if (rowId.startsWith(LIBRARY)) { writes.launch { library.updateSource(rowId.removePrefix(LIBRARY), source, System.currentTimeMillis()) }; return }
+        if (rowId.startsWith(LIBRARY)) {
+            writes.launch {
+                library.updateSource(rowId.removePrefix(LIBRARY), source, System.currentTimeMillis())
+                onLibraryChanged(rowId.removePrefix(LIBRARY))
+            }
+            return
+        }
         writes.launch { storage.newVersion(rowId, version, source, cause, System.currentTimeMillis()) }
     }
 
@@ -368,6 +388,7 @@ class WeaveRuntime(
     }
 
     fun close() {
+        synchronized(LIVE) { LIVE -= this }
         controllers.values.forEach { it.close() }
         controllers.clear()
         storedJs.close()
@@ -376,6 +397,16 @@ class WeaveRuntime(
 
     companion object {
         private val ID_LOCK = Mutex()
+
+        /** Runtimes on screen now, so a widget's write reaches an open Library block (05 §16.4). */
+        private val LIVE = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WeaveRuntime, Boolean>())
+
+        /** Called after a widget saves a kept block's state; delivered on the main thread. */
+        fun libraryStateWritten(libraryId: String, stateJson: String) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                synchronized(LIVE) { LIVE.toList() }.forEach { it.reloadLibrary(libraryId, stateJson) }
+            }
+        }
         private const val ARCHIVED = "#version:"
 
         /** The controller key for an older answer version: it never gets or reads a stored row. */

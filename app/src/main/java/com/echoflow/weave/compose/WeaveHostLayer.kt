@@ -126,6 +126,7 @@ fun WeaveHostLayer(
     LaunchedEffect(scripts) {
         if (scripts != scriptsSeen) { scriptsSeen = scripts; runtime.redrawAll() }
     }
+    runtime.onLibraryChanged = { com.echoflow.weave.widget.WeaveWidgets.redrawSoon(context.applicationContext) }
     val host = remember(runtime) {
         object : WeaveHost {
             override fun perform(block: WeaveBlockController, effect: HostEffect) {

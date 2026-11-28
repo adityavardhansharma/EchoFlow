@@ -661,6 +661,29 @@ class Session(
         while (undo.size > undoBefore) undo.removeLast()
     }
 
+    /**
+     * A home-screen widget's background refresh (05 §16.3). The widget has no running clock: its
+     * timeline starts at 0 when it is pinned, and each refresh runs every `every` effect with a
+     * period of at least [minPeriodMs] once for each period boundary in (`fromMs`, `toMs`], in time
+     * order, at most [maxRuns] runs in all. Shorter periods don't run in a widget. Returns the runs.
+     */
+    fun catchUpEvery(fromMs: Long, toMs: Long, minPeriodMs: Long, maxRuns: Int): Int {
+        if (toMs <= fromMs) return 0
+        val due = ArrayList<Pair<Long, Effect>>()
+        for (e in program.effects.values.filter { it.trigger.callee == "every" }) {
+            val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue
+            val period = maxOf(iv, Limits.MIN_TIMER_MS)
+            if (period < minPeriodMs) continue
+            // each effect brings its earliest runs; the cap is applied across effects in time order
+            var t = (fromMs / period + 1) * period
+            var mine = 0
+            while (t <= toMs && mine < maxRuns) { due += t to e; t += period; mine++ }
+        }
+        val runs = due.sortedBy { it.first }.take(maxRuns)
+        for ((_, e) in runs) runEffect(e, WNull, intArrayOf(0))
+        return runs.size
+    }
+
     private fun startEvery() {
         for (e in program.effects.values.filter { it.trigger.callee == "every" }) {
             val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue
@@ -722,6 +745,9 @@ class Session(
         ev.diagnostics.forEach { report(it) }
         return out
     }
+
+    /** The rows a `List` node shows (04 §8), for hosts that draw lists themselves (widgets). */
+    fun rows(n: WNode): List<WNode> = evaluator().let { ev -> listRows(n, ev).also { ev.diagnostics.forEach { d -> report(d) } } }
 
     /** The rows a `List` shows (04 §8): `render(item, index)` or an `Item` titled by the item. */
     private fun listRows(n: WNode, ev: Evaluator): List<WNode> {
