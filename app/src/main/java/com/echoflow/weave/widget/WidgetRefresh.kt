@@ -24,6 +24,7 @@ import com.echoflow.weave.runtime.ModelLoop
 import com.echoflow.weave.runtime.WeaveTool
 import com.echoflow.weave.runtime.WeaveTools
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
+import kotlinx.coroutines.sync.withLock
 
 /**
  * A widget's background refresh (05 §16.3). A widget has no running block: every 15 minutes it
@@ -57,38 +58,49 @@ object WidgetRefresh {
     /** Refreshes one kept block's widget data. Returns whether its state or query results changed. */
     suspend fun refresh(context: Context, libraryId: String, now: Long = System.currentTimeMillis(), tools: Map<String, WeaveTool> = defaultTools(context)): Boolean {
         val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
-        val row = dao.get(libraryId) ?: return false
         val prefs = WeaveWidgets.prefs(context)
-        val anchor = prefs.getLong("anchor:$libraryId", now)
-        val last = prefs.getLong("last:$libraryId", anchor).coerceAtLeast(anchor)
         val cache = LinkedHashMap(WeaveWidgets.queryCache(context, libraryId).fields)
-        val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
-        val (program, session) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
 
-        val before = StateCodec.encodeState(program, session.state)
-        session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
-        session.nodes() // evaluates the tree, which reports its queries
+        // 1. effects, under the block's lock, so a widget tap can't land between the read and the write
+        val stateChanged = WeaveWidgets.lock(libraryId).withLock {
+            val row = dao.get(libraryId) ?: return false
+            val anchor = prefs.getLong("anchor:$libraryId", now)
+            val last = prefs.getLong("last:$libraryId", anchor).coerceAtLeast(anchor)
+            val (program, session) = session(row, cache)
+            val before = StateCodec.encodeState(program, session.state)
+            session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
+            val after = StateCodec.encodeState(program, session.state)
+            if (after != before) dao.updateState(libraryId, after, now)
+            prefs.edit().putLong("last:$libraryId", now).apply()
+            after != before
+        }
 
+        // 2. queries, which write only their cache. A query whose arguments read another query's
+        // result is asked again after that result arrives, within QUERIES_PER_BLOCK runs.
         val allowed = WeaveWidgets.consented(context, libraryId)
+        val ran = HashSet<String>()
         var queried = false
-        for ((stmt, req) in requests.entries.take(Limits.QUERIES_PER_BLOCK)) {
-            val (toolName, args, every) = req
-            val tool = tools[toolName]?.takeIf { toolName in allowed } ?: continue
-            if (!due(cache[stmt] as? WRec, args, every, now)) continue
+        while (ran.size < Limits.QUERIES_PER_BLOCK) {
+            val row = dao.get(libraryId) ?: break
+            val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
+            val (_, session) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
+            session.nodes() // evaluates the tree, which reports its queries
+            val next = requests.entries.firstOrNull { (stmt, req) ->
+                stmt !in ran && req.first in allowed && tools[req.first] != null && due(cache[stmt] as? WRec, req.second, req.third, now)
+            } ?: break
+            val (stmt, req) = next.key to next.value
+            ran += stmt
+            val (toolName, args, _) = req
             if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
             val previous = ((cache[stmt] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
-            val result = runCatching { tool.run(args) }
+            val result = runCatching { tools.getValue(toolName).run(args) }
             if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
             val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
             cache[stmt] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
             queried = true
         }
-
-        val after = StateCodec.encodeState(program, session.state)
-        if (after != before) dao.updateState(libraryId, after, now)
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))
-        prefs.edit().putLong("last:$libraryId", now).apply()
-        return after != before || queried
+        return stateChanged || queried
     }
 
     /**

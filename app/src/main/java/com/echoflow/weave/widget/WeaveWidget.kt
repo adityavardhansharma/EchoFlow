@@ -59,6 +59,7 @@ import com.echoflow.weave.core.widget.WidgetProfile.W
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** What one widget shows, loaded before Glance composes it (05 §16). */
 data class WidgetModel(
@@ -141,14 +142,18 @@ class WeaveWidget : GlanceAppWidget() {
          * state and saves it. The button is found by its node key, so a refresh in between can't
          * send the tap to another button.
          */
-        suspend fun tap(context: Context, libraryId: String, key: String): Boolean {
+        suspend fun tap(context: Context, libraryId: String, key: String, label: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
             val row = dao.get(libraryId) ?: return false
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields)
-            val action = WidgetProfile.findByKey(session, key)?.args?.get("onTap")?.takeIf { WidgetProfile.isLocal(it) } ?: return false
+            val node = WidgetProfile.findByKey(session, key) ?: return false
+            // a key is structural: `if($on, Button("A"), Button("B"))` gives both the same one, so a
+            // tap on a button the block has since replaced is dropped (the redraw shows the new one)
+            if (node.type != "Button" || (label != null && node.args["label"]?.let { session.ctx.formatter.auto(it) } != label)) return false
+            val action = node.args["onTap"]?.takeIf { WidgetProfile.isLocal(it) } ?: return false
             session.fire(action)
             dao.updateState(libraryId, StateCodec.encodeState(program, session.state), System.currentTimeMillis())
-            return true
+            true
         }
     }
 }
@@ -209,11 +214,13 @@ private fun Part(w: W, m: WidgetModel, open: Action) {
     val variant = GlanceTheme.colors.onSurfaceVariant
     when (w) {
         is WidgetProfile.Stack -> when (w.dir) {
+            // gaps are padding on each child's own box: a Spacer would be an eleventh child, past
+            // Glance's limit of 10, and the last parts would be dropped
             WidgetProfile.Dir.COLUMN -> Column(GlanceModifier.fillMaxWidth()) {
-                w.children.forEachIndexed { i, c -> if (i > 0) Spacer(GlanceModifier.height(6.dp)); Part(c, m, open) }
+                w.children.forEachIndexed { i, c -> Box(GlanceModifier.padding(top = if (i > 0) 6.dp else 0.dp)) { Part(c, m, open) } }
             }
             WidgetProfile.Dir.ROW -> Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                w.children.forEachIndexed { i, c -> if (i > 0) Spacer(GlanceModifier.width(8.dp)); Part(c, m, open) }
+                w.children.forEachIndexed { i, c -> Box(GlanceModifier.padding(start = if (i > 0) 8.dp else 0.dp)) { Part(c, m, open) } }
             }
             WidgetProfile.Dir.BOX -> Box { w.children.forEach { Part(it, m, open) } }
         }
@@ -243,11 +250,12 @@ private fun Part(w: W, m: WidgetModel, open: Action) {
         }
         is WidgetProfile.Tap -> Button(
             w.label,
-            if (w.local && m.libraryId != null) actionRunCallback<WidgetTap>(actionParametersOf(WidgetTap.LIBRARY to m.libraryId, WidgetTap.KEY to w.key))
+            if (w.local && m.libraryId != null) actionRunCallback<WidgetTap>(actionParametersOf(WidgetTap.LIBRARY to m.libraryId, WidgetTap.KEY to w.key, WidgetTap.LABEL to w.label))
             else open,
         )
+        // the rows get a column of their own, so 10 rows and the "+N more" link fit Glance's limit
         is WidgetProfile.Items -> Column(GlanceModifier.fillMaxWidth()) {
-            w.lines.forEach { Text("• $it", style = TextStyle(color = onSurface, fontSize = 14.sp), maxLines = 1) }
+            Column(GlanceModifier.fillMaxWidth()) { w.lines.forEach { Text("• $it", style = TextStyle(color = onSurface, fontSize = 14.sp), maxLines = 1) } }
             if (w.more > 0) Text("+${w.more} more in EchoFlow", style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 12.sp), modifier = GlanceModifier.clickable(open))
         }
         WidgetProfile.Open -> Text("Open in EchoFlow", style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 14.sp), modifier = GlanceModifier.clickable(open))
@@ -281,11 +289,14 @@ class WidgetTap : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val id = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
-        if (WeaveWidget.tap(context, id, key)) WeaveWidget.redrawAll(context)
+        WeaveWidget.tap(context, id, key, parameters[LABEL])
+        // redraw either way: a dropped tap means the widget was showing an old button
+        WeaveWidget.redrawAll(context)
     }
 
     companion object {
         val LIBRARY = ActionParameters.Key<String>("library")
         val KEY = ActionParameters.Key<String>("key")
+        val LABEL = ActionParameters.Key<String>("label")
     }
 }
