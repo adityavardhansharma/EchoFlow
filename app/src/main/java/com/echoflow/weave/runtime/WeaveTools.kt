@@ -6,6 +6,7 @@ import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.eval.WStr
 import com.echoflow.weave.core.eval.WValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -61,6 +62,38 @@ object WeaveTools {
     private val client by lazy {
         HttpClients.builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
             .dns(PublicOnlyDns).followSslRedirects(false).build()
+    }
+
+    /**
+     * An https resource of at most [maxBytes] (`Model3D`, 04 §10), through the same public-only
+     * client as `web.read`. Null on any failure, a private host, or an oversized body.
+     */
+    private val bytesClient by lazy { client.newBuilder().callTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build() }
+
+    suspend fun fetchBytes(url: String, maxBytes: Long): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!url.startsWith("https://")) return@runCatching null
+            val host = url.toHttpUrlOrNull()?.host ?: return@runCatching null
+            if (isPrivateHost(host)) return@runCatching null
+            // a whole-download deadline (a server can trickle bytes inside each read timeout), and
+            // the call is cancelled with the coroutine (the block left composition)
+            val call = bytesClient.newCall(Request.Builder().url(url).build())
+            kotlinx.coroutines.coroutineScope {
+                // a watcher on another IO thread cancels the call the moment this coroutine is
+                // cancelled, which unblocks a read in progress (invokeOnCompletion would wait for it)
+                val watcher = launch { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
+                try {
+                    call.execute().use { r ->
+                        val body = r.body
+                        if (!r.isSuccessful || body == null || body.contentLength() > maxBytes) return@use null
+                        val buf = okio.Buffer()
+                        val src = body.source()
+                        while (buf.size <= maxBytes && src.read(buf, 8192) != -1L) Unit
+                        if (buf.size > maxBytes) null else buf.readByteArray()
+                    }
+                } finally { watcher.cancel() }
+            }
+        }.getOrNull()
     }
 
     /** `web.read`: an https page as plain text (first 20,000 characters). */

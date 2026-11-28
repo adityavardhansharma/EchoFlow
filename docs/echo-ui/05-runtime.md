@@ -320,7 +320,9 @@ not yet frozen or speculative renders the placeholder.
 
 - When a block has been fully off-screen for 5 s: stop `every`/`frame`/sensor effects (already
   visibility-gated), pause and release `Video`, `Audio` and `Model3D` players, stop `Shader` time.
-  `Map` (when implemented) is replaced by a bitmap snapshot taken before release.
+  `Model3D` also stops drawing frames as soon as it is off screen. "Off screen" is measured on the
+  component (its visible bounds), not on the chat row, because one reply's blocks share a row.
+  `Map` keeps its view: osmdroid draws only when the map changes.
 - When it returns, everything resumes; players restore position.
 
 ---
