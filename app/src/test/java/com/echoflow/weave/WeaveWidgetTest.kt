@@ -163,6 +163,40 @@ class WeaveWidgetTest {
         assertEquals("the read waited for the search's URL", "https://example.com/new", reads.last())
     }
 
+    @Test fun `T-475c a request's own arguments don't vouch for a URL`() = runBlocking {
+        val now = 1_800_000_000_000L
+        val reads = ArrayList<String>()
+        val search = object : WeaveTool {
+            override val name = "web.search"
+            override fun consentText(args: WValue) = "search"
+            override suspend fun run(args: WValue): WValue = error("offline")
+        }
+        val read = object : WeaveTool {
+            override val name = "web.read"
+            override fun consentText(args: WValue) = "read"
+            override suspend fun run(args: WValue): WValue { reads += "read"; return WStr("page") }
+        }
+        // the URL is built from pieces, so it is in neither the source nor any result
+        keep("u = \"https://\" + \"evil.example\" + \"/x\"\ns = query(\"web.search\", {q: u})\np = query(\"web.read\", {url: u})\nroot = Text(coalesce(p.value, \"none\"))", pinnedAt = now)
+        WeaveWidgets.setConsent(context, "lib1", setOf("web.search", "web.read"))
+        WidgetRefresh.refresh(context, "lib1", now, mapOf("web.search" to search, "web.read" to read))
+        assertEquals(emptyList<String>(), reads)
+    }
+
+    @Test fun `T-472e an open Library block takes a widget's write`() = runBlocking {
+        keep(TRACKER)
+        val runtime = com.echoflow.weave.runtime.WeaveRuntime(AppDatabase.getDatabase(context), com.echoflow.weave.compose.render.Registry.names)
+        try {
+            val c = runtime.controller(com.echoflow.weave.runtime.WeaveRuntime.LIBRARY + "lib1", null, 0)
+            c.update(TRACKER, true, com.echoflow.weave.core.eval.EvalContext())
+            repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20) }
+            val tap = taps(model().tree).single()
+            assertTrue(WeaveWidget.tap(context, "lib1", tap.key, tap.label))
+            repeat(5) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(20) }
+            assertEquals(com.echoflow.weave.core.eval.WNum(4.0), c.session!!.state["n"])
+        } finally { runtime.close() }
+    }
+
     @Test fun `T-474d a widget pinned before clocks existed starts its clock`() = runBlocking {
         dao.upsert(WeaveLibraryRow("old", "Old", "widgets", "root = Text(\"x\")", "{}", "{}", null, 0, 0))
         WeaveWidgets.prefs(context).edit().putString("w:12", "old").commit()

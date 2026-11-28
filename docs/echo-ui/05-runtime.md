@@ -975,7 +975,7 @@ after a widget is added. It cancels itself when the last widget is removed. For 
    `web.read` of a URL a `web.search` found) asks with the new result. A query runs when it has never run in the widget, when its
    arguments changed, or, with `every`, when `max(every, 15m)` minus one minute has passed since its
    last run. `web.read` keeps its provenance rule (01 §6.5): the URL must appear in the source or an
-   earlier result. A failure keeps the previous value with the error. Until a query has run, its
+   earlier result (a request's own arguments don't count). A failure keeps the previous value with the error. Until a query has run, its
    value is `null` with the error "Open EchoFlow to load".
 3. The state is saved to the kept block when it changed, then every widget redraws.
 
@@ -991,7 +991,9 @@ button by its node key (04 §2.5) and checks that it is still a `Button` with th
 is structural, so `if($on, Button("A", …), Button("B", …))` gives both buttons one key), runs the
 action, saves the state and redraws every widget. A tap whose button was replaced is dropped and
 the widget redraws. A tap and a refresh of the same block hold one lock across their read and
-write, so neither overwrites the other; the refresh's network requests run outside it. Widgets also redraw, coalesced to once a second, when the
+write, so neither overwrites the other; the refresh's network requests run outside it. After a
+widget saves a kept block's state, a copy of that block open in the app takes the new state, so its
+own next save doesn't write the old values back. Widgets also redraw, coalesced to once a second, when the
 kept block's source, state or lazy parts are written in the app, and when the palette or light/dark
 setting changes.
 
