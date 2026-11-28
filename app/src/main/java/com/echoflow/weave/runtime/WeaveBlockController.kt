@@ -398,6 +398,18 @@ class WeaveBlockController internal constructor(
         runtime.saveState(r.id, StateCodec.encodeState(p, s.state))
     }
 
+    /**
+     * Takes a state written elsewhere (a home-screen widget, 05 §16.4) so this copy's next save
+     * doesn't write the old values back. A change of its own still waiting to be saved yields.
+     */
+    fun reloadState(stateJson: String) {
+        val s = session ?: return
+        val p = program ?: return
+        saveJob?.cancel()
+        runCatching { s.restore(StateCodec.decodeState(p, stateJson, s.ctx.formatter)) }
+        version++
+    }
+
     fun flush() {
         saveJob?.cancel()
         row?.let { save(it) }

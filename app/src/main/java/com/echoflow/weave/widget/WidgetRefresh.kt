@@ -70,7 +70,10 @@ object WidgetRefresh {
             val before = StateCodec.encodeState(program, session.state)
             session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
             val after = StateCodec.encodeState(program, session.state)
-            if (after != before) dao.updateState(libraryId, after, now)
+            if (after != before) {
+                dao.updateState(libraryId, after, now)
+                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, after)
+            }
             prefs.edit().putLong("last:$libraryId", now).apply()
             after != before
         }
@@ -118,7 +121,8 @@ object WidgetRefresh {
 
     /** What `web.read` may open (01 §6.5): links in the block's source or an earlier result. */
     private fun knownText(row: WeaveLibraryRow, cache: Map<String, WValue>) =
-        row.source + "\n" + cache.values.joinToString("\n") { StateCodec.encode(it) }
+        // results only: a request's own arguments mustn't vouch for the URL it asks for
+        row.source + "\n" + cache.values.joinToString("\n") { ((it as? WRec)?.get("rec") as? WRec)?.get("value")?.let { v -> StateCodec.encode(v) } ?: "" }
 
     private fun defaultTools(context: Context): Map<String, WeaveTool> {
         val settings = SettingsRepository(context.applicationContext)

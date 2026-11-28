@@ -38,19 +38,43 @@ class QuickJsHost(
         /** Globals some QuickJS builds add that a pure function must not reach. */
         private val REMOVED_GLOBALS = listOf("setTimeout", "clearTimeout", "setInterval", "clearInterval", "fetch", "require", "std", "os")
 
-        /** Freezes `globalThis`, its built-ins and their prototypes. */
+        /**
+         * Deep-freezes everything a call can reach: `globalThis`, every property value, getter and
+         * setter under it (so `JSON.parse.saved = x` throws, not just `JSON.saved = x`), every
+         * prototype, and the intrinsics only reachable through values (iterator, generator and
+         * async prototypes). Calls share a runtime, so nothing may carry a value from one to the next.
+         */
         private const val FREEZE = """(function () {
   const seen = new Set();
-  const freeze = (o) => {
-    if (o === null || (typeof o !== "object" && typeof o !== "function") || seen.has(o)) return;
+  const stack = [globalThis];
+  const push = (v) => { if (v !== null && (typeof v === "object" || typeof v === "function") && !seen.has(v)) stack.push(v); };
+  try {
+    push(Object.getPrototypeOf([][Symbol.iterator]()));
+    push(Object.getPrototypeOf(new Map().entries()));
+    push(Object.getPrototypeOf(new Set().values()));
+    push(Object.getPrototypeOf(""[Symbol.iterator]()));
+    push(Object.getPrototypeOf(/x/[Symbol.matchAll]("x")));
+    push(Object.getPrototypeOf(function* () {}));
+    push(Object.getPrototypeOf(function* () {}).prototype);
+    push(Object.getPrototypeOf(async function () {}));
+    push(Object.getPrototypeOf(async function* () {}));
+    push(Object.getPrototypeOf(async function* () {}).prototype);
+  } catch (e) {}
+  while (stack.length > 0) {
+    const o = stack.pop();
+    if (seen.has(o)) continue;
     seen.add(o);
-    Object.freeze(o);
-    if (typeof o === "function" && o.prototype) freeze(o.prototype);
-  };
-  for (const k of Object.getOwnPropertyNames(globalThis)) {
-    try { freeze(globalThis[k]); } catch (e) {}
+    for (const k of Reflect.ownKeys(o)) {
+      let d;
+      try { d = Object.getOwnPropertyDescriptor(o, k); } catch (e) { continue; }
+      if (!d) continue;
+      if ("value" in d) push(d.value);
+      push(d.get);
+      push(d.set);
+    }
+    push(Object.getPrototypeOf(o));
+    try { Object.freeze(o); } catch (e) {}
   }
-  Object.freeze(globalThis);
 })(); undefined"""
 
         /** Names strict-mode JavaScript won't take as parameters (reserved words, `eval`, `arguments`). */

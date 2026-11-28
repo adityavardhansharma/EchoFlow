@@ -73,6 +73,13 @@ class WeaveRuntime(
     /** The catalog this build can render: phase-filtered and limited to registered renderers (05 §3.3). */
     val catalog: Catalog = BuiltinCatalog.restrictedTo(4, BuildConfig.ECHO_UI_PHASE).registeredOnly(registry)
 
+    init { synchronized(LIVE) { LIVE += this } }
+
+    /** A widget wrote a kept block's state: an open Library copy takes it, so its next save keeps it. */
+    private fun reloadLibrary(libraryId: String, stateJson: String) {
+        controllers.values.filter { it.messageId == LIBRARY + libraryId }.forEach { it.reloadState(stateJson) }
+    }
+
     private val controllers = object : LinkedHashMap<String, WeaveBlockController>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, WeaveBlockController>): Boolean {
             val evict = size > 64
@@ -381,6 +388,7 @@ class WeaveRuntime(
     }
 
     fun close() {
+        synchronized(LIVE) { LIVE -= this }
         controllers.values.forEach { it.close() }
         controllers.clear()
         storedJs.close()
@@ -389,6 +397,16 @@ class WeaveRuntime(
 
     companion object {
         private val ID_LOCK = Mutex()
+
+        /** Runtimes on screen now, so a widget's write reaches an open Library block (05 §16.4). */
+        private val LIVE = java.util.Collections.newSetFromMap(java.util.WeakHashMap<WeaveRuntime, Boolean>())
+
+        /** Called after a widget saves a kept block's state; delivered on the main thread. */
+        fun libraryStateWritten(libraryId: String, stateJson: String) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                synchronized(LIVE) { LIVE.toList() }.forEach { it.reloadLibrary(libraryId, stateJson) }
+            }
+        }
         private const val ARCHIVED = "#version:"
 
         /** The controller key for an older answer version: it never gets or reads a stored row. */

@@ -152,7 +152,9 @@ class WeaveWidget : GlanceAppWidget() {
             if (node.type != "Button" || (label != null && node.args["label"]?.let { session.ctx.formatter.auto(it) } != label)) return false
             val action = node.args["onTap"]?.takeIf { WidgetProfile.isLocal(it) } ?: return false
             session.fire(action)
-            dao.updateState(libraryId, StateCodec.encodeState(program, session.state), System.currentTimeMillis())
+            val json = StateCodec.encodeState(program, session.state)
+            dao.updateState(libraryId, json, System.currentTimeMillis())
+            com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
     }

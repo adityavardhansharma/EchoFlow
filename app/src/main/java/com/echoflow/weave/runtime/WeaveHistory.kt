@@ -31,22 +31,29 @@ object WeaveHistory {
             val turnsBack = assistantIdx.size - 1 - assistantIdx.indexOf(i)
             val all = byMessage[m.id].orEmpty()
             val fences = FENCE.findAll(m.content).toList()
-            // a row is stored under its fence's offset in the message (the block key), so each fence
-            // finds its own row: an edit that made a new block (T-107) included, in either syntax
             val byKey = all.associateBy { it.blockKey }
-            val keyed = fences.any { it.range.first in byKey }
+            // A message drawn in several text segments keys each block by its offset in its own
+            // segment, so offsets are trusted only when every stored row lines up with a fence.
+            // Otherwise rows go by order, and an edit-born row (T-107) by the id its edit names.
+            val keyed = all.isNotEmpty() && all.all { r -> fences.any { it.range.first == r.blockKey } }
+            fun editTarget(f: MatchResult): String? =
+                if (f.groupValues[2].isNotEmpty()) com.echoflow.weave.core.json.JsonLowering.lower(f.groupValues[4])?.editTarget
+                else f.groupValues[3].trim().split(Regex("\\s+")).takeIf { it.firstOrNull() == "edit" }?.getOrNull(1)
+            val editTargets = if (keyed) emptySet() else fences.mapNotNull { editTarget(it) }.toSet()
+            val editBorn = all.filter { it.blockId in editTargets }
+            val plain = all - editBorn.toSet()
             var ordinal = 0
-            val plain = all.filter { r -> fences.none { it.range.first == r.blockKey } }
             val out = FENCE.replace(m.content) { match ->
-                val json = match.groupValues[2].isNotEmpty()
-                val info = match.groupValues[3].trim()
-                val fenceBody = match.groupValues[4]
-                val isEdit = info.startsWith("edit") || (json && com.echoflow.weave.core.json.JsonLowering.lower(fenceBody)?.editTarget != null)
-                val row = if (keyed) byKey[match.range.first] else if (isEdit) null else plain.getOrNull(ordinal++)
+                val target = editTarget(match)
+                val row = when {
+                    keyed -> byKey[match.range.first]
+                    target != null -> editBorn.firstOrNull { it.blockId == target }
+                    else -> plain.getOrNull(ordinal++)
+                }
                 when {
                     row != null -> "```weave\n" + body(row, turnsBack > FULL_SOURCE_TURNS) + "\n```"
                     // edits are dropped: their effect is in the target's stored source
-                    isEdit -> ""
+                    target != null -> ""
                     else -> match.value
                 }
             }
