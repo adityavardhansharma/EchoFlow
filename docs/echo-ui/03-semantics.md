@@ -771,8 +771,9 @@ makes every call an error.
   records, arrays → lists). `undefined` → `null`.
 - **Isolation.** One runtime per block, on its own thread; blocks that are off screen but whose
   exports are read share one more. No host objects: no `fetch`, `require`, timers, file or network
-  access. Strict mode, and the global object, every built-in and their prototypes are frozen, so no
-  call can leave state for a later one.
+  access. Strict mode, and everything a call can reach is deep-frozen: the global object, every
+  value, getter and setter under it (the functions on built-ins too), every prototype and the
+  intrinsics reached only through values, so no call can leave state for a later one.
 - **Limits.** 50 ms wall time and 16 MB of memory per runtime, and at most 1,000,000 characters
   of JSON in or out. One evaluation (one read of the tree) spends at most 200 ms in script calls
   in all (`Limits.JS_EVAL_MS`), so many calls can't freeze the screen; later calls in it are `null`.
