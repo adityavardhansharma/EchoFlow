@@ -319,6 +319,13 @@ class Checker(
                 c = c.copy(callee = m.name)
             }
         }
+        // S15: a component name models borrow from other UI kits, mapped to the catalog's own
+        if (full.component(c.callee) == null) COMPONENT_ALIASES[c.callee]?.let { (target, extra) ->
+            if (full.component(target) == null) return@let
+            diags += Diag.autofix(c.span, "\"${c.callee}\" written as \"$target\"", stmtName)
+            val added = extra.filterKeys { k -> c.named.none { it.first == k } }.map { (k, v) -> k to (Name(v, c.span) as Expr) }
+            c = c.copy(callee = target, named = c.named + added)
+        }
         val spec = catalog.component(c.callee)
         if (spec == null) {
             if (full.component(c.callee) != null) diags += Diag.tier(c.span, c.callee, stmtName)
@@ -497,6 +504,22 @@ class Checker(
     }
 
     companion object {
+        /** S15 (02 §8.2): borrowed component names → (catalog component, arguments it implies). */
+        val COMPONENT_ALIASES: Map<String, Pair<String, Map<String, String>>> = mapOf(
+            "NumberField" to ("TextField" to mapOf("kind" to "number")),
+            "NumberInput" to ("TextField" to mapOf("kind" to "number")),
+            "Input" to ("TextField" to emptyMap()),
+            "TextInput" to ("TextField" to emptyMap()),
+            "Switch" to ("Toggle" to emptyMap()),
+            "Checkbox" to ("Check" to emptyMap()),
+            "Dropdown" to ("Select" to emptyMap()),
+            "ProgressBar" to ("Progress" to emptyMap()),
+            "Heading" to ("Title" to emptyMap()),
+            "Paragraph" to ("Text" to emptyMap()),
+            "VStack" to ("Column" to emptyMap()),
+            "HStack" to ("Row" to emptyMap()),
+        )
+
         /** Reserved identifiers, 02 §2.3. */
         val RESERVED = setOf("dt", "device", "block", "user", "item", "index")
         val CONSTANTS = setOf("pi", "e", "device", "block", "user")

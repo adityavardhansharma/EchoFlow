@@ -149,6 +149,7 @@ lists diagnostic codes in order.
 | T-087 | `a = 2 elif` | `E105` (not fixed) |
 | T-088 | `root = Metric("BMI", 22.857, format: dec(1))` | `root = Metric("BMI", 22.857, format: "dec(1)")` (S13) |
 | T-088b | `fn total = 2 + 3`, `root = Text(total)` | `total = 2 + 3` with `W403` (S14); shows `5`. `fn twice(x) = x * 2` is unchanged |
+| T-088c | `NumberField($bill, label: "Bill amount")`, `Switch($on, label: "Tip")` | `TextField($bill, label: "Bill amount", kind: number)` and `Toggle($on, label: "Tip")`, each with `W403` (S15) |
 | T-089 | `$show = true`, `root = Column [when($show, Text("hi"))]` | no diagnostic; the node shows `hi` |
 | T-089b | `xs = [1, 2]`, `ys = map(xs, (item, index) => item + index)` | no diagnostic (`item` and `index` are parameters) |
 

@@ -51,4 +51,12 @@ class PlainTextItemsTest {
         // an escaped quote in an ordinary string is unchanged
         assertEquals("say \"hi\"", W.session("root = Text(\"say \\\"hi\\\"\")").let { it.plainText(it.root()!!) })
     }
+
+    @Test fun `T-088c S15 borrowed component names map to the catalog's`() {
+        val src = "\$bill = 100\nroot = Column [NumberField(\$bill, label: \"Bill amount\"), Switch(\$on, label: \"Tip\")]\n\$on = true"
+        val p = com.echoflow.weave.core.program.Compiler.compile(src, com.echoflow.weave.core.catalog.BuiltinCatalog.restrictedTo(2, 3))
+        assertTrue(W.codes(p).toString(), W.codes(p).all { it == "W403" })
+        assertTrue(p.print(), p.print().contains("TextField(\$bill, label: \"Bill amount\", kind: number)"))
+        assertTrue(p.print().contains("Toggle(\$on"))
+    }
 }

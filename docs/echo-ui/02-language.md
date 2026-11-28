@@ -656,6 +656,7 @@ checking. Each rule is applied once per statement. `[T-070]`–`[T-089]`
 | S12 | Two or more effects in one fragment with the same trigger key (§5.5) | One effect whose action is the source-ordered list of `!if(cond, action)` (or `action` where there was no `when`) |
 | S13 | In a `format` or `deltaFormat` slot, a call whose name is a format (03 §11) with only literal or bare-word arguments: `format: dec(1)` | The format text as a string: `format: "dec(1)"`. `[T-088]` |
 | S14 | `fn name = expr` with no parameter list | The binding `name = expr`: a function without parameters is a named part. `[T-088b]` |
+| S15 | An unknown component whose name is a common borrowed one: `NumberField`/`NumberInput` (→ `TextField` with `kind: number`), `Input`/`TextInput` (→ `TextField`), `Switch` (→ `Toggle`), `Checkbox` (→ `Check`), `Dropdown` (→ `Select`), `ProgressBar` (→ `Progress`), `Heading` (→ `Title`), `Paragraph` (→ `Text`), `VStack` (→ `Column`), `HStack` (→ `Row`) | The catalog component, with the implied argument when it isn't given. Its other arguments are checked as usual. `[T-088c]` |
 
 ### 8.3 Hex to colour role (S5)
 
