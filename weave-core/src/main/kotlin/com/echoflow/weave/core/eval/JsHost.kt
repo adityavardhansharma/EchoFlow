@@ -16,7 +16,7 @@ interface JsHost {
     fun call(name: String, params: List<String>, source: String, argsJson: String): JsResult
 
     /** Frees the runtime. Later calls return [JsResult.Error]. */
-    fun close() {}
+    fun close()
 }
 
 sealed interface JsResult {

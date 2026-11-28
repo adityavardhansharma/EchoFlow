@@ -20,8 +20,6 @@ class WeaveDocsTest {
     private val phase3 = { tier: Int -> BuiltinCatalog.restrictedTo(tier, 3) }
 
     // Fields used by every chart-mark example, so each one checks inside one Chart.
-    private val markData = """data = [{month: "Jan", total: 80, low: 70, high: 90, day: "Mon", hour: "9", n: 3, a: "x", b: "y", v: 1}]"""
-
     /** Turns an example into a block: state and named lines stay, the usage line becomes `root`. */
     private fun block(example: String): String {
         val lines = example.lines()
@@ -55,10 +53,9 @@ class WeaveDocsTest {
     }
 
     @Test fun `every mark example checks inside its container`() {
-        for ((key, ex) in CatalogExamples.marks) {
-            val container = key.substringBefore('.')
-            val src = if (container == "Chart") "@weave 1 id: ex\n$markData\nroot = Chart(data, polar: ${key == "Chart.arc"}) [$ex]"
-            else "@weave 1 id: ex\nroot = Canvas(view: [0, 0, 100, 60]) [$ex]"
+        for (key in CatalogExamples.marks.keys) {
+            val ex = CatalogExamples.markInContext(key.substringBefore('.'), key.substringAfter('.'))!!
+            val src = "@weave 1 id: ex\n" + ex.lines().let { l -> (l.dropLast(1) + ("root = " + l.last())).joinToString("\n") }
             assertEquals("$key:\n$src", emptyList<String>(), errors(src))
         }
     }
@@ -173,11 +170,13 @@ class WeaveDocsTest {
             val full = EchoUiPrompt.section(tier, level, catalog = phase3(tier))
             val text = EchoUiPrompt.section(tier, level, catalog = phase3(tier), docsIndex = true)
             val f = File(dir, name)
-            if (update || !f.exists()) f.writeText(text)
+            if (update) f.writeText(text)
+            assertTrue("$name is missing: run with -Dweave.updateSnapshots=true", f.exists())
             assertEquals(name, f.readText(), text)
             tokens.append("| $name | ${(full.toByteArray().size + 3) / 4} | ${(text.toByteArray().size + 3) / 4} |\n")
         }
         val tf = File(dir, "TOKENS_DOCS.md")
-        if (update || !tf.exists()) tf.writeText(tokens.toString())
+        if (update) tf.writeText(tokens.toString())
+        assertEquals(tf.name, tf.takeIf { it.exists() }?.readText(), tokens.toString())
     }
 }
