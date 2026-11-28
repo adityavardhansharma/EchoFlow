@@ -75,7 +75,7 @@ units: convert(value, "km", "mi") bmi
 helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)
 
 ### Actions
-local: !set($x, v) !inc($x, by: 1) !dec !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
+local: !set($x, v) !inc($x, by: 1) !dec($x) !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [$data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)
@@ -115,7 +115,7 @@ root = Card(gap: m) [
     area(x: "year", y: "principal", tone: primary, stack: true),
     area(x: "year", y: "interest", tone: tertiary, stack: true)
   ],
-  Button("Compare banks", icon: "compare_arrows", onTap: !say("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years"))
+  Button("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years", icon: "compare_arrows", onTap: !say("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years"))
 ]
 monthly = emi($principal, $rate / 100, $years)
 on change($years) -> !haptic(tick)

@@ -86,6 +86,12 @@ class WeaveRuntime(
         }
     }
 
+    /** Re-evaluates every live block (the Script functions setting changed). */
+    fun redrawAll() {
+        storedExports.clear() // an export may come from a script function
+        controllers.values.forEach { it.redraw() }
+    }
+
     /**
      * The block that runs `frame` effects (01 §15.4, T-452): the most visible composed block that
      * has any. Ties go to the earlier block.
@@ -161,12 +167,26 @@ class WeaveRuntime(
         storedSessions[row.id]?.let { (at, s) -> if (at == row.updatedAt) return s }
         val program = Compiler.compile(row.source, catalog)
         // this block's own `id::name` reads resolve like a live block's, through the runtime
-        val ctx = com.echoflow.weave.core.eval.EvalContext(exports = { b, n -> exportGuarded(chatId, b, n) })
+        val ctx = com.echoflow.weave.core.eval.EvalContext(exports = { b, n -> exportGuarded(chatId, b, n) }, js = storedJs)
         val s = runCatching {
             com.echoflow.weave.core.eval.Session(program, ctx, catalog).also { it.restore(StateCodec.decodeState(program, row.stateJson)) }
         }.getOrNull() ?: return null
         storedSessions[row.id] = row.updatedAt to s
         return s
+    }
+
+    /**
+     * `js fn` for blocks that aren't on screen but whose exports are read. One QuickJS runtime
+     * serves them all: its globals are frozen, so no call can leave state for another (03 §10.12).
+     */
+    private var storedQuickJs: com.echoflow.weave.js.QuickJsHost? = null
+    private val storedJs = object : com.echoflow.weave.core.eval.JsHost {
+        override fun call(name: String, params: List<String>, source: String, argsJson: String): com.echoflow.weave.core.eval.JsResult {
+            if (!scriptsEnabled()) return com.echoflow.weave.core.eval.JsResult.Ok("null")
+            val host = synchronized(this) { storedQuickJs ?: com.echoflow.weave.js.QuickJsHost().also { storedQuickJs = it } }
+            return host.call(name, params, source, argsJson)
+        }
+        override fun close() { synchronized(this) { storedQuickJs?.close(); storedQuickJs = null } }
     }
 
     private fun exportGuarded(chatId: String, blockId: String, name: String): WValue? {
@@ -350,6 +370,7 @@ class WeaveRuntime(
     fun close() {
         controllers.values.forEach { it.close() }
         controllers.clear()
+        storedJs.close()
         scope.cancel()
     }
 

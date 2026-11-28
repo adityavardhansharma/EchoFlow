@@ -420,6 +420,8 @@ class OpenRouterService(private val context: Context) {
             }.takeIf { it.isNotEmpty() }
             val result = streamCompletion(apiKey, model, messages, roundTools, params, pdfPluginEnabled = hasPdf) { emit(it) }
             if (result.finishReason != "tool_calls" || result.toolCalls.isEmpty()) break
+            // only weave_docs runs on the client; a turn with no docs call isn't ours to answer
+            if (result.toolCalls.none { docs.handles(it.name) }) break
             messages.add(assistantToolCallMessage(result))
             for (call in result.toolCalls) {
                 messages.add(toolResultMessage(call.id, if (docs.handles(call.name)) docs.execute(call.arguments) else "Tool unavailable."))
@@ -991,8 +993,8 @@ class OpenRouterService(private val context: Context) {
     }
 
     companion object {
-        /** weave_docs rounds per reply: up to three lookups, then a round with no docs tool. */
-        private const val WEAVE_DOCS_ROUNDS = 4
+        /** weave_docs rounds per reply: one per allowed lookup, then a final round without the tool. */
+        private const val WEAVE_DOCS_ROUNDS = com.echoflow.weave.runtime.WeaveDocsTool.MAX_CALLS + 1
 
         fun framedImagePrompt(prompt: String, aspectRatio: String?): String {
             val framing = aspectRatio?.takeIf { it.isNotBlank() }?.let { "Aspect ratio: $it. " }.orEmpty()

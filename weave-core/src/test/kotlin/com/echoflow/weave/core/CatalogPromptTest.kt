@@ -48,12 +48,14 @@ class CatalogPromptTest {
             val name = "tier${tier}_${level.storageKey}_source.txt"
             val text = EchoUiPrompt.section(tier, level, catalog = BuiltinCatalog.forBuild(tier))
             val f = File(dir, name)
-            if (update || !f.exists()) f.writeText(text)
+            if (update) f.writeText(text)
+            assertTrue("$name is missing: run with -Dweave.updateSnapshots=true", f.exists())
             assertEquals(name, f.readText(), text)
             tokens.append("| $name | ${text.length} | ${(text.toByteArray().size + 3) / 4} |\n")
         }
         val tf = File(dir, "TOKENS.md")
-        if (update || !tf.exists()) tf.writeText(tokens.toString())
+        if (update) tf.writeText(tokens.toString())
+        assertEquals(tf.name, tf.takeIf { it.exists() }?.readText(), tokens.toString())
     }
 
     @Test fun `T-503 every 06 example parses cleanly and renders`() {
