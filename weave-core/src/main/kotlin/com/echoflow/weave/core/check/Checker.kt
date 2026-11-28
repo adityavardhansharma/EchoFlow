@@ -237,7 +237,8 @@ class Checker(
         val tokenArgs = c.callee in TOKEN_HELPERS
         val named = ArrayList<Pair<String, Expr>>()
         for ((k, v) in c.named) {
-            if (spec.params.none { it.name == k }) { diags += Diag.unknownArg(v.span, c.callee, k, stmtName); continue }
+            // `lazy(prompt, …context)` takes any named context values (03 §9.3)
+            if (c.callee !in OPEN_NAMED && spec.params.none { it.name == k }) { diags += Diag.unknownArg(v.span, c.callee, k, stmtName); continue }
             named += k to expr(v, argCtx.copy(tokenSlot = tokenArgs))
         }
         return c.copy(leads = c.leads.map { expr(it, argCtx.copy(tokenSlot = tokenArgs)) }, named = named)
@@ -436,6 +437,8 @@ class Checker(
             diags += Diag.autofix(e.span, "format $text written as \"$text\"", stmtName)
             return Lit(WStr(text), e.span)
         }
+        // a `name` slot (Popover/Menu `anchor`) names a binding; it never takes the binding's value
+        if (t == TypeSpec.NAME && e is Name) return Lit(WStr(e.name), e.span)
         val set = tokenSet(t)
         // S4: a number in a spacing/height/shape slot snaps to the nearest token
         if (e is Lit && e.value is WNum && set != null && Tokens.dpTable(set) != null && !(t is TypeSpec.Union && t.options.contains(TypeSpec.NUM))) {
@@ -502,6 +505,8 @@ class Checker(
         val PARAM_OK = setOf("item", "index")
         val FORMAT_PARAMS = setOf("format", "deltaFormat")
         val TOKEN_HELPERS = setOf("col", "axis", "aspect", "weight", "spring", "tween", "loop", "fmt")
+        /** Functions that take any named argument: `lazy(prompt, …context)` (03 §9.3). */
+        val OPEN_NAMED = setOf("lazy")
     }
 }
 
