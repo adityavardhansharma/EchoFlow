@@ -1366,13 +1366,15 @@ full-screen mode with co-pilot editing (§16). `!ask`/`query` still work there.
 ### 23.6 Home-screen widgets (Glance)
 
 A kept block can be pinned as a widget. Glance supports a subset; the widget renderer uses the same
-IR with a **widget profile**:
+IR with a **widget profile** (normative in 05 §16):
 
-- Allowed: `Column`, `Row`, `Box`, `Text`, `Title`, `Metric`, `Progress`, `Icon`, `Image`,
-  `Button` (with `!set`, `!inc`, `!dec`, `!toggle`, or "open in EchoFlow"), `List` (≤ 10 items),
-  `Sparkline` (pre-rendered bitmap).
-- Effects: `every(≥ 15m)` via WorkManager; `query` refresh at the same cadence.
-- Anything else renders as "Open in EchoFlow".
+- Allowed: `Column`, `Row`, `Box` (and `Card`/`Section`/`Surface`/`Stat` as columns), `Text`,
+  `Title`, `Metric`, `Progress`, `Icon`, `Image`, `Button` (local state actions run in place; any
+  other action opens the block), `List` (≤ 10 rows), `Sparkline` (pre-rendered bitmap).
+- Effects: `every(≥ 15m)` via WorkManager; `query` refresh at the same cadence, only for the web
+  tools the user allowed when pinning.
+- Anything else renders as "Open in EchoFlow", which opens the block in "Made for you".
+- Colours follow the app's palette and light/dark setting.
 
 A water tracker, a countdown, a currency rate or a habit streak becomes a real widget in two taps.
 
@@ -1746,4 +1748,5 @@ the app's `Spacing` and `Shapes`.
 5. **QuickJS** — Settled in spec 1.5: shipped in the APK (quickjs-kt, ~1 MB per ABI; 03 §10.12).
 6. **Library sync** — kept blocks are local-only today; export/import via `.weave` covers backup.
    Anything more needs a decision about EchoFlow's no-backend principle.
-7. **Widget scope** — is the Glance subset worth Phase 3, or a later phase?
+7. **Widget scope** — Settled in spec 1.9: the full Glance profile ships in Phase 3, with
+   background `every` and `query` refresh (05 §16).

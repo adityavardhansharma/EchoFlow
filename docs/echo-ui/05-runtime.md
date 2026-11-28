@@ -1,6 +1,6 @@
 # 05 — Runtime, storage, model loop and settings
 
-**Spec version:** 1.7 · **Status:** normative
+**Spec version:** 1.9 · **Status:** normative
 
 This document says how Echo UI is built inside EchoFlow: modules, classes, threading, streaming
 integration, rendering, the hidden model requests, storage, tiers, the **Intelligent UI** setting,
@@ -32,7 +32,7 @@ weave-compose/     Android library. Package com.echoflow.weave.compose
 weave-runtime/     Android library. Package com.echoflow.weave.runtime
   WeaveRuntime.kt, WeaveSession.kt, StateStore.kt, BindingCache.kt, ActionBus.kt, Effects.kt,
   History.kt, ModelLoop.kt, LazyCache.kt, Queries.kt, Consent.kt, ConfirmSheet.kt, Limits.kt,
-  storage/ (Room entities and DAOs, §9), tiers/ (EchoUiTiers.kt, §10), widget/ (phase 3)
+  storage/ (Room entities and DAOs, §9), tiers/ (EchoUiTiers.kt, §10), widget/ (phase 3, §16)
 weave-js/          Optional (tier 4). Package com.echoflow.weave.js
 app/               Integration only: registration, settings UI, SystemPrompts section, Room migration.
 ```
@@ -908,3 +908,102 @@ Exceeding `NODES_VISIBLE_TOTAL`: blocks furthest from the viewport render their 
 `BuildConfig.ECHO_UI_PHASE` (1, 2 or 3) sets `shippedTier` (1 → 2, 2 → 3, 3 → 4) and filters the
 catalog by `phase` (`Catalog.restrictedTo(tier, phase)`). A developer setting (debug builds) can
 lower it for testing.
+
+---
+
+## 16. Home-screen widgets (phase 3)
+
+A kept block (01 §23.5) can be pinned to the home screen. A widget is RemoteViews drawn by Glance,
+not Compose, and has no running block: it is drawn from the kept block's saved state, refreshed in
+the background, and changed only by local button taps. Package `com.echoflow.weave.widget` in the
+app; the profile itself is `WidgetProfile` in `weave-core` (`core/widget/`), so it is tested
+without Android.
+
+### 16.1 The profile
+
+`WidgetProfile.fit(root, session)` turns the block's tree into a small widget tree. The renderer
+makes no further decisions.
+
+| Node | Drawn as |
+|---|---|
+| `Column`, `Row`, `Box` | themselves (6 dp gap in a column, 8 dp in a row) |
+| `Card`, `Section`, `Surface`, `Stat` | a `Column` of their children (their chrome doesn't fit a widget) |
+| `Text`, `Markdown` | text, Markdown marks removed, `maxLines` capped at 4, `tone` honoured |
+| `Title` | bold 16 sp text; a `subtitle` below it as a 12 sp caption |
+| `Metric` | the label as a caption over the value (`PlainText.metricValue`, so `format`, `prefix` and `suffix` apply) |
+| `Progress` | a linear progress bar, `value` clamped to 0–1, in its `tone` |
+| `Icon` | the Material Symbol as a 24 dp tinted bitmap |
+| `Image` | an `https` image, scaled to at most 480 px on its longest side; at most 3 per widget; any other `src`, or a failed load, shows the `alt` text |
+| `Sparkline` | a tinted bitmap of at most 64 points (equal runs averaged) |
+| `Button` | a Glance button. A local action (`!set`, `!inc`, `!dec`, `!toggle`, `!push`, `!reset`, `!resetAll`) runs in place (§16.4); any other action opens the block (§16.6) |
+| `List` | its rows (`render` or the default `Item`) as one plain-text line each, at most 10, then "+N more in EchoFlow" |
+| anything else | "Open in EchoFlow"; a run of these in one stack is drawn once |
+
+Nodes with a falsy `show` are skipped. A stack keeps at most 10 children (Glance's limit); past
+that, the tenth is "Open in EchoFlow". A widget draws at most 60 nodes; the rest are "Open in
+EchoFlow". Kept blocks are compiled against the full catalog, whatever the build's phase.
+
+### 16.2 The frame
+
+The widget shows the block's icon (16 dp, `primary`) and title (13 sp, `primary`) in a header row,
+then the block, in a scrolling column on `widgetBackground` with 24 dp corners and 14 dp padding.
+Three other states replace the block, each opening "Made for you" when tapped:
+
+| State | Text |
+|---|---|
+| no block assigned | "Pin a block from Made for you" |
+| the kept block was removed | "This block was removed from Made for you" |
+| the block doesn't compile or evaluate | "This block can't be shown here. Open in EchoFlow" |
+
+### 16.3 Background refresh
+
+A periodic `WorkManager` job runs every 15 minutes while at least one widget exists, and once just
+after a widget is added. It cancels itself when the last widget is removed. For each pinned block:
+
+1. **Effects.** The widget's clock starts at 0 when it is pinned. A refresh at time `t` after a
+   previous one at `t0` runs each `every(p)` effect with `p ≥ 15m` once for every multiple of `p`
+   in (`t0`, `t`], in time order, at most 96 runs in all (`Session.catchUpEvery`). Shorter periods
+   don't run in a widget. `appear` doesn't run again (it ran in the app).
+2. **Queries.** Only `web.search` and `web.read`, only the tools the user allowed when pinning, and
+   at most `QUERIES_PER_BLOCK`. A query runs when it has never run in the widget, when its
+   arguments changed, or, with `every`, when `max(every, 15m)` minus one minute has passed since its
+   last run. `web.read` keeps its provenance rule (01 §6.5): the URL must appear in the source or an
+   earlier result. A failure keeps the previous value with the error. Until a query has run, its
+   value is `null` with the error "Open EchoFlow to load".
+3. The state is saved to the kept block when it changed, then every widget redraws.
+
+**Consent.** Pinning a block whose queries use those tools first asks "Keep it up to date?",
+naming what it would do ("search the web", "read the web pages it links to"). "Allow" stores the
+tools for that block; "Don't refresh" stores none, and the widget shows the last results. Removing
+the block's last widget forgets the consent.
+
+### 16.4 Taps and redraws
+
+A local button tap compiles the kept block, restores its saved state and query cache, finds the
+button by its node key (04 §2.5) so a refresh in between can't redirect the tap, runs the action,
+saves the state and redraws every widget. Widgets also redraw, coalesced to once a second, when the
+kept block's source, state or lazy parts are written in the app, and when the palette or light/dark
+setting changes.
+
+### 16.5 Colours
+
+Widgets follow the app's palette and light/dark setting, never a hex value. With a named palette,
+Glance gets that palette's light and dark schemes (`paletteSchemes`); "Light" or "Dark" uses the
+one scheme for both. Dynamic colour with "System" uses Glance's own wallpaper colours. Tones map to
+`primary` (`primary`, `success`, `positive`), `secondary`, `tertiary` (`tertiary`, `warning`),
+`error` (`error`, `negative`, `danger`) and `onSurfaceVariant` (`muted`, `neutral`). Bitmaps are
+drawn white and tinted by Glance.
+
+### 16.6 Opening the block
+
+"Open in EchoFlow", the header row, "+N more" and non-local buttons open the app on "Made for you"
+with that block expanded, putting away any open workspace. While the app is locked, the request
+waits until it is unlocked.
+
+### 16.7 Storage
+
+Widgets need no schema change. A SharedPreferences file `weave_widgets` holds the widget → block
+assignments (`w:<appWidgetId>`), a pin request in flight (`pending`), each block's pin and
+last-refresh times (`anchor:`, `last:`), its background-tool consent (`consent:`) and its query cache
+(`q:`, Weave JSON). `weave_library.pinnedWidgetId` is kept as a fallback for widgets pinned before
+the assignments existed, and cleared when that widget is removed.

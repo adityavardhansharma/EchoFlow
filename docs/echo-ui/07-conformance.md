@@ -1,6 +1,6 @@
 # 07 — Conformance tests
 
-**Spec version:** 1.8 · **Status:** normative
+**Spec version:** 1.9 · **Status:** normative
 
 An implementation conforms when **every test in this document passes**. Each test has an id
 (`T-xxx`) that the other documents cite. Tests in §1–§4 and §11 are JVM unit tests in `weave-core`
@@ -331,6 +331,20 @@ lists diagnostic codes in order.
 | T-465 | Debug build: reading a binding from `Dispatchers.Default` throws; chart downsampling receives a `WValue` list and never calls the evaluator. |
 | T-466 | Block menu → "Show as plain text": the block is replaced by its plain text, "Show interactive" restores it with state intact, the choice survives a restart, and history sends the plain text. |
 | T-467 | A write that would push `stateJson` past `STATE_BYTES` rolls back the whole transaction, keeps the previous value and shows "This block is full"; `historyJson` is trimmed oldest-first. Initialisation too: `$big = map(range(1000), i => "x" * 1000)` then `$n = 1` → `$big` is `null` with `E304`, `$n == 1`, the chip shows once, and the stored `stateJson` is under `STATE_BYTES`. |
+
+### 6.1 Home-screen widgets (phase 3, 05 §16)
+
+| Id | Test |
+|---|---|
+| T-470 | `$n = 3` and `Card [Title("Water"), Metric("Glasses", $n), Progress($n / 8), Button("+1", onTap: !inc($n))]` → a column of the title, metric `Glasses` / `3`, a bar at 0.375 and a local button. The widget shows the block title, `Glasses`, `3`, `+1`. |
+| T-471 | `Column [Text("Rate"), Slider(…), Chart(…), Text("end")]` → `Rate`, one "Open in EchoFlow", `end`. A node with `show: false` is skipped; 14 texts in a column → 10 children, the last "Open in EchoFlow". |
+| T-472 | Buttons with `!inc` and `!toggle` run in place; `!ask` and `!share` open the block. A tap on `+1` writes `n = 4` to the kept block, found by the button's key. |
+| T-473 | `List(1..13, render: i => Text("row {i}"))` → 10 lines, `row 1` first, and "+3 more". |
+| T-474 | `every(15m)` and `every(1m)` effects, refreshed at 20 and 50 minutes after pinning → the 15-minute effect ran 3 times, the 1-minute one never. A week's gap runs 96 times. |
+| T-475 | `query("web.read", {url: "https://example.com/rate"}, every: 15m)`: without consent the tool never runs and the value is `null`; with consent it runs at once, not again 5 minutes later, and again at 16 minutes. |
+| T-476 | Removing a widget clears `pinnedWidgetId`, its assignment and the block's consent. A widget whose kept block was deleted shows "This block was removed from Made for you". |
+| T-477 | Palette Forest + "Light" → the widget's `primary` is Forest light's `primary`; "Dark" → Forest dark's. Dynamic + "System" → Glance's own colours. |
+| T-478 | `Sparkline(1..500)` → 64 rising points. `Image("https://…", alt: "A cat")` loads; an `http://` image shows its alt text. |
 
 ---
 
