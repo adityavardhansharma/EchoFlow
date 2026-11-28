@@ -46,8 +46,10 @@ object Lttb {
 
     /** [points] reduced to at most [threshold], when it has more. */
     fun <T> downsample(points: List<T>, threshold: Int, x: (T) -> Float, y: (T) -> Float): List<T> {
-        if (points.size <= threshold || threshold < 3) return points
-        val keep = indices(FloatArray(points.size) { x(points[it]) }, FloatArray(points.size) { y(points[it]) }, threshold)
+        // a sub-pixel plot still gets a bounded line: the ends and one point between them
+        val t = threshold.coerceAtLeast(3)
+        if (points.size <= t) return points
+        val keep = indices(FloatArray(points.size) { x(points[it]) }, FloatArray(points.size) { y(points[it]) }, t)
         return keep.map { points[it] }
     }
 }

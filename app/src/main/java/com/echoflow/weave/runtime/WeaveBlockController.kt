@@ -313,7 +313,9 @@ class WeaveBlockController internal constructor(
      */
     fun tick(ms: Long) {
         val s = session ?: return
-        if (!s.hasTimers || !onScreen) return
+        // composed and in the foreground isn't enough: a block scrolled out of a long reply's
+        // row is still composed, so its visible part must be more than nothing (T-451)
+        if (!s.hasTimers || !onScreen || visibleFraction <= 0f) return
         runCatching { s.advance(ms) }
         afterEvent()
     }
