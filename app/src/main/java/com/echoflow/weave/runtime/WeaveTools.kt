@@ -6,6 +6,7 @@ import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.eval.WStr
 import com.echoflow.weave.core.eval.WValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
@@ -77,14 +78,20 @@ object WeaveTools {
             // a whole-download deadline (a server can trickle bytes inside each read timeout), and
             // the call is cancelled with the coroutine (the block left composition)
             val call = bytesClient.newCall(Request.Builder().url(url).build())
-            kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-            call.execute().use { r ->
-                val body = r.body
-                if (!r.isSuccessful || body == null || body.contentLength() > maxBytes) return@use null
-                val buf = okio.Buffer()
-                val src = body.source()
-                while (buf.size <= maxBytes && src.read(buf, 8192) != -1L) Unit
-                if (buf.size > maxBytes) null else buf.readByteArray()
+            kotlinx.coroutines.coroutineScope {
+                // a watcher on another IO thread cancels the call the moment this coroutine is
+                // cancelled, which unblocks a read in progress (invokeOnCompletion would wait for it)
+                val watcher = launch { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
+                try {
+                    call.execute().use { r ->
+                        val body = r.body
+                        if (!r.isSuccessful || body == null || body.contentLength() > maxBytes) return@use null
+                        val buf = okio.Buffer()
+                        val src = body.source()
+                        while (buf.size <= maxBytes && src.read(buf, 8192) != -1L) Unit
+                        if (buf.size > maxBytes) null else buf.readByteArray()
+                    }
+                } finally { watcher.cancel() }
             }
         }.getOrNull()
     }

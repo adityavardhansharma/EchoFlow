@@ -101,6 +101,11 @@ class QuickJsHostTest {
         assertTrue(host.call("f", emptyList(), "globalThis.n = 1; return 1", "[]") is JsResult.Error)
         assertTrue(host.call("f", emptyList(), "Math.cheat = 1; return 1", "[]") is JsResult.Error)
         assertTrue(host.call("f", emptyList(), "Array.prototype.sum = 1; return 1", "[]") is JsResult.Error)
+        // deep: the functions on built-ins, and intrinsics reached only through values
+        assertTrue(host.call("f", emptyList(), "JSON.stringify.saved = 1; return 1", "[]") is JsResult.Error)
+        assertTrue(host.call("f", emptyList(), "Math.max.saved = 1; return 1", "[]") is JsResult.Error)
+        assertTrue(host.call("f", emptyList(), "Object.getPrototypeOf([][Symbol.iterator]()).saved = 1; return 1", "[]") is JsResult.Error)
+        assertEquals("null", ok(host.call("g", emptyList(), "return JSON.stringify.saved === undefined ? null : 1", "[]")))
         assertEquals("[1,4]", ok(host.call("g", listOf("xs"), "return xs.map(x => x * x)", "[[1,2]]")))
     }
 
