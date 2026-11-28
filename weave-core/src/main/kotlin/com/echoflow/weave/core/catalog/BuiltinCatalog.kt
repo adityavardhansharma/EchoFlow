@@ -170,11 +170,12 @@ object BuiltinCatalog : Catalog {
     /**
      * Components that can't answer intrinsic size queries (04 §3.3): the renderer builds them on
      * SubcomposeLayout, a lazy layout, a pager or BoxWithConstraints. A `Row` never asks them and
-     * lays out as a column instead. 04 names Carousel, Pager, Tabs, Wizard, Gallery, Table, List
-     * and Calendar; the rest follow from EchoFlow's renderers.
+     * lays out as a column instead. 04 names Carousel, Pager, Tabs, Wizard, Gallery, Table,
+     * List(lazy) and Calendar; the rest follow from EchoFlow's renderers. A `List` is judged per
+     * node, since only a lazy one can't answer.
      */
     val NO_INTRINSICS = setOf(
-        "Carousel", "Pager", "Tabs", "Wizard", "Gallery", "Table", "List", "Calendar",
+        "Carousel", "Pager", "Tabs", "Wizard", "Gallery", "Table", "Calendar",
         "Grid", "Split", "Stat", "Image", "Select", "Sort", "Swipe",
     )
 

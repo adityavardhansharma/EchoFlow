@@ -117,12 +117,21 @@ class WeaveBlockExtension(
         if (words.getOrNull(1) == "edit") {
             val target = words.getOrNull(2) ?: ""
             var noTarget by remember(block.key) { mutableStateOf(false) }
-            if (!noTarget) {
+            // a block this fence already made (an edit for a missing block, T-107) has a row under
+            // this message and fence: reopening the chat shows it again instead of re-applying the
+            // edit to it
+            val ownRow by androidx.compose.runtime.produceState<Boolean?>(if (messageId == null || !block.complete) false else null, messageId, block.key, block.complete) {
+                value = messageId != null && block.complete && runCatching { runtime.loadRow(messageId, block.key) }.getOrNull() != null
+            }
+            if (ownRow == null) return
+            if (!noTarget && ownRow != true) {
                 EditChip(runtime, chatId, messageId, target, block, modifier) { noTarget = true }
                 return
             }
-            // 02 §11.1 (T-107): an edit naming a block the thread doesn't have is a new block with that id
-            block = block.copy(info = block.kind, body = WeaveRuntime.newBlockFromEdit(block.body, target))
+            // 02 §11.4 (T-107): a new block with that id when the edit has a `root`, else code
+            val born = WeaveRuntime.newBlockFromEdit(block.body, target)
+            if (born == null) { CodeFence(block.body, modifier); return }
+            block = block.copy(info = block.kind, body = born)
         }
         if (LocalMarkdownExtensionOrdinal.current >= maxBlocks) {
             // the cap limits new blocks only: one that already has a stored row rendered when its

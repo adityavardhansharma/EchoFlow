@@ -125,7 +125,7 @@ Tier 3 adds:
 
 ```text
 `!ask("prompt", update: [part1, part2], with: [$a, $b])` asks you, silently, to rewrite only those parts of this block; the rest stays interactive. `lazy("prompt", key: value)` is a part that you will generate the first time it is shown (for tabs, details, deeper levels).
-`query("tool", {args}, every: 30m)` fetches live data and returns `{value, loading, error, at}`.
+`query("tool", {q: "…"}, every: 30m)` fetches live data and returns a record with `value`, `loading`, `error` and `at`.
 To change an existing block in a later reply, write a fence with the info string `weave edit <id>` containing only the statements to add or replace; `-name` deletes one. An `on` effect in an edit replaces every effect the block has on that same trigger, so to change one guarded effect, restate all the others on that trigger too.
 `export name, $state` lets later blocks read `id::name`.
 ```
@@ -221,7 +221,7 @@ Tier 3 adds `lazy query pending loading`; tier 4 adds `spring tween loop stagger
 
 ```text
 ### Actions
-local: !set($x, v) !inc($x, by: 1) !dec !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
+local: !set($x, v) !inc($x, by: 1) !dec($x) !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [$data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)
@@ -313,7 +313,7 @@ root = Card(gap: m) [
     area(x: "year", y: "principal", tone: primary, stack: true),
     area(x: "year", y: "interest", tone: tertiary, stack: true)
   ],
-  Button("Compare banks", icon: "compare_arrows", onTap: !say("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years"))
+  Button("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years", icon: "compare_arrows", onTap: !say("Compare banks for a {$principal | inr} loan at {$rate}% for {$years} years"))
 ]
 monthly = emi($principal, $rate / 100, $years)
 on change($years) -> !haptic(tick)
@@ -510,10 +510,12 @@ Text: Rich Markdown Icon Avatar Badge Chip Link Quote Code Kbd Empty
 }
 ```
 
-The tool result is the §3.3 lines for the requested names (and the §3.4–3.6 text for group names),
-each followed by one short example from the catalog (`CatalogExamples`): a usage line, preceded by
-the state and data lines it needs. A container component (`Chart`, `Canvas`) also lists its marks; a
-mark name gives the mark's line once per container the request can draw. Entries are separated by a
+The tool result is the §3.3 lines for the requested names (and the §3.4–3.6 text for group names).
+Each component and mark entry is followed by one short example from the catalog
+(`CatalogExamples`): a usage line, preceded by the state and data lines it needs; group names have
+no example. A container component (`Chart`, `Canvas`) also lists its marks; a mark name gives the
+mark's line once per container the request can draw, and its example is the mark inside that
+container with the data it reads. Entries are separated by a
 blank line. Names are trimmed, a leading `!` or trailing `()` is dropped, duplicates are answered
 once and only the first 30 are answered. Names are looked up in the request's own catalog, so a
 component above its tier or phase, or one the renderer doesn't register, is listed as
