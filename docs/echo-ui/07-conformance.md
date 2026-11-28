@@ -1,6 +1,6 @@
 # 07 — Conformance tests
 
-**Spec version:** 1.7 · **Status:** normative
+**Spec version:** 1.8 · **Status:** normative
 
 An implementation conforms when **every test in this document passes**. Each test has an id
 (`T-xxx`) that the other documents cite. Tests in §1–§4 and §11 are JVM unit tests in `weave-core`
@@ -71,6 +71,7 @@ lists diagnostic codes in order.
 | T-015e | `"{a \|> f()}"` | the `\|>` is a pipe, not a format separator |
 | T-015f | `'single'` | `"single"` with `W403` (A1) |
 | T-015g | `“curly”` | `"curly"` with `W403` |
+| T-015h | `"Guessed: {join($h, \", \")}"` with `$h = [1, 2]` | `"Guessed: 1, 2"` with `W403` (A10); `"say \"hi\""` is unchanged |
 | T-016 | `"""\n    line1\n      line2\n    """` | `"line1\n  line2\n"` (first newline removed, common indent removed) — trailing newline before the closing quotes is kept. Kotlin's `trimIndent()` returns `"line1\n  line2"` and MUST NOT be used (02 §2.9) |
 | T-017a | `Text("x", color: #FF0000)` | `color: error` with `W403` (S5) |
 | T-017b | `a = 1 # #FF0000 is red` | `a = 1` (comment: previous token is `NUMBER`, not `:`/`(`/`,`/`=`/`[`) |
@@ -147,6 +148,7 @@ lists diagnostic codes in order.
 | T-086 | `r = {name = "a"}` | `r = {name: "a"}` |
 | T-087 | `a = 2 elif` | `E105` (not fixed) |
 | T-088 | `root = Metric("BMI", 22.857, format: dec(1))` | `root = Metric("BMI", 22.857, format: "dec(1)")` (S13) |
+| T-088b | `fn total = 2 + 3`, `root = Text(total)` | `total = 2 + 3` with `W403` (S14); shows `5`. `fn twice(x) = x * 2` is unchanged |
 | T-089 | `$show = true`, `root = Column [when($show, Text("hi"))]` | no diagnostic; the node shows `hi` |
 | T-089b | `xs = [1, 2]`, `ys = map(xs, (item, index) => item + index)` | no diagnostic (`item` and `index` are parameters) |
 
@@ -298,6 +300,7 @@ lists diagnostic codes in order.
 | T-409 | No hardcoded colours: a lint check fails the build on `Color(0x`, `Color.Red` etc. in `weave-compose` except in `tokens/Semantic.kt`. |
 | T-410 | Popups — `Sheet`, `Dialog`, `Popover`, `Menu`, `Select`'s dropdown, the date/time pickers, the confirm sheet (05 §13.1) and the per-chat Intelligent UI submenu (05 §11.2) — verified on the emulator; screenshots in the PR (CLAUDE.md). Roborazzi can't capture them. |
 | T-414 | Tokens resolve through the theme: with `Shape.kt` / `Spacing.kt` temporarily changed in a test theme, `Card(shape: m, pad: l)` uses the new `shapes.medium` and `Spacing.base`. |
+| T-415 | Plain text (04 §2.4) of `Timeline`, `Quiz`, `Flashcards`, `Blanks`, `Match`, `Steps`, `Chip`, `Badge`, `Kbd` reads their data: e.g. a `Quiz` gives each question and its options; `Blanks` shows `___` for each answer. |
 | T-411 | Charts: `LineChart` with data `[{x: 1, y: 10}, {x: 2, y: 30}]` at 300 × 168 dp has y ticks `0, 10, 20, 30` and the line's last point at the top of the plot area. |
 | T-412 | Chart select: tapping a bar writes its record to the `select` place and dims others to 40 %. |
 | T-413 | Accessibility: TalkBack labels for `Metric` (`"Monthly EMI: ₹43,391"`), `Slider`, `Chart` summary; every clickable ≥ 48 dp. |

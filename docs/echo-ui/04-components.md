@@ -1,6 +1,6 @@
 # 04 — Components, marks and tokens
 
-**Spec version:** 1.6 · **Status:** normative
+**Spec version:** 1.8 · **Status:** normative
 
 This is the reference for everything a block can draw. For each component it gives: the signature,
 every parameter with type and default, positional order and aliases (for auto-fix), children,
@@ -315,7 +315,16 @@ recursively:
 - `List`: one line per item.
 - `Chart`: its accessibility summary (§12.6).
 - Containers: children's plain text joined by `\n`; `Row` children joined by `  ` (two spaces).
-- `Image`: its `alt`. Everything else: empty.
+- `Image`: its `alt`.
+- `Chip`, `Link`: the label; `Badge`: its content; `Kbd`: keys joined by ` + `; `Empty`: title,
+  newline, body; `Avatar`: the name.
+- Item-based components read their data, not their `render` function: `Timeline` (`items`) and
+  `Calendar` (`events`) give one line per item, a record's text, number and date fields in order
+  joined by ` · `; `Steps`: labels joined by ` → `; `Quiz`: each question, newline, its options
+  joined by two spaces, questions separated by a blank line; `Flashcards`: `front — back` per
+  card; `Blanks`: the text with each `[[answer]]` as `___`; `Match`: the left items, newline, the
+  right items, each joined by two spaces. `[T-415]`
+- Everything else: empty.
 
 ### 2.5 Identity and keys
 

@@ -1,6 +1,6 @@
 # 02 — The Weave language
 
-**Spec version:** 1.3 · **Status:** normative · **Language version:** 1
+**Spec version:** 1.8 · **Status:** normative · **Language version:** 1
 
 This document defines exactly how Weave text becomes a parsed program: characters → tokens →
 logical lines → statements → syntax tree. Semantics (what the tree *means*) are in
@@ -635,6 +635,7 @@ checking. Each rule is applied once per statement. `[T-070]`–`[T-089]`
 | A7 | `NUMBER` + `min`/`mins`/`sec`/`secs`/`hr`/`hrs`/`day`/`days` with no space | the matching `DURATION` |
 | A8 | `True`, `False`, `None`, `nil`, `undefined`, `NULL` as whole identifiers | `true`, `false`, `null` |
 | A9 | `;` at the end of a logical line | removed |
+| A10 | Inside an interpolation, a nested string written with escaped quotes: `"Guessed: {join($h, \", \")}"` | The nested string with plain quotes, `{join($h, ", ")}` (the form §2.8 already allows). `[T-015h]` |
 | A10 | `elif`, `else if` — not supported | not fixed (left as error) |
 
 ### 8.2 Structural rules
@@ -654,6 +655,7 @@ checking. Each rule is applied once per statement. `[T-070]`–`[T-089]`
 | S11 | A record field or named argument written as `key = value` inside `{ }` or `( )` | `key: value` |
 | S12 | Two or more effects in one fragment with the same trigger key (§5.5) | One effect whose action is the source-ordered list of `!if(cond, action)` (or `action` where there was no `when`) |
 | S13 | In a `format` or `deltaFormat` slot, a call whose name is a format (03 §11) with only literal or bare-word arguments: `format: dec(1)` | The format text as a string: `format: "dec(1)"`. `[T-088]` |
+| S14 | `fn name = expr` with no parameter list | The binding `name = expr`: a function without parameters is a named part. `[T-088b]` |
 
 ### 8.3 Hex to colour role (S5)
 

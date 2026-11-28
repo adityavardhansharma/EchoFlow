@@ -1,6 +1,6 @@
 # 06 — Prompts
 
-**Spec version:** 1.5 · **Status:** normative
+**Spec version:** 1.8 · **Status:** normative
 
 This document gives the **exact text** sent to models. Text in fenced `text` blocks is sent verbatim,
 with `{{placeholders}}` substituted. Do not paraphrase, re-order or "improve" it in code; change it
@@ -193,8 +193,11 @@ Card(style=filled|outlined|elevated|tonal, pad=l, gap=s) [children] — grouped 
 Chart(data, h=m, polar=false, x?, y?, legend=auto, tooltip=true, select?) [marks] — chart built from marks
 ```
 
-Chart marks get their own lines under `Charts`, prefixed with two spaces:
-`  line(x, y, tone?, curve=smooth|linear|step, …) — line through points`.
+Chart marks get their own lines under `Charts`, after the chart components, prefixed with two
+spaces: `  line(x, y, tone?, curve=smooth|linear|step, …) — line through points`. Canvas marks get
+the same two-space lines directly under the `Canvas` line (`  circle(x, y, r, fill?, …) — circle`,
+`  label(x, y, content, …) — text`): the two containers have different marks, and a model that only
+sees Chart's writes `text(…)` inside a `Canvas`.
 
 ### 3.4 Functions
 
