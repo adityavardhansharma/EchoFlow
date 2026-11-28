@@ -24,6 +24,8 @@ object Limits {
     const val IMAGES_PER_BLOCK = 24
     const val IMAGE_BYTES = 4 * 1024 * 1024
     const val QUERIES_PER_BLOCK = 4
+    /** Total `js fn` time one evaluation may spend (03 §10.12); later calls in it are `null` with E303. */
+    const val JS_EVAL_MS = 200L
     const val MIN_QUERY_INTERVAL_MS = 60_000L
     const val ASKS_PER_HOUR = 20
     const val EFFECT_CHAIN = 8

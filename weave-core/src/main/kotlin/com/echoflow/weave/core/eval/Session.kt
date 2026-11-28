@@ -674,8 +674,10 @@ class Session(
             val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue
             val period = maxOf(iv, Limits.MIN_TIMER_MS)
             if (period < minPeriodMs) continue
+            // each effect brings its earliest runs; the cap is applied across effects in time order
             var t = (fromMs / period + 1) * period
-            while (t <= toMs && due.size < maxRuns) { due += t to e; t += period }
+            var mine = 0
+            while (t <= toMs && mine < maxRuns) { due += t to e; t += period; mine++ }
         }
         val runs = due.sortedBy { it.first }.take(maxRuns)
         for ((_, e) in runs) runEffect(e, WNull, intArrayOf(0))

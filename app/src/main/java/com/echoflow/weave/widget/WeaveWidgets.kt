@@ -38,8 +38,15 @@ object WeaveWidgets {
     private const val REDRAW = "weave-widgets-redraw"
     const val EXTRA_OPEN_LIBRARY = "com.echoflow.weave.OPEN_LIBRARY"
 
+    /** One widget tap asking to open a kept block; every tap is a new request, even for the same block. */
+    class OpenRequest(val libraryId: String)
+
     /** A kept block a widget asked to open; the navigation hub takes it to "Made for you" (05 §16.6). */
-    val openRequest = MutableStateFlow<String?>(null)
+    val openRequest = MutableStateFlow<OpenRequest?>(null)
+
+    /** One lock per kept block: a tap and a refresh never interleave their read and write. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    fun lock(libraryId: String): kotlinx.coroutines.sync.Mutex = locks.getOrPut(libraryId) { kotlinx.coroutines.sync.Mutex() }
 
     fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -52,7 +59,7 @@ object WeaveWidgets {
     fun readOpen(intent: Intent?) {
         val id = intent?.getStringExtra(EXTRA_OPEN_LIBRARY) ?: return
         intent.removeExtra(EXTRA_OPEN_LIBRARY)
-        openRequest.value = id
+        openRequest.value = OpenRequest(id)
     }
 
     /**
@@ -68,9 +75,10 @@ object WeaveWidgets {
     suspend fun libraryIdFor(context: Context, appWidgetId: Int): String? {
         val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
         val prefs = prefs(context)
-        prefs.getString("w:$appWidgetId", null)?.let { return it }
+        prefs.getString("w:$appWidgetId", null)?.let { ensureClock(prefs, it); return it }
         dao.forWidget(appWidgetId)?.let { row ->
             prefs.edit().putString("w:$appWidgetId", row.id).apply()
+            ensureClock(prefs, row.id)
             return row.id
         }
         // a freshly pinned widget takes the block the user asked to pin
@@ -81,6 +89,13 @@ object WeaveWidgets {
             .apply()
         dao.setWidget(pending, appWidgetId)
         return pending
+    }
+
+    /** A widget pinned before widgets had clocks starts its clock now, so its timers run from here on. */
+    private fun ensureClock(prefs: android.content.SharedPreferences, libraryId: String) {
+        if (prefs.contains("anchor:$libraryId")) return
+        val now = System.currentTimeMillis()
+        prefs.edit().putLong("anchor:$libraryId", now).putLong("last:$libraryId", now).apply()
     }
 
     /** Library ids that have at least one widget on the home screen. */

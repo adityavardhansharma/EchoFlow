@@ -57,7 +57,12 @@ class RuntimeConformanceTest {
         c.onScreen = false
         c.tick(5_000)
         assertEquals(0.0, num(c, "n"), 0.0)
+        // composed but scrolled out of view: still off screen
         c.onScreen = true
+        c.visibleFraction = 0f
+        c.tick(5_000)
+        assertEquals(0.0, num(c, "n"), 0.0)
+        c.visibleFraction = 0.5f
         c.tick(1_000)
         assertEquals(1.0, num(c, "n"), 0.0)
     }

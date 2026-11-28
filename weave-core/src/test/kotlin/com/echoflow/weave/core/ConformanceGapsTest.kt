@@ -75,13 +75,16 @@ class ConformanceGapsTest {
     @Test fun `T-610 a record averaging 2_3 errors over 10 blocks drops a tier`() {
         var record = emptyList<Int>()
         var downgraded = false
-        // 23 errors over 10 blocks; the downgrade lands once the average passes 2 with ≥ 5 blocks
-        for (e in listOf(1, 2, 2, 3, 2, 3, 2, 3, 2, 3)) {
+        // 23 errors over 10 blocks: the average stays at 2 for nine blocks and passes it on the tenth
+        var at = 0
+        for (e in List(9) { 2 } + 5) {
             val (next, down) = EchoUiTiers.recordQuality(record, e)
             record = next
+            at++
             if (down) { downgraded = true; break }
         }
         assertTrue(downgraded)
+        assertEquals("the downgrade lands on block 10", 10, at)
         assertTrue("a downgrade starts a fresh record", record.isEmpty())
         val (calm, down) = EchoUiTiers.recordQuality(List(9) { 2 }, 2)
         assertFalse("exactly 2 is not more than 2", down)

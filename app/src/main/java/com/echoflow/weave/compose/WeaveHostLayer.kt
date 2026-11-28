@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,8 +103,8 @@ fun WeaveHostLayer(
     hiddenModel: com.echoflow.weave.runtime.HiddenModel? = null,
     tools: Map<String, com.echoflow.weave.runtime.WeaveTool> = emptyMap(),
     autoFix: () -> Boolean = { false },
-    /** "Script functions" (03 §10.12): whether `js fn` runs. */
-    scripts: () -> Boolean = { true },
+    /** "Script functions" (03 §10.12): whether `js fn` runs. Every host passes the saved setting. */
+    scripts: Boolean,
     modelTier: () -> Int = { 3 },
     modelId: () -> String = { "" },
     qualityRead: (String) -> String? = { null },
@@ -118,7 +119,13 @@ fun WeaveHostLayer(
         val app = context.applicationContext
         WeaveRuntime(AppDatabase.getDatabase(app), Registry.names, libraryFired = app.getSharedPreferences("weave_library_fired", android.content.Context.MODE_PRIVATE))
     }
-    runtime.scriptsEnabled = scripts
+    val scriptsNow by rememberUpdatedState(scripts)
+    runtime.scriptsEnabled = { scriptsNow }
+    // blocks on screen re-evaluate when the setting changes, so script output appears or goes at once
+    var scriptsSeen by remember { mutableStateOf(scripts) }
+    LaunchedEffect(scripts) {
+        if (scripts != scriptsSeen) { scriptsSeen = scripts; runtime.redrawAll() }
+    }
     runtime.onLibraryChanged = { com.echoflow.weave.widget.WeaveWidgets.redrawSoon(context.applicationContext) }
     val host = remember(runtime) {
         object : WeaveHost {

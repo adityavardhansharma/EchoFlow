@@ -187,6 +187,15 @@ class ComposeConformanceTest {
         assertEquals(Spacing.xl, TokenResolver.space(WStr("xl"), 0.dp))
     }
 
+    @Test fun `T-107 an edit for a missing block renders as that block when it has a root`() {
+        // a chat with no blocks: the edit finds no target
+        val ext = WeaveBlockExtension(runtime, messageId = "m-none", chatId = "c-none", maxBlocks = 3)
+        compose.setContent { ext.Render(MarkdownExtensionBlock(11, "weave", "weave edit zz", "root = Text(\"born here\")", true), Modifier) }
+        // the row lookup and the edit run on the IO dispatcher
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("born here")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(null, WeaveRuntime.newBlockFromEdit("note = Text(\"no root\")", "zz"))
+    }
+
     @Test fun `T-461 a block past the reply's limit doesn't render as a block`() {
         val ext = WeaveBlockExtension(runtime, messageId = null, chatId = null, maxBlocks = 1)
         var ordinal by mutableStateOf(0)

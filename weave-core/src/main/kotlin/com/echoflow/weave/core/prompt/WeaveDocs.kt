@@ -117,7 +117,7 @@ The components above are all you need for most blocks. These others also exist; 
         if (marks.isNotEmpty()) {
             return marks.joinToString("\n\n") { (container, m) ->
                 val sb = StringBuilder(EchoUiPrompt.markLine(m)).append(" (a mark inside ").append(container).append(")")
-                CatalogExamples.mark(container, m.name)?.let { sb.append("\nExample: ").append(it) }
+                CatalogExamples.markInContext(container, m.name)?.let { sb.append("\nExample:\n").append(it) }
                 sb.toString()
             }
         }

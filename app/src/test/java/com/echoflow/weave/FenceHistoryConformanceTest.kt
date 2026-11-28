@@ -63,7 +63,21 @@ class FenceHistoryConformanceTest {
     }
 
     @Test fun `T-107 an edit for a missing block becomes a new block with that id`() {
-        assertEquals("@weave 1 id: zz\nroot = Text(\"x\")", WeaveRuntime.newBlockFromEdit("root = Text(\"x\")\n-gone", "zz"))
+        val born = WeaveRuntime.newBlockFromEdit("root = Text(\"x\")\n-gone", "zz")!!
+        assertTrue(born, born.startsWith("@weave 1 id: zz") && born.contains("root = Text(\"x\")") && !born.contains("gone"))
+        // a raw string line that starts with `-` is text, not a deletion
+        val raw = WeaveRuntime.newBlockFromEdit("note = \"\"\"\n- milk\n- eggs\n\"\"\"\nroot = Text(note)", "zz")!!
+        assertTrue(raw, raw.contains("- milk"))
+        // history: a normal block and an edit-born one in the same reply each find their own row
+        val two = "```weave\nroot = Text(\"a\")\n```\n```weave edit yy\nroot = Text(\"b\")\n```"
+        val second = two.indexOf("```weave edit")
+        val rewritten = WeaveHistory.rewrite(
+            listOf(ChatMessage(id = "m3", chatId = "c", role = "assistant", content = two, createdAt = 0)),
+            listOf(row("@weave 1 id: b1\nroot = Text(\"a\")", blockId = "b1", messageId = "m3", key = 0),
+                row("@weave 1 id: yy\nroot = Text(\"b\")", blockId = "yy", messageId = "m3", key = second)),
+        ).single().content
+        assertTrue(rewritten, rewritten.contains("@weave 1 id: b1") && rewritten.contains("@weave 1 id: yy"))
+        assertTrue(rewritten.indexOf("id: b1") < rewritten.indexOf("id: yy"))
         assertTrue(WeaveRuntime.validBlockId("zz"))
         assertFalse(WeaveRuntime.validBlockId("Loan-1"))
         // history keeps the edit-born block, so the model sees it
