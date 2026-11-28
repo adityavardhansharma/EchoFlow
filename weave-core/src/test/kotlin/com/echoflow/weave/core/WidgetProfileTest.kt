@@ -91,6 +91,11 @@ class WidgetProfileTest {
         val week = 7 * 24 * 60 * 60_000L
         assertEquals(WidgetProfile.MAX_CATCH_UP_RUNS, s.catchUpEvery(0, week, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS))
         assertEquals(WNum(96.0), s.state["n"])
+        // the cap is shared in time order: a 30-minute effect still gets its early runs
+        val two = full("\$a = 0\n\$b = 0\nroot = Text(\$a)\non every(15m) -> !inc(\$a)\non every(30m) -> !inc(\$b)")
+        two.catchUpEvery(0, week, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
+        assertEquals(WNum(64.0), two.state["a"])
+        assertEquals(WNum(32.0), two.state["b"])
     }
 
     @Test fun `T-478 sparklines are downsampled and only https images load`() {
