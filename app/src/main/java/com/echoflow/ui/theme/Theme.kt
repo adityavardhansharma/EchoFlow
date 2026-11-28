@@ -4,6 +4,7 @@ package com.echoflow.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
@@ -28,18 +29,9 @@ fun EchoFlowTheme(
     val context = LocalContext.current
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-    val colorScheme = when {
-        themeName == "dynamic" && supportsDynamic ->
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        themeName == "dynamic" ->
-            if (darkTheme) OceanDark else OceanLight // pre-Android 12: no Material You sampling
-        themeName == "ocean" -> if (darkTheme) OceanDark else OceanLight
-        themeName == "forest" -> if (darkTheme) ForestDark else ForestLight
-        themeName == "sunset" -> if (darkTheme) SunsetDark else SunsetLight
-        themeName == "lavender" -> if (darkTheme) LavenderDark else LavenderLight
-        themeName == "rose" -> if (darkTheme) RoseDark else RoseLight
-        else -> if (darkTheme) MonochromeDark else MonochromeLight // unknown theme names
-    }
+    val colorScheme = if (themeName == "dynamic" && supportsDynamic) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else paletteSchemes(themeName).let { (light, dark) -> if (darkTheme) dark else light }
 
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
@@ -48,4 +40,18 @@ fun EchoFlowTheme(
         typography = Typography,
         content = content,
     )
+}
+
+/**
+ * The light and dark schemes of a named palette. "dynamic" gives Ocean, its fallback before
+ * Android 12 (no Material You sampling); unknown names give Monochrome. Home-screen widgets use it
+ * too, so they follow the app's palette (05 §16.5).
+ */
+fun paletteSchemes(themeName: String): Pair<ColorScheme, ColorScheme> = when (themeName) {
+    "dynamic", "ocean" -> OceanLight to OceanDark
+    "forest" -> ForestLight to ForestDark
+    "sunset" -> SunsetLight to SunsetDark
+    "lavender" -> LavenderLight to LavenderDark
+    "rose" -> RoseLight to RoseDark
+    else -> MonochromeLight to MonochromeDark
 }

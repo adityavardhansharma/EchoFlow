@@ -49,6 +49,9 @@ class WeaveRuntime(
 ) {
     var modelLoop: WeaveModelLoop? = null
 
+    /** Called with a kept block's id after its source, state or lazy parts are written: its widget redraws (05 §16.4). */
+    var onLibraryChanged: (libraryId: String) -> Unit = {}
+
     /** "Script functions" (03 §10.12): read on every `js fn` call, so turning it off applies at once. */
     @Volatile var scriptsEnabled: () -> Boolean = { true }
 
@@ -226,7 +229,7 @@ class WeaveRuntime(
     }
 
     fun observeLibrary() = library.observeAll()
-    fun deleteFromLibrary(id: String) { writes.launch { library.delete(id) } }
+    fun deleteFromLibrary(id: String) { writes.launch { library.delete(id); onLibraryChanged(id) } }
 
     /** Inserts the row for a block whose fence just closed (05 §9.3); returns the stored row. */
     suspend fun createRow(controller: WeaveBlockController, program: WeaveProgram, source: String): WeaveBlockRow? {
@@ -265,8 +268,10 @@ class WeaveRuntime(
 
     fun saveState(rowId: String, stateJson: String) {
         writes.launch {
-            if (rowId.startsWith(LIBRARY)) library.updateState(rowId.removePrefix(LIBRARY), stateJson, System.currentTimeMillis())
-            else dao.updateState(rowId, stateJson, "[]", System.currentTimeMillis())
+            if (rowId.startsWith(LIBRARY)) {
+                library.updateState(rowId.removePrefix(LIBRARY), stateJson, System.currentTimeMillis())
+                onLibraryChanged(rowId.removePrefix(LIBRARY))
+            } else dao.updateState(rowId, stateJson, "[]", System.currentTimeMillis())
         }
     }
 
@@ -282,15 +287,23 @@ class WeaveRuntime(
     fun saveAskLog(rowId: String, json: String) { writes.launch { dao.updateAskLog(rowId, json, System.currentTimeMillis()) } }
     fun saveLazy(rowId: String, json: String) {
         writes.launch {
-            if (rowId.startsWith(LIBRARY)) library.updateLazy(rowId.removePrefix(LIBRARY), json, System.currentTimeMillis())
-            else dao.updateLazy(rowId, json, System.currentTimeMillis())
+            if (rowId.startsWith(LIBRARY)) {
+                library.updateLazy(rowId.removePrefix(LIBRARY), json, System.currentTimeMillis())
+                onLibraryChanged(rowId.removePrefix(LIBRARY))
+            } else dao.updateLazy(rowId, json, System.currentTimeMillis())
         }
     }
     fun saveQueries(rowId: String, json: String) { writes.launch { dao.updateQueries(rowId, json, System.currentTimeMillis()) } }
     fun saveConsent(rowId: String, json: String) { writes.launch { dao.updateConsent(rowId, json, System.currentTimeMillis()) } }
 
     fun saveVersion(rowId: String, version: Int, source: String, cause: String) {
-        if (rowId.startsWith(LIBRARY)) { writes.launch { library.updateSource(rowId.removePrefix(LIBRARY), source, System.currentTimeMillis()) }; return }
+        if (rowId.startsWith(LIBRARY)) {
+            writes.launch {
+                library.updateSource(rowId.removePrefix(LIBRARY), source, System.currentTimeMillis())
+                onLibraryChanged(rowId.removePrefix(LIBRARY))
+            }
+            return
+        }
         writes.launch { storage.newVersion(rowId, version, source, cause, System.currentTimeMillis()) }
     }
 

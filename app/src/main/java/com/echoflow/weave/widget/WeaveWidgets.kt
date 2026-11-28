@@ -1,0 +1,182 @@
+package com.echoflow.weave.widget
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.echoflow.MainActivity
+import com.echoflow.data.AppDatabase
+import com.echoflow.weave.core.catalog.BuiltinCatalog
+import com.echoflow.weave.core.eval.EvalContext
+import com.echoflow.weave.core.eval.Session
+import com.echoflow.weave.core.eval.WRec
+import com.echoflow.weave.core.program.Compiler
+import com.echoflow.weave.core.program.StateCodec
+import com.echoflow.weave.runtime.storage.WeaveLibraryRow
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.util.concurrent.TimeUnit
+
+/**
+ * Home-screen widgets for kept blocks (05 §16): which block each widget shows, pinning, the
+ * background-refresh consent, the query cache and the refresh schedule. Everything lives in one
+ * SharedPreferences file, so widgets need no schema change:
+ *
+ * - `w:<appWidgetId>` → library id; `pending` → the block a pin request is for
+ * - `anchor:<libraryId>` / `last:<libraryId>` → when its widget was pinned / last refreshed (epoch ms)
+ * - `consent:<libraryId>` → tools its queries may run in the background, comma-separated
+ * - `q:<libraryId>` → its query cache, `{stmt: {args, rec}}` as Weave JSON
+ */
+object WeaveWidgets {
+    private const val PREFS = "weave_widgets"
+    private const val PERIODIC = "weave-widgets"
+    private const val NOW = "weave-widgets-now"
+    private const val REDRAW = "weave-widgets-redraw"
+    const val EXTRA_OPEN_LIBRARY = "com.echoflow.weave.OPEN_LIBRARY"
+
+    /** A kept block a widget asked to open; the navigation hub takes it to "Made for you" (05 §16.6). */
+    val openRequest = MutableStateFlow<String?>(null)
+
+    fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun openIntent(context: Context, libraryId: String?): Intent = Intent(context, MainActivity::class.java)
+        .setAction("com.echoflow.weave.OPEN_LIBRARY.${libraryId ?: "none"}")
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra(EXTRA_OPEN_LIBRARY, libraryId ?: "")
+
+    /** Reads a widget's open request from an activity intent. */
+    fun readOpen(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_OPEN_LIBRARY) ?: return
+        intent.removeExtra(EXTRA_OPEN_LIBRARY)
+        openRequest.value = id
+    }
+
+    /**
+     * The kept block behind a widget. Assignments are stored per widget, so pinning the same block
+     * twice gives two widgets that both find it; the row's single `pinnedWidgetId` is only a
+     * fallback for widgets pinned before this map existed.
+     */
+    suspend fun rowFor(context: Context, appWidgetId: Int): WeaveLibraryRow? = libraryIdFor(context, appWidgetId)?.let {
+        AppDatabase.getDatabase(context).weaveLibraryDao().get(it)
+    }
+
+    /** The library id a widget shows, even when that block has since been removed. */
+    suspend fun libraryIdFor(context: Context, appWidgetId: Int): String? {
+        val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
+        val prefs = prefs(context)
+        prefs.getString("w:$appWidgetId", null)?.let { return it }
+        dao.forWidget(appWidgetId)?.let { row ->
+            prefs.edit().putString("w:$appWidgetId", row.id).apply()
+            return row.id
+        }
+        // a freshly pinned widget takes the block the user asked to pin
+        val pending = prefs.getString("pending", null) ?: return null
+        val now = System.currentTimeMillis()
+        prefs.edit().remove("pending").putString("w:$appWidgetId", pending)
+            .apply { if (!prefs.contains("anchor:$pending")) putLong("anchor:$pending", now).putLong("last:$pending", now) }
+            .apply()
+        dao.setWidget(pending, appWidgetId)
+        return pending
+    }
+
+    /** Library ids that have at least one widget on the home screen. */
+    suspend fun pinnedLibraryIds(context: Context): Set<String> =
+        widgetIds(context).toList().mapNotNull { libraryIdFor(context, it) }.toSet()
+
+    fun widgetIds(context: Context): IntArray = runCatching {
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, WeaveWidgetReceiver::class.java))
+    }.getOrDefault(IntArray(0))
+
+    /** Widgets the user removed: forget them, and the block's widget data once no widget shows it. */
+    suspend fun forget(context: Context, appWidgetIds: IntArray) {
+        val prefs = prefs(context)
+        val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
+        val ids = appWidgetIds.toList().mapNotNull { w -> prefs.getString("w:$w", null)?.let { w to it } }
+        prefs.edit().apply { appWidgetIds.forEach { remove("w:$it") } }.apply()
+        val stillShown = pinnedLibraryIds(context)
+        for ((w, lib) in ids) {
+            dao.get(lib)?.takeIf { it.pinnedWidgetId == w }?.let { dao.setWidget(lib, null) }
+            if (lib !in stillShown) prefs.edit().remove("anchor:$lib").remove("last:$lib").remove("consent:$lib").remove("q:$lib").apply()
+        }
+    }
+
+    // ---- background-refresh consent (05 §16.3) ---------------------------------------------------
+
+    fun consented(context: Context, libraryId: String): Set<String> =
+        prefs(context).getString("consent:$libraryId", null)?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
+    fun setConsent(context: Context, libraryId: String, tools: Set<String>) {
+        prefs(context).edit().putString("consent:$libraryId", tools.sorted().joinToString(",")).apply()
+    }
+
+    /** The tools a kept block's queries call, found by evaluating it once with no query results. */
+    fun queryTools(row: WeaveLibraryRow): Set<String> = runCatching {
+        val tools = LinkedHashSet<String>()
+        val program = Compiler.compile(row.source, BuiltinCatalog)
+        val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
+        session.restore(StateCodec.decodeState(program, row.stateJson))
+        session.nodes()
+        tools.filter { it in WidgetRefresh.TOOLS }.toSet()
+    }.getOrDefault(emptySet())
+
+    // ---- query cache -----------------------------------------------------------------------------
+
+    fun queryCache(context: Context, libraryId: String): WRec =
+        prefs(context).getString("q:$libraryId", null)?.let { StateCodec.decode(it) as? WRec } ?: WRec(LinkedHashMap())
+
+    fun saveQueryCache(context: Context, libraryId: String, cache: WRec) {
+        prefs(context).edit().putString("q:$libraryId", StateCodec.encode(cache)).apply()
+    }
+
+    // ---- pinning and scheduling ------------------------------------------------------------------
+
+    /** Asks the launcher to pin a widget for a kept block (API 26+). */
+    fun requestPin(context: Context, libraryId: String) {
+        prefs(context).edit().putString("pending", libraryId).apply()
+        val mgr = AppWidgetManager.getInstance(context)
+        if (android.os.Build.VERSION.SDK_INT < 26 || !mgr.isRequestPinAppWidgetSupported) {
+            android.widget.Toast.makeText(context, "Add the EchoFlow block widget from your home screen", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        mgr.requestPinAppWidget(ComponentName(context, WeaveWidgetReceiver::class.java), null, null)
+    }
+
+    /** The 15-minute refresh (05 §16.3): `every(≥ 15m)` effects and queries. Runs only while a widget exists. */
+    fun scheduleRefresh(context: Context) {
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<WeaveWidgetWorker>(15, TimeUnit.MINUTES).build(),
+        )
+    }
+
+    fun cancelRefresh(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(PERIODIC)
+    }
+
+    /** Refreshes every widget's effects and queries now (a widget was just added). */
+    fun refreshSoon(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            NOW, ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<WeaveWidgetWorker>().setInitialDelay(2, TimeUnit.SECONDS).build(),
+        )
+    }
+
+    /**
+     * Redraws every widget soon, without running effects or queries: after the kept block changed in
+     * the app, or the app's palette did. Coalesced, so a slider drag redraws once.
+     */
+    fun redrawSoon(context: Context) {
+        if (widgetIds(context).isEmpty()) return
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            REDRAW, ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<WeaveWidgetWorker>()
+                .setInitialDelay(1, TimeUnit.SECONDS)
+                .setInputData(androidx.work.workDataOf(WeaveWidgetWorker.REDRAW_ONLY to true))
+                .build(),
+        )
+    }
+}

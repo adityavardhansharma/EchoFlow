@@ -119,6 +119,7 @@ fun WeaveHostLayer(
         WeaveRuntime(AppDatabase.getDatabase(app), Registry.names, libraryFired = app.getSharedPreferences("weave_library_fired", android.content.Context.MODE_PRIVATE))
     }
     runtime.scriptsEnabled = scripts
+    runtime.onLibraryChanged = { com.echoflow.weave.widget.WeaveWidgets.redrawSoon(context.applicationContext) }
     val host = remember(runtime) {
         object : WeaveHost {
             override fun perform(block: WeaveBlockController, effect: HostEffect) {

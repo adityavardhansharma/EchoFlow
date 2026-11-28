@@ -347,6 +347,7 @@ class SettingsRepository(context: Context) {
     fun saveThemeColor(colorName: String) {
         prefs.edit().putString("theme_color", colorName).apply()
         _themeColor.value = colorName
+        com.echoflow.weave.widget.WeaveWidgets.redrawSoon(appContext) // widgets follow the palette (05 §16.5)
     }
 
     fun getDarkModeDirect(): String {
@@ -356,6 +357,7 @@ class SettingsRepository(context: Context) {
     fun saveDarkMode(mode: String) {
         prefs.edit().putString("dark_mode", mode).apply()
         _darkMode.value = mode
+        com.echoflow.weave.widget.WeaveWidgets.redrawSoon(appContext)
     }
 
     fun getWebSearchProviderDirect(): String {
