@@ -2800,6 +2800,7 @@ class ChatViewModel(
     fun echoUiCurrentModel(): String = settingsRepository.echoUiModel.value ?: settingsRepository.getSelectedModelDirect()
     fun echoUiAutoFix(): Boolean = settingsRepository.echoUiAutoFix.value
     fun echoUiScripts(): Boolean = settingsRepository.echoUiScripts.value
+    val echoUiScriptsState: kotlinx.coroutines.flow.StateFlow<Boolean> get() = settingsRepository.echoUiScripts
     fun echoUiModelTier(): Int {
         val id = echoUiCurrentModel()
         return com.echoflow.weave.runtime.tiers.EchoUiModelTiers.tierFor(id, id.startsWith("local/"), settingsRepository.getEchoUiTierOverride(id))
