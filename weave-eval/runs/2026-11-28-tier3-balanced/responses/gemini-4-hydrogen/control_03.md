@@ -1,0 +1,1 @@
+Bring a pot of water to a gentle boil, carefully lower the eggs in with a spoon, and cook for 6–7 minutes for soft-boiled, 8–9 minutes for medium, or 10–12 minutes for hard-boiled. Transfer them straight into a bowl of cold water for a few minutes before peeling.

@@ -1,0 +1,1 @@
+For most adults, moderate coffee consumption is generally safe and may fit into a healthy diet. Caffeine can worsen anxiety, sleep, reflux, or palpitations for some people; pregnancy and certain health conditions may call for a lower limit, so tailor it to your situation.

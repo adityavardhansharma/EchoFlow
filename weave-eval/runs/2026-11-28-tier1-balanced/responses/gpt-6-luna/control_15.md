@@ -1,0 +1,1 @@
+“Affect” is usually a verb meaning to influence; “effect” is usually a noun meaning a result. Example: “The change affected us; its effect was clear.”

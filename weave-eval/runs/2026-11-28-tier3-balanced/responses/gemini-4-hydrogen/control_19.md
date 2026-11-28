@@ -1,0 +1,1 @@
+The sky looks blue because of **Rayleigh scattering**: when sunlight hits Earth's atmosphere, gases and tiny particles scatter shorter, higher-energy blue wavelengths of light in all directions much more strongly than longer red wavelengths.

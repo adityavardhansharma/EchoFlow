@@ -1,0 +1,1 @@
+Air molecules scatter shorter blue wavelengths of sunlight more than longer red wavelengths, so the sky looks blue from the ground.

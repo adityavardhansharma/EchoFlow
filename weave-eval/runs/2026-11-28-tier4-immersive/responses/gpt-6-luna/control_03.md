@@ -1,0 +1,1 @@
+Place the egg in a pot and cover it with cold water. Bring to a boil, then turn off the heat, cover, and let it sit: about 4–5 minutes for soft yolks, 9–12 for firm yolks. Cool in ice water before peeling.
