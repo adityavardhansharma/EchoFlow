@@ -109,6 +109,19 @@ fun MainNavigationHub(
         }
     }
     var settingsStartPage by rememberSaveable { mutableStateOf<String?>(null) }
+    // A home-screen widget tap opens its kept block in "Made for you" (05 §16.6).
+    val widgetOpen by com.echoflow.weave.widget.WeaveWidgets.openRequest.collectAsState()
+    LaunchedEffect(widgetOpen) {
+        if (widgetOpen == null) return@LaunchedEffect
+        scheduleRoute = null
+        chatViewModel.closeArtifactWorkspace()
+        chatViewModel.closeArtifactsGallery()
+        chatViewModel.closeProjectsHub()
+        chatViewModel.closeResearchWorkspace()
+        chatViewModel.closeBrowserWorkspace()
+        settingsStartPage = com.echoflow.ui.screens.settings.PageWeaveLibrary
+        activeTab = "settings"
+    }
     val activeBrowserSession by chatViewModel.activeBrowserSession.collectAsState()
     val browserWorkspaceChatId by chatViewModel.browserWorkspaceChatId.collectAsState()
     val artifactWorkspaceOpen by chatViewModel.artifactWorkspaceOpen.collectAsState()

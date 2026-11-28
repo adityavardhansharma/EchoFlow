@@ -6,7 +6,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import com.echoflow.weave.runtime.storage.WeaveLibraryRow
+import com.echoflow.weave.widget.WeaveWidgets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +46,42 @@ internal fun WeaveLibraryPage(onBack: () -> Unit) {
         val runtime = LocalWeaveRuntime.current ?: return@WeaveHostLayer
         val rows by remember(runtime) { runtime.observeLibrary() }.collectAsState(initial = emptyList())
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        // a widget tap asked for this block (05 §16.6): open it, then let the request go
+        val request by WeaveWidgets.openRequest.collectAsState()
+        var opening by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(request) {
+            val id = request ?: return@LaunchedEffect
+            if (id.isNotEmpty()) opening = id
+            WeaveWidgets.openRequest.value = null
+        }
+        // pinning a block whose queries use tools asks first whether its widget may run them (05 §16.3)
+        var askPin by remember { mutableStateOf<Pair<WeaveLibraryRow, Set<String>>?>(null) }
+        val pin: (WeaveLibraryRow) -> Unit = { row ->
+            scope.launch {
+                val tools = withContext(Dispatchers.Default) { WeaveWidgets.queryTools(row) }
+                if (tools.isEmpty()) WeaveWidgets.requestPin(context, row.id) else askPin = row to tools
+            }
+        }
+        askPin?.let { (row, tools) ->
+            AlertDialog(
+                onDismissRequest = { askPin = null },
+                title = { Text("Keep it up to date?") },
+                text = {
+                    Text(
+                        "This widget can refresh itself about every 15 minutes: " +
+                            tools.sorted().joinToString(" and ") { if (it == "web.search") "search the web" else "read the web pages it links to" } +
+                            ". It only does this while the widget is on your home screen.",
+                    )
+                },
+                confirmButton = {
+                    TextButton({ WeaveWidgets.setConsent(context, row.id, tools); WeaveWidgets.requestPin(context, row.id); askPin = null }) { Text("Allow") }
+                },
+                dismissButton = {
+                    TextButton({ WeaveWidgets.setConsent(context, row.id, emptySet()); WeaveWidgets.requestPin(context, row.id); askPin = null }) { Text("Don't refresh") }
+                },
+            )
+        }
         SettingsPageScaffold(title = "Made for you", subtitle = "Blocks you kept from chats", onBack = onBack) {
             if (rows.isEmpty()) {
                 Text("Keep a block from its ⋯ menu to find it here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -44,11 +89,12 @@ internal fun WeaveLibraryPage(onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 rows.forEach { row ->
                     var open by remember(row.id) { mutableStateOf(false) }
+                    LaunchedEffect(opening) { if (opening == row.id) open = true }
                     OutlinedCard(Modifier.fillMaxWidth(), colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
                         Row(Modifier.fillMaxWidth().padding(start = Spacing.base, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(TokenResolver.icon(row.icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                             Text(row.title, Modifier.weight(1f).padding(start = Spacing.s), style = MaterialTheme.typography.titleSmall)
-                            IconButton({ com.echoflow.weave.widget.WeaveWidgets.requestPin(context, row.id) }) { Icon(TokenResolver.icon("widgets"), "Pin as widget") }
+                            IconButton({ pin(row) }) { Icon(TokenResolver.icon("widgets"), "Pin as widget") }
                             IconButton({ open = !open }) { Icon(TokenResolver.icon(if (open) "expand_less" else "expand_more"), if (open) "Close" else "Open") }
                             IconButton({ runtime.deleteFromLibrary(row.id) }) { Icon(TokenResolver.icon("delete"), "Remove") }
                         }
