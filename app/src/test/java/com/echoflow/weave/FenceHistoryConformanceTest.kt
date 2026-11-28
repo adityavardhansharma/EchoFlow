@@ -78,6 +78,15 @@ class FenceHistoryConformanceTest {
         ).single().content
         assertTrue(rewritten, rewritten.contains("@weave 1 id: b1") && rewritten.contains("@weave 1 id: yy"))
         assertTrue(rewritten.indexOf("id: b1") < rewritten.indexOf("id: yy"))
+        // a reply drawn in two text segments keys its second block within its own segment: the
+        // offsets don't line up, so rows go by order and both blocks still send their saved state
+        val seg = "```weave\nroot = Text(\"a\")\n```\n\nsome text\n\n```weave\nroot = Text(\"b\")\n```"
+        val segOut = WeaveHistory.rewrite(
+            listOf(ChatMessage(id = "m4", chatId = "c", role = "assistant", content = seg, createdAt = 0)),
+            listOf(row("@weave 1 id: b1\nroot = Text(\"a\")", blockId = "b1", messageId = "m4", key = 0),
+                row("@weave 1 id: b2\nroot = Text(\"b\")", state = "{\"x\":1}", blockId = "b2", messageId = "m4", key = 0 + 1)),
+        ).single().content
+        assertTrue(segOut, segOut.contains("@weave 1 id: b1") && segOut.contains("@weave 1 id: b2"))
         assertTrue(WeaveRuntime.validBlockId("zz"))
         assertFalse(WeaveRuntime.validBlockId("Loan-1"))
         // history keeps the edit-born block, so the model sees it
