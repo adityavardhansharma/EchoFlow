@@ -2460,7 +2460,9 @@ class ChatViewModel(
                     docs?.enabled = false
                     val fallbackPrompt = systemPrompt.replace(MemoryTools.PROMPT, "")
                         .let { if (docs != null) it.replace(echoUiTurn.section, echoUiTurn.fullSection) else it } +
-                        (if (memoryEnabled) "\nTools are unavailable. Do not claim to retrieve or save persistent memory." else "")
+                        // the retry sends no tools at all, web search included
+                        "\nNo tools are available for this reply, including web search. Answer from what you know" +
+                        (if (memoryEnabled) ", and do not claim to retrieve or save persistent memory." else ".")
                     if (customProviderActive) emitAll(customProviderFlow(customProvider, customProviderConfig,
                         requestModel, customHistory, fallbackPrompt, inferenceParams))
                     else emitAll(openRouterGateway.stream(LlmStreamRequest(apiKey = apiKey, model = selectedModel,
