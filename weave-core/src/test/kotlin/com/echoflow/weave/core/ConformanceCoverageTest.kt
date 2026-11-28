@@ -14,7 +14,8 @@ class ConformanceCoverageTest {
 
     /** Cases that unit tests can't check, and where each one is verified. */
     private val OUTSIDE_UNIT_TESTS = mapOf(
-        "T-410" to "emulator screenshots in the PR (CLAUDE.md): popups live in their own window, which Roborazzi can't capture",
+        // listed here because no unit test can check it; until those screenshots exist it is unverified
+        "T-410" to "needs emulator screenshots (CLAUDE.md): popups live in their own window, which Roborazzi can't capture",
         "T-450" to "process death needs a device; the save path itself is covered by T-467 and StateCodecTest",
     )
 
@@ -27,14 +28,20 @@ class ConformanceCoverageTest {
         return Regex("""^\| (T-\d+[a-z]?) """, RegexOption.MULTILINE).findAll(f.readText()).map { it.groupValues[1] }.distinct().toList()
     }
 
-    private fun testText(): String = testDirs.map { File(root, it) }.filter { it.exists() }
+    /**
+     * The names of the tests in the repo (the backticked function names), so an id in a comment,
+     * a fixture or a helper doesn't count as a test.
+     */
+    private fun testNames(): String = testDirs.map { File(root, it) }.filter { it.exists() }
         .flatMap { d -> d.walkTopDown().filter { it.isFile && it.extension == "kt" && it.name != "ConformanceCoverageTest.kt" } }
-        .joinToString("\n") { it.readText() }
+        .flatMap { f -> Regex("""fun `([^`]+)`""").findAll(f.readText()).map { it.groupValues[1] } }
+        .joinToString("\n")
 
     @Test fun `every 07 case is named by a test or listed with where it is verified`() {
         val ids = specIds()
-        if (ids.isEmpty()) return
-        val text = testText()
+        // a wrong working directory or a changed table format must not switch the guard off
+        assertTrue("no cases read from docs/echo-ui/07-conformance.md", ids.size > 100)
+        val text = testNames()
         val named = Regex("""T-(\d+[a-z]?)""").findAll(text).map { it.groupValues[1] }.toSet()
         val ranges = Regex("""T-(\d+)[a-z]? to T-(\d+)""").findAll(text).flatMap { m ->
             (m.groupValues[1].toInt()..m.groupValues[2].toInt()).asSequence()
@@ -49,7 +56,7 @@ class ConformanceCoverageTest {
 
     @Test fun `the outside list only names real cases`() {
         val ids = specIds().toSet()
-        if (ids.isEmpty()) return
+        assertTrue(ids.isNotEmpty())
         for (id in OUTSIDE_UNIT_TESTS.keys) assertTrue("$id isn't in 07", id in ids)
     }
 }

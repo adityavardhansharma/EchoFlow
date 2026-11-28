@@ -70,9 +70,13 @@ class QuickJsHostTest {
     }
 
     @Test fun `running out of memory is a limit and the next call gets a fresh runtime`() {
-        val r = host.call("hog", emptyList(), "const a = []; while (true) a.push(new Array(1e5).fill(1));", "[]")
-        assertTrue("got $r", r == JsResult.Limit("memory") || r == JsResult.Limit("time"))
-        assertEquals("3", ok(host.call("f", emptyList(), "return 3", "[]")))
+        // a long time limit, so only the memory limit can stop it
+        val roomy = QuickJsHost(timeoutMs = 10_000, memoryBytes = 4L * 1024 * 1024)
+        try {
+            val r = roomy.call("hog", emptyList(), "const a = []; while (true) a.push(new Array(1e5).fill(1));", "[]")
+            assertEquals(JsResult.Limit("memory"), r)
+            assertEquals("3", ok(roomy.call("f", emptyList(), "return 3", "[]")))
+        } finally { roomy.close() }
     }
 
     @Test fun `no host objects, no timers, no leaked globals`() {
@@ -85,12 +89,34 @@ class QuickJsHostTest {
     }
 
     @Test fun `results are cached and a closed host refuses calls`() {
-        val src = "globalThis.n = (globalThis.n || 0) + 1; return globalThis.n"
-        assertEquals("1", ok(host.call("count", emptyList(), src, "[]")))
-        assertEquals("1", ok(host.call("count", emptyList(), src, "[]")))
-        assertEquals("2", ok(host.call("count", emptyList(), src, "[0]")))
+        val src = "return Date.now() + Math.random()"
+        val first = ok(host.call("stamp", emptyList(), src, "[]"))
+        assertEquals("same arguments, cached answer", first, ok(host.call("stamp", emptyList(), src, "[]")))
+        assertTrue(first != ok(host.call("stamp", emptyList(), src, "[0]")))
         host.close()
-        assertTrue(host.call("count", emptyList(), src, "[]") is JsResult.Error)
+        assertTrue(host.call("stamp", emptyList(), src, "[]") is JsResult.Error)
+    }
+
+    @Test fun `globals are frozen, so no call leaves state for the next`() {
+        assertTrue(host.call("f", emptyList(), "globalThis.n = 1; return 1", "[]") is JsResult.Error)
+        assertTrue(host.call("f", emptyList(), "Math.cheat = 1; return 1", "[]") is JsResult.Error)
+        assertTrue(host.call("f", emptyList(), "Array.prototype.sum = 1; return 1", "[]") is JsResult.Error)
+        assertEquals("[1,4]", ok(host.call("g", listOf("xs"), "return xs.map(x => x * x)", "[[1,2]]")))
+    }
+
+    @Test fun `the parameter list is part of the cache key`() {
+        assertEquals("3", ok(host.call("f", listOf("a", "b"), "return a - b", "[5,2]")))
+        assertEquals("-3", ok(host.call("f", listOf("b", "a"), "return a - b", "[5,2]")))
+    }
+
+    @Test fun `arguments are parsed as JSON, so a __proto__ key stays a field`() {
+        assertEquals("[\"x\"]", ok(host.call("f", listOf("r"), "return Object.keys(r).length === 1 ? [r.__proto__] : []", "[{\"__proto__\":\"x\"}]")))
+    }
+
+    @Test fun `reserved parameter names are an error and _ never clashes`() {
+        assertTrue(host.call("f", listOf("class"), "return 1", "[1]") is JsResult.Error)
+        assertTrue(host.call("f", listOf("eval"), "return 1", "[1]") is JsResult.Error)
+        assertEquals("2", ok(host.call("f", listOf("_", "__unused0"), "return __unused0", "[1,2]")))
     }
 
     // ---- through the evaluator --------------------------------------------------------------
@@ -118,6 +144,25 @@ class QuickJsHostTest {
         assertEquals(WList(listOf(WStr("tea-hot"), WNum.of(2.0))), s.binding("out"))
     }
 
+    @Test fun `a missing argument is undefined, not null`() {
+        val s = session("@weave 1 id: t\njs fn f(a, b) = \"\"\"return b === undefined ? 'undefined' : String(b)\"\"\"\nout = f(1)\nroot = Text(\"x\")")
+        assertEquals(WStr("undefined"), s.binding("out"))
+    }
+
+    @Test fun `a js fn passed as a value runs through the host`() {
+        val s = session("@weave 1 id: t\njs fn double(x) = \"\"\"return x * 2\"\"\"\nout = map([1, 2], double)\nroot = Text(\"x\")")
+        assertEquals(WList(listOf(WNum.of(2.0), WNum.of(4.0))), s.binding("out"))
+    }
+
+    @Test fun `one evaluation spends at most JS_EVAL_MS in scripts`() {
+        val s = session("@weave 1 id: t\njs fn spin(i) = \"\"\"while (true) {}\"\"\"\nout = map(range(40), i => spin(i))\nroot = Text(\"x\")")
+        val started = System.nanoTime()
+        s.binding("out")
+        val ms = (System.nanoTime() - started) / 1_000_000
+        // 40 calls of 50 ms would be 2 s; the shared budget stops them after about 200 ms
+        assertTrue("took $ms ms", ms < 1_000)
+    }
+
     @Test fun `over the limit is null with E303`() {
         val s = session("@weave 1 id: t\njs fn spin() = \"\"\"while (true) {}\"\"\"\nout = spin()\nroot = Text(\"x\")")
         assertEquals(WNull, s.binding("out"))
@@ -138,6 +183,7 @@ class QuickJsHostTest {
         assertTrue(p.diagnostics.any { it.code == "E209" })
         val s = Session(p, EvalContext(js = object : com.echoflow.weave.core.eval.JsHost {
             override fun call(name: String, params: List<String>, source: String, argsJson: String): JsResult { errors += name; return JsResult.Ok("1") }
+            override fun close() {}
         }))
         assertEquals(WNull, s.binding("out"))
         assertTrue(errors.isEmpty())

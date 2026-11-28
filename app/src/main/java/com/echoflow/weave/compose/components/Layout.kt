@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -124,14 +125,46 @@ object Layout {
         val asks = remember(node) { node.children.all { answersIntrinsics(it) } }
         AdaptiveRow(
             modifier.fillMaxWidth(), gap, justify(node.word("justify"), gap), node.word("align") ?: "center", asks,
-        ) { RenderChildren(node.children, ctx) }
+        ) {
+            // each child says whether it fills (04 §3.2) through its layout id, so hidden children
+            // can't shift the flags onto the wrong measurable
+            RenderChildren(node.children, ctx) { child -> if (fillsRow(child)) Modifier.layoutId(ROW_FILL) else Modifier }
+        }
     }
 
-    /** Whether a node (and everything under it) can be asked for intrinsic sizes (04 §3.3). */
+    private const val ROW_FILL = "weave-row-fill"
+
+    /**
+     * Whether a node, and everything it draws, can be asked for intrinsic sizes (04 §3.3). Nodes
+     * held in arguments (`Title(trail: …)`) count, and a node that draws rows from a function can't
+     * be judged before it renders, so it is treated as one that can't answer.
+     */
     fun answersIntrinsics(n: WNode): Boolean {
         if (com.echoflow.weave.core.catalog.BuiltinCatalog.component(n.type)?.intrinsics == false) return false
-        if (n.type == "List" && n.args["lazy"] == com.echoflow.weave.core.eval.WBool.TRUE) return false
+        if (n.type == "List") {
+            val items = (n.args["items"] as? com.echoflow.weave.core.eval.WList)?.items.orEmpty()
+            val lazy = (n.args["lazy"] as? com.echoflow.weave.core.eval.WBool)?.v ?: (items.size > 30)
+            if (lazy) return false
+        }
+        for (v in n.args.values) when (v) {
+            is WNode -> if (!answersIntrinsics(v)) return false
+            is com.echoflow.weave.core.eval.WList -> if (v.items.any { it is WNode && !answersIntrinsics(it) }) return false
+            is com.echoflow.weave.core.eval.WFn -> if (v.builtin == null) return false
+            else -> Unit
+        }
         return n.children.all { answersIntrinsics(it) }
+    }
+
+    /**
+     * Whether a row child takes `w: fill` (04 §3.2): set explicitly, or by default for a block-level
+     * component. Text and Metric are inline inside a Row, and so is a circular Progress.
+     */
+    fun fillsRow(n: WNode): Boolean {
+        val w = n.word("w")
+        if (w != null) return w == "fill"
+        if (n.type == "Text" || n.type == "Metric") return false
+        if (n.type == "Progress" && n.word("kind") == "circular") return false
+        return com.echoflow.weave.core.catalog.BuiltinCatalog.component(n.type)?.blockLevel == true
     }
 
     @Composable
@@ -149,8 +182,13 @@ object Layout {
             val fitsAsRow = askIntrinsics && measurables.isNotEmpty() &&
                 measurables.sumOf { it.maxIntrinsicWidth(constraints.maxHeight) } + gapPx * (measurables.size - 1) <= constraints.maxWidth
             if (!fitsAsRow) {
-                // a column with the same gap
-                val placeables = measurables.map { it.measure(free) }
+                // a column with the same gap; a bounded height is shared out top to bottom
+                var room = free.maxHeight
+                val placeables = measurables.map { m ->
+                    m.measure(if (free.hasBoundedHeight) free.copy(maxHeight = room.coerceAtLeast(0)) else free).also {
+                        if (free.hasBoundedHeight) room -= it.height + gapPx
+                    }
+                }
                 val width = (placeables.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
                 val height = (placeables.sumOf { it.height } + gapPx * (placeables.size - 1).coerceAtLeast(0)).coerceIn(constraints.minHeight, constraints.maxHeight)
                 layout(width, height) {
@@ -158,21 +196,39 @@ object Layout {
                     placeables.forEach { it.placeRelative(0, y); y += it.height + gapPx }
                 }
             } else {
-                var left = constraints.maxWidth
-                val placeables = measurables.mapIndexed { i, m ->
-                    m.measure(free.copy(maxWidth = left.coerceAtLeast(0))).also { left -= it.width + if (i < measurables.lastIndex) gapPx else 0 }
+                // 04 §3.2: `fill` children share what the others leave, like weight(1). The others are
+                // measured first at their own width; each fill child gets at least its intrinsic width.
+                val intrinsic = measurables.map { it.maxIntrinsicWidth(constraints.maxHeight) }
+                val isFill = BooleanArray(measurables.size) { measurables[it].layoutId == ROW_FILL }
+                val placeables = arrayOfNulls<androidx.compose.ui.layout.Placeable>(measurables.size)
+                var left = constraints.maxWidth - gapPx * (measurables.size - 1)
+                val fillReserve = intrinsic.filterIndexed { i, _ -> isFill[i] }.sum()
+                measurables.forEachIndexed { i, m ->
+                    if (isFill[i]) return@forEachIndexed
+                    val p = m.measure(free.copy(maxWidth = (left - fillReserve).coerceAtLeast(0)))
+                    placeables[i] = p
+                    left -= p.width
                 }
+                val fillCount = isFill.count { it }
+                if (fillCount > 0) {
+                    val share = (left / fillCount).coerceAtLeast(0)
+                    measurables.forEachIndexed { i, m ->
+                        if (isFill[i]) placeables[i] = m.measure(free.copy(minWidth = 0, maxWidth = maxOf(share, intrinsic[i]).coerceAtMost(left.coerceAtLeast(0))))
+                    }
+                }
+                @Suppress("UNCHECKED_CAST")
+                val rowParts = placeables.toList() as List<androidx.compose.ui.layout.Placeable>
                 val width = constraints.maxWidth
-                val baseline = placeables.maxOfOrNull { (it[androidx.compose.ui.layout.FirstBaseline].takeIf { b -> b != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: it.height) } ?: 0
-                val rowHeight = if (align == "baseline") placeables.maxOfOrNull { p ->
+                val baseline = rowParts.maxOfOrNull { (it[androidx.compose.ui.layout.FirstBaseline].takeIf { b -> b != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: it.height) } ?: 0
+                val rowHeight = if (align == "baseline") rowParts.maxOfOrNull { p ->
                     val b = p[androidx.compose.ui.layout.FirstBaseline].takeIf { it != androidx.compose.ui.layout.AlignmentLine.Unspecified } ?: p.height
                     baseline - b + p.height
-                } ?: 0 else placeables.maxOfOrNull { it.height } ?: 0
+                } ?: 0 else rowParts.maxOfOrNull { it.height } ?: 0
                 val height = rowHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
-                val xs = IntArray(placeables.size)
-                with(arrangement) { arrange(width, IntArray(placeables.size) { placeables[it].width }, layoutDirection, xs) }
+                val xs = IntArray(rowParts.size)
+                with(arrangement) { arrange(width, IntArray(rowParts.size) { rowParts[it].width }, layoutDirection, xs) }
                 layout(width, height) {
-                    placeables.forEachIndexed { i, p ->
+                    rowParts.forEachIndexed { i, p ->
                         val y = when (align) {
                             "top" -> 0
                             "bottom" -> height - p.height

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.echoflow.ui.SettingsViewModel
@@ -107,19 +108,21 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
             supportingText = { Text("Used when a block asks the model to update itself or fill in a part.") },
             singleLine = true,
         )
-        Row(Modifier.fillMaxWidth().padding(vertical = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+        // the whole row is the switch, so a screen reader announces it with its label
+        Row(Modifier.fillMaxWidth().toggleable(autoFix, role = Role.Switch) { viewModel.setEchoUiAutoFix(it) }.padding(vertical = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Auto-fix broken blocks", style = MaterialTheme.typography.bodyLarge)
                 Text("Sends one hidden request to repair a block the model got wrong.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(autoFix, { viewModel.setEchoUiAutoFix(it) })
+            Switch(autoFix, null)
         }
-        Row(Modifier.fillMaxWidth().padding(vertical = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+        // the whole row is the switch, so a screen reader announces it with its label
+        Row(Modifier.fillMaxWidth().toggleable(scripts, role = Role.Switch) { viewModel.setEchoUiScripts(it) }.padding(vertical = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Script functions", style = MaterialTheme.typography.bodyLarge)
                 Text("Lets the most capable models add small JavaScript functions to a block. They run on your phone with no network or file access.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(scripts, { viewModel.setEchoUiScripts(it) })
+            Switch(scripts, null)
         }
         TextButton(onOpenLibrary) {
             Icon(TokenResolver.icon("bookmarks"), null, Modifier.size(18.dp)); Spacer(Modifier.size(6.dp)); Text("Made for you")

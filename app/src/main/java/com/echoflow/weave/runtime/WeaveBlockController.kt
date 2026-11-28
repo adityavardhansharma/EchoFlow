@@ -195,6 +195,9 @@ class WeaveBlockController internal constructor(
     /** The evaluated tree for the current version (05 §4.3). Never throws. */
     fun root(): WNode? { checkMain(); return runCatching { session?.root() }.getOrNull() }
 
+    /** Makes readers of the tree evaluate it again, with nothing changed. */
+    fun redraw() { version++ }
+
     fun binding(name: String): WValue? { checkMain(); return runCatching { session?.binding(name) }.getOrNull() }
 
     /**
@@ -310,7 +313,9 @@ class WeaveBlockController internal constructor(
      */
     fun tick(ms: Long) {
         val s = session ?: return
-        if (!s.hasTimers || !onScreen) return
+        // composed and in the foreground isn't enough: a block scrolled out of a long reply's
+        // row is still composed, so its visible part must be more than nothing (T-451)
+        if (!s.hasTimers || !onScreen || visibleFraction <= 0f) return
         runCatching { s.advance(ms) }
         afterEvent()
     }
@@ -663,14 +668,19 @@ class WeaveBlockController internal constructor(
     private var quickJs: com.echoflow.weave.js.QuickJsHost? = null
     private val jsHost = object : com.echoflow.weave.core.eval.JsHost {
         override fun call(name: String, params: List<String>, source: String, argsJson: String): com.echoflow.weave.core.eval.JsResult {
-            if (!runtime.scriptsEnabled()) return com.echoflow.weave.core.eval.JsResult.Error("script functions are off")
+            // off is a setting, not a failure: the call is quietly `null`
+            if (!runtime.scriptsEnabled()) return com.echoflow.weave.core.eval.JsResult.Ok("null")
             val host = synchronized(this) { quickJs ?: com.echoflow.weave.js.QuickJsHost().also { quickJs = it } }
             return host.call(name, params, source, argsJson)
+        }
+
+        override fun close() {
+            synchronized(this) { quickJs?.close(); quickJs = null }
         }
     }
 
     fun close() {
-        synchronized(jsHost) { quickJs?.close(); quickJs = null }
+        jsHost.close()
         flush()
         queryJobs.values.forEach { it.cancel() }
         queryJobs.clear()

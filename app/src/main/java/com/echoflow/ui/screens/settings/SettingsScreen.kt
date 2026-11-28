@@ -281,7 +281,7 @@ fun SettingsScreen(
             PageCloudModels -> CloudModelsPage(viewModel, onBack = navigateBack)
             PageWebSearch -> WebSearchPage(viewModel, onBack = navigateBack)
             PageIntelligentUi -> IntelligentUiPage(viewModel, onOpenLibrary = { page = PageWeaveLibrary }, onBack = navigateBack)
-            PageWeaveLibrary -> WeaveLibraryPage(onBack = navigateBack)
+            PageWeaveLibrary -> WeaveLibraryPage(scripts = viewModel.echoUiScripts.collectAsState().value, onBack = navigateBack)
             PageLocalModels -> LocalModelsPage(viewModel, onBack = navigateBack)
             PageDeepResearch -> DeepResearchPage(viewModel, onBack = navigateBack)
             PageImagine -> ImaginePage(viewModel, onBack = navigateBack)

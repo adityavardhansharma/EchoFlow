@@ -5,6 +5,9 @@ import android.view.MotionEvent
 import android.view.TextureView
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,7 +60,8 @@ import java.nio.ByteBuffer
 /**
  * `Map` and `Model3D` (04 §10). Map: OpenStreetMap tiles through osmdroid, keyless (01 §31 open
  * question 4, settled in spec 1.6). Model3D: a glTF binary drawn by Filament's `ModelViewer`, the
- * engine SceneView wraps. Both are Android views, released when they leave composition (05 §6.6).
+ * engine SceneView wraps. Both are Android views; Model3D stops drawing off screen and is released
+ * after 5 s there (05 §5.6).
  */
 object Spatial {
 
@@ -68,7 +72,8 @@ object Spatial {
     private fun point(v: WValue?): GeoPoint? {
         val r = v as? WRec ?: return null
         val lat = (r["lat"] as? WNum)?.v ?: return null
-        val lng = ((r["lng"] ?: r["lon"]) as? WNum)?.v ?: return null
+        // a missing field reads as WNull, not null, so each spelling is tried as a number
+        val lng = (r["lng"] as? WNum)?.v ?: (r["lon"] as? WNum)?.v ?: return null
         if (lat !in -90.0..90.0 || lng !in -180.0..180.0) return null
         return GeoPoint(lat, lng)
     }
@@ -95,10 +100,16 @@ object Spatial {
         }
         val route = node.list("route").orEmpty().mapNotNull { point(it) }
         val placeName = (node.args["center"] as? WStr)?.v
-        var center by remember(node.args["center"], pins, route) { mutableStateOf(point(node.args["center"]) ?: pins.firstOrNull()?.point ?: route.firstOrNull()) }
-        LaunchedEffect(placeName) { if (center == null && placeName != null) center = geocode(context, placeName) }
+        // 04 §10 order: the centre given, then the first marker, then the route's start. A place name
+        // is looked up first and the markers are only its fallback.
+        val fallback = pins.firstOrNull()?.point ?: route.firstOrNull()
+        var center by remember(node.args["center"], pins, route) { mutableStateOf(point(node.args["center"]) ?: if (placeName == null) fallback else null) }
+        LaunchedEffect(placeName, pins, route) { if (placeName != null) center = geocode(context, placeName) ?: fallback }
         // 04 §10: a non-interactive map doesn't take scroll gestures until it is tapped.
-        var active by remember { mutableStateOf(node.bool("interactive", false)) }
+        val interactive = node.bool("interactive", false)
+        var active by remember(interactive) { mutableStateOf(interactive) }
+        // the camera moves only when the block asks for a new centre or zoom, never back over a pan
+        val camera = remember { arrayOfNulls<Any>(2) }
         val controller by rememberUpdatedState(ctx.controller)
         val label = node.str("label") ?: listOfNotNull(placeName, pins.takeIf { it.isNotEmpty() }?.joinToString { it.title ?: "pin" }).joinToString(": ").ifEmpty { "Map" }
 
@@ -120,8 +131,8 @@ object Spatial {
                         }
                     },
                     update = { map ->
-                        map.controller.setZoom(zoom)
-                        center?.let { map.controller.setCenter(it) }
+                        if (camera[0] != zoom) { map.controller.setZoom(zoom); camera[0] = zoom }
+                        center?.let { if (camera[1] != it) { map.controller.setCenter(it); camera[1] = it } }
                         map.overlays.clear()
                         if (route.size >= 2) map.overlays.add(Polyline(map).apply {
                             setPoints(route)
@@ -197,6 +208,23 @@ object Spatial {
     @SuppressLint("ClickableViewAccessibility")
     @Composable
     private fun ModelView(buffer: ByteBuffer, autoRotate: Boolean, label: String, clear: Int, onError: () -> Unit) {
+        // 05 §5.6: a reply's blocks share one list item, so composed isn't visible. Frames stop as
+        // soon as the model is off screen, and after 5 s the viewer is released, to be made again
+        // when the model comes back.
+        var visible by remember { mutableStateOf(true) }
+        var released by remember { mutableStateOf(false) }
+        LaunchedEffect(visible) {
+            if (visible) released = false
+            else { kotlinx.coroutines.delay(5_000); released = true }
+        }
+        Box(Modifier.fillMaxSize().semantics { contentDescription = label }.onGloballyPositioned { visible = it.boundsInWindow().height > 0f }) {
+            if (!released) ModelSurface(buffer, autoRotate, clear, { visible }, onError)
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    @Composable
+    private fun ModelSurface(buffer: ByteBuffer, autoRotate: Boolean, clear: Int, visible: () -> Boolean, onError: () -> Unit) {
         var viewer by remember { mutableStateOf<ModelViewer?>(null) }
         var touching by remember { mutableStateOf(false) }
         AndroidView(
@@ -205,6 +233,7 @@ object Spatial {
                     isOpaque = false
                     val mv = ModelViewer(this)
                     runCatching {
+                        buffer.rewind()
                         mv.loadModelGlb(buffer)
                         mv.transformToUnitCube()
                     }.onFailure { onError() }
@@ -222,15 +251,15 @@ object Spatial {
                 }
             },
             onRelease = { viewer?.destroy(); viewer = null },
-            modifier = Modifier.fillMaxSize().semantics { contentDescription = label },
+            modifier = Modifier.fillMaxSize(),
         )
-        // Frames only while composed: off-screen blocks leave composition and stop (05 §6.6).
         LaunchedEffect(viewer, autoRotate) {
             val mv = viewer ?: return@LaunchedEffect
             var angle = 0.0
             var last = 0L
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now ->
+                    if (!visible()) { last = 0L; return@withFrameNanos }
                     if (autoRotate && !touching && last != 0L) {
                         angle += (now - last) / 1e9 * 0.6
                         mv.asset?.let { asset ->
@@ -247,6 +276,8 @@ object Spatial {
                     last = now
                     mv.render(now)
                 }
+                // nothing to draw while off screen: wait for it to come back instead of idling per frame
+                if (!visible()) androidx.compose.runtime.snapshotFlow { visible() }.first { it }
             }
         }
         DisposableEffect(Unit) { onDispose { viewer?.destroy(); viewer = null } }

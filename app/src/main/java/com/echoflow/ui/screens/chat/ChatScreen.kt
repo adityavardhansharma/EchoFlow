@@ -96,7 +96,7 @@ fun ChatScreen(
             )
         },
         autoFix = { chatViewModel.echoUiAutoFix() },
-        scripts = { chatViewModel.echoUiScripts() },
+        scripts = chatViewModel.echoUiScriptsState.collectAsState().value,
         modelTier = { chatViewModel.echoUiModelTier() },
         modelId = { chatViewModel.echoUiCurrentModel() },
         qualityRead = { chatViewModel.echoUiPref(it) },

@@ -318,16 +318,30 @@ class Evaluator(
      * Arguments go in as JSON and the result comes back through [StateCodec.decode]; values JSON
      * can't carry (nodes, actions, functions) arrive as their placeholder strings.
      */
-    private fun jsCall(fd: com.echoflow.weave.core.parse.FnDecl, c: Call, scope: Scope): WValue {
+    private fun jsCall(fd: com.echoflow.weave.core.parse.FnDecl, c: Call, scope: Scope): WValue =
+        jsInvoke(fd, c.leads.map { eval(it, scope) }, c.span)
+
+    /** Time this evaluation has spent in `js fn` calls; past [Limits.JS_EVAL_MS] the rest are `null`. */
+    private var jsNanos = 0L
+    private var jsBudgetReported = false
+
+    private fun jsInvoke(fd: com.echoflow.weave.core.parse.FnDecl, args: List<WValue>, span: Span): WValue {
         val source = fd.js?.takeIf { fd.jsAllowed } ?: return WNull
-        val args = c.leads.map { eval(it, scope) }
         val host = ctx.js ?: return WNull
-        val argsJson = fd.params.indices.joinToString(",", "[", "]") { i ->
-            com.echoflow.weave.core.program.StateCodec.encode(args.getOrNull(i) ?: WNull, ctx.formatter.zone)
+        if (jsNanos > Limits.JS_EVAL_MS * 1_000_000L) {
+            if (!jsBudgetReported) { report(Diag.budget(span, fd.name, currentStmt())); jsBudgetReported = true }
+            return WNull
         }
-        return when (val r = runCatching { host.call(fd.name, fd.params, source, argsJson) }.getOrElse { JsResult.Error(it.message ?: "failed") }) {
+        // only the arguments supplied: a missing one is `undefined` in JavaScript, not `null`
+        val argsJson = args.take(fd.params.size).joinToString(",", "[", "]") {
+            com.echoflow.weave.core.program.StateCodec.encode(it, ctx.formatter.zone)
+        }
+        val start = System.nanoTime()
+        val r = runCatching { host.call(fd.name, fd.params, source, argsJson) }.getOrElse { JsResult.Error(it.message ?: "failed") }
+        jsNanos += System.nanoTime() - start
+        return when (r) {
             is JsResult.Ok -> com.echoflow.weave.core.program.StateCodec.decode(r.json)
-            is JsResult.Limit -> { report(Diag.budget(c.span, fd.name, currentStmt())); WNull }
+            is JsResult.Limit -> { report(Diag.budget(span, fd.name, currentStmt())); WNull }
             is JsResult.Error -> { ctx.onJsError(fd.name, r.message); WNull }
         }
     }
@@ -409,7 +423,9 @@ class Evaluator(
             val spec = catalog.full.function(b) ?: return WNull
             return Builtins.call(b, if (b in BuiltinCatalog.VARIADIC) args else args.take(maxOf(spec.params.size, args.size)), this, fn.origin ?: Span.NONE)
         }
-        val body = fn.body ?: return WNull
+        // a `js fn` passed as a value (`map(xs, double)`) runs through the same host
+        val body = fn.body ?: return fn.name?.let { program.functions[it] }?.takeIf { it.js != null }
+            ?.let { jsInvoke(it, args, fn.origin ?: Span.NONE) } ?: WNull
         depth++
         if (depth > Limits.RECURSION) throw BudgetExceeded()
         try {

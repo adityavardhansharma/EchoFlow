@@ -62,19 +62,28 @@ class WeaveThemeMatrixScreenshotTest {
     /** Popups live in their own window (T-410); Map, Model3D, Video and Audio need the network or native code. */
     private val skip = setOf("Sheet", "Dialog", "Popover", "Menu", "Map", "Model3D", "Video", "Audio", "Lottie", "Image", "Gallery", "Markdown", "Code")
 
-    /** One block per catalog group: every example's state and data lines, then a column of usages. */
-    private fun groupBlock(group: String): String? {
+    /** Components per image: a whole group (Charts has 20) is taller than the 2400 dp viewport. */
+    private val PER_IMAGE = 5
+
+    /**
+     * Blocks for one catalog group, at most [PER_IMAGE] components each: every example's state
+     * and data lines, then a column of usages.
+     */
+    private fun groupBlocks(group: String): List<Pair<String, String>> {
         val comps = BuiltinCatalog.components.filter { it.group == group && it.name !in skip && it.name in Registry.names }
-        if (comps.isEmpty()) return null
-        val decls = LinkedHashMap<String, String>()
-        val uses = ArrayList<String>()
-        comps.forEachIndexed { i, c ->
-            val lines = CatalogExamples.component(c.name)?.lines() ?: return@forEachIndexed
-            lines.dropLast(1).forEach { l -> decls[l.substringBefore(" =")] = l }
-            decls["ex$i"] = "ex$i = ${lines.last()}"
-            uses += "ex$i"
+        val chunks = comps.chunked(PER_IMAGE)
+        return chunks.mapIndexed { part, chunk ->
+            val decls = LinkedHashMap<String, String>()
+            val uses = ArrayList<String>()
+            chunk.forEachIndexed { i, c ->
+                val lines = CatalogExamples.component(c.name)?.lines() ?: return@forEachIndexed
+                lines.dropLast(1).forEach { l -> decls[l.substringBefore(" =")] = l }
+                decls["ex$i"] = "ex$i = ${lines.last()}"
+                uses += "ex$i"
+            }
+            val name = group.lowercase() + if (chunks.size > 1) "_${part + 1}" else ""
+            name to "@weave 1 id: ${name.replace('_', 'p')}\n" + decls.values.joinToString("\n") + "\nroot = Column(gap: l) [${uses.joinToString(", ")}]"
         }
-        return "@weave 1 id: ${group.lowercase()}\n" + decls.values.joinToString("\n") + "\nroot = Column(gap: l) [${uses.joinToString(", ")}]"
     }
 
     private var current by mutableStateOf<Triple<Int, String, Pair<String, Pair<Boolean, Float>>>?>(null)
@@ -83,7 +92,7 @@ class WeaveThemeMatrixScreenshotTest {
         val full = System.getProperty("weave.themeMatrix") == "true"
         val matrix = if (full) themes.flatMap { t -> listOf(false, true).flatMap { d -> listOf(1f, 1.5f).map { f -> Triple(t, d, f) } } }
         else listOf(Triple("monochrome", false, 1f))
-        val groups = BuiltinCatalog.components.map { it.group }.distinct().mapNotNull { g -> groupBlock(g)?.let { g to it } }
+        val groups = BuiltinCatalog.components.map { it.group }.distinct().flatMap { g -> groupBlocks(g) }
         assertTrue(groups.size >= 10)
         compose.setContent {
             current?.let { (key, src, look) ->

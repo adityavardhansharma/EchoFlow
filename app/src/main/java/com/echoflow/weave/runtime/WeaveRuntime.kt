@@ -86,6 +86,12 @@ class WeaveRuntime(
         }
     }
 
+    /** Re-evaluates every live block (the Script functions setting changed). */
+    fun redrawAll() {
+        storedExports.clear() // an export may come from a script function
+        controllers.values.forEach { it.redraw() }
+    }
+
     /**
      * The block that runs `frame` effects (01 §15.4, T-452): the most visible composed block that
      * has any. Ties go to the earlier block.
@@ -161,12 +167,26 @@ class WeaveRuntime(
         storedSessions[row.id]?.let { (at, s) -> if (at == row.updatedAt) return s }
         val program = Compiler.compile(row.source, catalog)
         // this block's own `id::name` reads resolve like a live block's, through the runtime
-        val ctx = com.echoflow.weave.core.eval.EvalContext(exports = { b, n -> exportGuarded(chatId, b, n) })
+        val ctx = com.echoflow.weave.core.eval.EvalContext(exports = { b, n -> exportGuarded(chatId, b, n) }, js = storedJs)
         val s = runCatching {
             com.echoflow.weave.core.eval.Session(program, ctx, catalog).also { it.restore(StateCodec.decodeState(program, row.stateJson)) }
         }.getOrNull() ?: return null
         storedSessions[row.id] = row.updatedAt to s
         return s
+    }
+
+    /**
+     * `js fn` for blocks that aren't on screen but whose exports are read. One QuickJS runtime
+     * serves them all: its globals are frozen, so no call can leave state for another (03 §10.12).
+     */
+    private var storedQuickJs: com.echoflow.weave.js.QuickJsHost? = null
+    private val storedJs = object : com.echoflow.weave.core.eval.JsHost {
+        override fun call(name: String, params: List<String>, source: String, argsJson: String): com.echoflow.weave.core.eval.JsResult {
+            if (!scriptsEnabled()) return com.echoflow.weave.core.eval.JsResult.Ok("null")
+            val host = synchronized(this) { storedQuickJs ?: com.echoflow.weave.js.QuickJsHost().also { storedQuickJs = it } }
+            return host.call(name, params, source, argsJson)
+        }
+        override fun close() { synchronized(this) { storedQuickJs?.close(); storedQuickJs = null } }
     }
 
     private fun exportGuarded(chatId: String, blockId: String, name: String): WValue? {
@@ -350,6 +370,7 @@ class WeaveRuntime(
     fun close() {
         controllers.values.forEach { it.close() }
         controllers.clear()
+        storedJs.close()
         scope.cancel()
     }
 
@@ -372,8 +393,19 @@ class WeaveRuntime(
          * 02 §11.1 (T-107): the body of an edit fence whose target the thread doesn't have,
          * as a new block with that id. `-name` deletions have nothing to delete and are dropped.
          */
-        fun newBlockFromEdit(body: String, id: String): String =
-            withHeaderId(body.lines().filterNot { it.startsWith("-") }.joinToString("\n"), id)
+        /**
+         * 02 §11.4 (T-107): an edit for a block the thread doesn't have. With a `root` it is that new
+         * block, its deletions dropped (they name nothing yet); without one it stays a code fence
+         * (null). Statements are read with the parser, so a raw string line that starts with `-` is
+         * kept.
+         */
+        fun newBlockFromEdit(body: String, id: String): String? {
+            val stmts = com.echoflow.weave.core.program.Compiler.parseLines(com.echoflow.weave.core.lex.Normalize.body(body)).mapNotNull { it.stmt }
+            if (stmts.none { it is com.echoflow.weave.core.parse.Binding && it.name == "root" }) return null
+            val base = com.echoflow.weave.core.program.Compiler.compile("@weave 1 id: $id", com.echoflow.weave.core.catalog.BuiltinCatalog)
+            val built = com.echoflow.weave.core.program.Edits.apply(base, body, com.echoflow.weave.core.catalog.BuiltinCatalog).program
+            return withHeaderId(built.print(com.echoflow.weave.core.catalog.BuiltinCatalog), id)
+        }
 
         fun withHeaderId(source: String, id: String): String {
             val m = HEADER.find(source)

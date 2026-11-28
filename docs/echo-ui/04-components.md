@@ -425,7 +425,9 @@ anchor. `[T-407]`
   asked for intrinsics. Each `ComponentSpec` (05 §3.3) has `intrinsics: Boolean`; it is `false` for
   every component whose implementation uses `SubcomposeLayout`, a lazy layout or a pager — at least
   `Carousel`, `Pager`, `Tabs`, `Wizard`, `Gallery`, `Table`, `List(lazy: true)`, `Calendar` — and
-  for any node wrapping one. The `Row` never queries such a child. With `wrap: auto`, a `Row` that
+  for any node wrapping one, whether as a child or as an argument (`Title(trail: …)`). A node that
+  draws rows from a function (`render: …`) can't be judged before it renders and counts as one that
+  can't answer. A `List` is lazy when `lazy: true`, or with `lazy: auto` past 30 items. The `Row` never queries such a child. With `wrap: auto`, a `Row` that
   contains one is laid out as a `Column` (on a ~400 dp screen, those components need the full width
   anyway). With `wrap: never`, such a child is measured with the width left after its intrinsic
   siblings and gaps, or with `weight` if it has one. `[T-403b]`
@@ -1119,7 +1121,7 @@ thumbnails in a `Grid` with 4 dp gaps, shape `s`; tap opens a full-screen pager 
 
 `Video(src: str, poster?: str, autoplay = false, loop = false, h = aspect(16/9))` · tier 2 · phase 2 —
 Media3 `PlayerSurface` (as `MarkdownVideo` does), play/pause, scrubber. Never autoplays with sound;
-`autoplay` starts muted only while visible. Released when off-screen (05 §6.6).
+`autoplay` starts muted only while visible. Released when off-screen (05 §5.6).
 
 ### Audio
 
@@ -1154,7 +1156,7 @@ only, max 10 MB, fetched through the same public-only client as `web.read`. Whil
 progress indicator. A load failure shows "Couldn't load the 3D model"; tapping it opens `src` after
 confirmation (`!url`). Drag orbits the camera and pinch zooms; `autoRotate` spins it at 0.6 rad/s
 about the vertical axis while it isn't being touched. Frames are drawn only while composed:
-off-screen → released (05 §6.6). Accessibility: `label`, default "3D model".
+off-screen → released (05 §5.6). Accessibility: `label`, default "3D model".
 
 ### Lottie
 
