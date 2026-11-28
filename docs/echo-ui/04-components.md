@@ -1110,7 +1110,7 @@ thumbnails in a `Grid` with 4 dp gaps, shape `s`; tap opens a full-screen pager 
 
 `Video(src: str, poster?: str, autoplay = false, loop = false, h = aspect(16/9))` · tier 2 · phase 2 —
 Media3 `PlayerSurface` (as `MarkdownVideo` does), play/pause, scrubber. Never autoplays with sound;
-`autoplay` starts muted only while visible. Released when off-screen (05 §6.6).
+`autoplay` starts muted only while visible. Released when off-screen (05 §5.6).
 
 ### Audio
 
@@ -1145,7 +1145,7 @@ only, max 10 MB, fetched through the same public-only client as `web.read`. Whil
 progress indicator. A load failure shows "Couldn't load the 3D model"; tapping it opens `src` after
 confirmation (`!url`). Drag orbits the camera and pinch zooms; `autoRotate` spins it at 0.6 rad/s
 about the vertical axis while it isn't being touched. Frames are drawn only while composed:
-off-screen → released (05 §6.6). Accessibility: `label`, default "3D model".
+off-screen → released (05 §5.6). Accessibility: `label`, default "3D model".
 
 ### Lottie
 
