@@ -31,12 +31,52 @@ internal fun closesFence(line: String, fence: MarkdownFence, maxIndent: Int = In
 /** A fence left open at the end of a text, inside [quoteDepth] block quotes. */
 internal class OpenFence(val fence: MarkdownFence, val quoteDepth: Int)
 
+/**
+ * Block code in [source]. [checkpoint] resumes a scan of a prefix, and [resumableAt] is a newline
+ * through which the mask and container state stay valid for any text appended afterwards.
+ */
+internal class MarkdownCodeScan(
+    val mask: BooleanArray,
+    val open: OpenFence?,
+    val checkpoint: MarkdownCodeCheckpoint?,
+)
+
+/**
+ * Container state just after the newline at [at]. The next line has not been read, so appending
+ * text after [at] cannot change the mask before it.
+ */
+internal class MarkdownCodeCheckpoint(
+    val at: Int,
+    /** Code-line marks for the prefix through [at], inclusive. Length is [at] + 1. */
+    val mask: BooleanArray,
+    val fence: MarkdownFence?,
+    val fenceQuoteDepth: Int,
+    val fenceContainerIndent: Int,
+    val quoteDepth: Int,
+    val previousBlank: Boolean,
+    val inIndentedCode: Boolean,
+    val listContentIndent: Int?,
+)
+
 /** The fence still open at the end of [source], by the same container rules as [markdownCodeMask], or null. */
-internal fun unclosedFence(source: String): OpenFence? = scanCodeBlocks(source, BooleanArray(source.length))
+internal fun unclosedFence(source: String): OpenFence? = scanCodeBlocks(source, BooleanArray(source.length)).open
+
+/** Block code in [source], optionally continuing a scan whose prefix [source] still starts with. */
+internal fun markdownCodeScan(
+    source: String,
+    prefix: String? = null,
+    checkpoint: MarkdownCodeCheckpoint? = null,
+): MarkdownCodeScan {
+    val protected = BooleanArray(source.length)
+    val resume = checkpoint?.takeIf {
+        prefix != null && it.at < prefix.length && it.mask.size == it.at + 1 && source.startsWith(prefix)
+    }
+    if (resume != null) System.arraycopy(resume.mask, 0, protected, 0, resume.mask.size)
+    return scanCodeBlocks(source, protected, resumeAt = if (resume == null) 0 else resume.at + 1, resume = resume)
+}
 
 /** Characters on fenced or indented code lines only, without code spans. */
-internal fun markdownCodeBlockMask(source: String): BooleanArray =
-    BooleanArray(source.length).also { scanCodeBlocks(source, it) }
+internal fun markdownCodeBlockMask(source: String): BooleanArray = scanCodeBlocks(source, BooleanArray(source.length)).mask
 
 private val TABLE_DELIMITER_ROW = Regex("""^ {0,3}\|? *:?-+:? *(?:\| *:?-+:? *)*\|? *$""")
 
@@ -100,7 +140,12 @@ private fun scanMarkdown(source: String, includeLinks: Boolean, includeTags: Boo
 }
 
 /** Marks fenced and indented code lines in [protected]; returns the fence still open at the end. */
-private fun scanCodeBlocks(source: String, protected: BooleanArray): OpenFence? {
+private fun scanCodeBlocks(
+    source: String,
+    protected: BooleanArray,
+    resumeAt: Int = 0,
+    resume: MarkdownCodeCheckpoint? = null,
+): MarkdownCodeScan {
     var fence: MarkdownFence? = null
     var fenceQuoteDepth = 0
     var fenceContainerIndent = 0
@@ -108,7 +153,17 @@ private fun scanCodeBlocks(source: String, protected: BooleanArray): OpenFence? 
     var previousBlank = true
     var inIndentedCode = false
     var listContentIndent: Int? = null
-    var lineStart = 0
+    var lineStart = resumeAt
+    var checkpointAt = resume?.at ?: -1
+    if (resume != null) {
+        fence = resume.fence
+        fenceQuoteDepth = resume.fenceQuoteDepth
+        fenceContainerIndent = resume.fenceContainerIndent
+        quoteDepth = resume.quoteDepth
+        previousBlank = resume.previousBlank
+        inIndentedCode = resume.inIndentedCode
+        listContentIndent = resume.listContentIndent
+    }
     while (lineStart < source.length) {
         val lineEnd = source.indexOf('\n', lineStart).takeIf { it >= 0 } ?: source.length
         val rawLine = source.substring(lineStart, lineEnd)
@@ -155,8 +210,21 @@ private fun scanCodeBlocks(source: String, protected: BooleanArray): OpenFence? 
         inIndentedCode = indentedCode || (inIndentedCode && line.isBlank())
         previousBlank = line.isBlank()
         lineStart = lineEnd + 1
+        // The newline is part of this line, so appending after it cannot change the mask so far.
+        if (lineEnd < source.length) checkpointAt = lineEnd
     }
-    return fence?.let { OpenFence(it, fenceQuoteDepth) }
+    val checkpoint = if (checkpointAt < 0) null else MarkdownCodeCheckpoint(
+        at = checkpointAt,
+        mask = protected.copyOf(checkpointAt + 1),
+        fence = fence,
+        fenceQuoteDepth = fenceQuoteDepth,
+        fenceContainerIndent = fenceContainerIndent,
+        quoteDepth = quoteDepth,
+        previousBlank = previousBlank,
+        inIndentedCode = inIndentedCode,
+        listContentIndent = listContentIndent,
+    )
+    return MarkdownCodeScan(protected, fence?.let { OpenFence(it, fenceQuoteDepth) }, checkpoint)
 }
 
 private fun protectInlineConstructs(source: String, protected: BooleanArray, includeLinks: Boolean, includeTags: Boolean) {
