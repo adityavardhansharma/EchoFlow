@@ -83,4 +83,16 @@ class StreamingTextPacerTest {
         // It never goes back to type the old part again.
         assertTrue(pacer.advance(longer, 121 * 16_666_667L) >= 500)
     }
+
+    @Test fun `a backlog longer than a screen catches up within one frame`() {
+        val pacer = StreamingTextPacer()
+        val text = "word ".repeat(400)
+        pacer.advance(text, 0L)
+        pacer.advance(text, 100_000_000L) // opens the 80 ms start buffer
+        pacer.advance(text, 200_000_000L) // buffer elapsed, typing starts
+        val shown = pacer.advance(text, 216_666_667L)
+        assertTrue("still typing ${text.length - shown} of ${text.length}", text.length - shown <= 160)
+        val graphemes = BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(text) }
+        assertTrue(graphemes.isBoundary(shown))
+    }
 }

@@ -79,22 +79,34 @@ internal class MarkdownStreamPlanner(
     private val chunkTarget: Int = DEFAULT_CHUNK_TARGET,
 ) {
     private val frozen = ArrayList<MarkdownStreamBlock>()
-    private var frozenText = ""
     private var frozenEnd = 0
+    /** [frozenEnd] of the text this planner last accepted. Compared, never rescanned. */
+    private var frozenPrefix = ""
+    private var codeScan: MarkdownCodeScan? = null
+    private var referencePrefix = ""
+    private var referenceCovered = 0
 
     fun plan(text: String): MarkdownStreamPlan {
-        if (frozenEnd > text.length || !text.regionMatches(0, frozenText, 0, frozenEnd)) {
+        if (frozenEnd > text.length || !text.startsWith(frozenPrefix)) {
             frozen.clear()
             frozenEnd = 0
+            frozenPrefix = ""
+            codeScan = null
+            referencePrefix = ""
+            referenceCovered = 0
         }
-        frozenText = text
         val raw = scanTopLevelBlocks(text, frozenEnd)
-        val live = ArrayList<MarkdownStreamBlock>()
+        val live = ArrayList<MarkdownStreamBlock>(raw.size)
         var chunkStart = -1
         var chunkEnd = -1
         fun freeze(block: MarkdownStreamBlock, end: Int) {
             frozen += block
             frozenEnd = end
+            val newline = text.lastIndexOf('\n', end - 1)
+            if (newline >= frozenPrefix.length) {
+                frozenPrefix = text.substring(0, newline + 1)
+                codeScan = markdownCodeScan(frozenPrefix)
+            }
         }
         fun chunk(start: Int, end: Int) = MarkdownChunk(start, text.substring(start, end).trimEnd())
         for ((index, block) in raw.withIndex()) {
@@ -125,7 +137,42 @@ internal class MarkdownStreamPlanner(
             }
         }
         if (chunkStart >= 0) live += chunk(chunkStart, chunkEnd)
-        return MarkdownStreamPlan(frozen + live.filterNot { it is MarkdownChunk && it.source.isEmpty() }, referenceDefinitions(text))
+        val shown = ArrayList<MarkdownStreamBlock>(frozen.size + live.size)
+        shown += frozen
+        live.forEach { if (it !is MarkdownChunk || it.source.isNotEmpty()) shown += it }
+        return MarkdownStreamPlan(shown, growReferences(text))
+    }
+
+    /** Link definitions found so far. The settled prefix is not scanned again. */
+    private fun growReferences(text: String): String {
+        if (!text.contains("]:")) {
+            referencePrefix = ""
+            referenceCovered = frozenPrefix.length
+            return ""
+        }
+        if (referenceCovered > frozenPrefix.length) {
+            referencePrefix = ""
+            referenceCovered = 0
+        }
+        // A definition is settled only once its line has a newline. The open line is scanned with
+        // the tail and kept out of the cache, so a half-written definition is not remembered early.
+        val settledEnd = frozenPrefix.length
+        if (referenceCovered < settledEnd) {
+            val added = referenceDefinitions(
+                frozenPrefix,
+                referenceCovered,
+                codeScan?.takeIf { it.mask.size == frozenPrefix.length },
+            )
+            if (added.isNotEmpty()) referencePrefix = if (referencePrefix.isEmpty()) added else "$referencePrefix\n$added"
+            referenceCovered = settledEnd
+        }
+        val tail = if (settledEnd == 0) {
+            referenceDefinitions(text)
+        } else if (settledEnd < text.length) {
+            referenceDefinitions(text, settledEnd, markdownCodeScan(text, frozenPrefix, codeScan?.checkpoint))
+        } else ""
+        if (tail.isEmpty()) return referencePrefix
+        return if (referencePrefix.isEmpty()) tail else "$referencePrefix\n$tail"
     }
 }
 
@@ -233,12 +280,16 @@ private fun displayMathCloser(line: String): String? {
 
 private val REFERENCE_DEFINITION = Regex("""(?m)^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*\S.*$""")
 
-/** Link reference definitions anywhere in the reply outside code, so a reference resolves in every chunk. */
-internal fun referenceDefinitions(text: String): String {
+/**
+ * Link reference definitions outside code, from [from] on, so a reference resolves in every chunk.
+ * [code] must describe [text]; definitions before [from] are the caller's to remember.
+ */
+internal fun referenceDefinitions(text: String, from: Int = 0, code: MarkdownCodeScan? = null): String {
     if (!text.contains("]:")) return ""
-    val code = markdownCodeMask(text)
+    val protected = (code?.takeIf { it.mask.size == text.length } ?: markdownCodeScan(text)).mask
     return REFERENCE_DEFINITION.findAll(text)
-        .filterNot { code[it.range.first] }
+        .filter { it.range.first >= from }
+        .filterNot { protected[it.range.first] }
         .joinToString("\n") { it.value.trim() }
 }
 

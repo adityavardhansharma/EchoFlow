@@ -154,4 +154,24 @@ class MarkdownStreamPlannerTest {
         )
         assertEquals("Video: https://x.dev/v.mp4", prepareMarkdownChunk("<video src=\"https://x.dev/v.mp4\"></video>", "", false))
     }
+
+    @Test
+    fun resumedCodeScanMatchesAScanFromScratch() {
+        val text = STREAMING_SAMPLE
+        val planner = MarkdownStreamPlanner()
+        var prefix = ""
+        for (token in streamTokens(text)) {
+            prefix += token
+            val plan = planner.plan(prefix)
+            assertEquals(referenceDefinitions(prefix), plan.references)
+        }
+        val settled = text.substring(0, text.lastIndexOf('\n') + 1)
+        val checkpoint = markdownCodeScan(settled).checkpoint
+        check(checkpoint != null)
+        val resumed = markdownCodeScan(text, settled, checkpoint)
+        val full = markdownCodeScan(text)
+        assertTrue(full.mask.contentEquals(resumed.mask))
+        assertEquals(full.open?.fence?.info, resumed.open?.fence?.info)
+        assertEquals(full.open?.quoteDepth, resumed.open?.quoteDepth)
+    }
 }
