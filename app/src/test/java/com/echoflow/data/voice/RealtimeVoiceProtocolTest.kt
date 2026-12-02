@@ -1,6 +1,7 @@
 package com.echoflow.data.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -183,6 +184,19 @@ class RealtimeVoiceProtocolTest {
         val usd = RealtimePricing.usd("gpt-realtime-2.1", RealtimeUsage(audioIn = 1_000_000, audioOut = 1_000_000))!!
         assertEquals(96.0, usd, 1e-9)
         assertNull(RealtimePricing.usd("unknown-model", RealtimeUsage(audioIn = 1)))
+    }
+
+    @Test
+    fun `Gemini 4 Live is priced at its published rates`() {
+        val m = 1_000_000L
+        assertEquals(0.75, RealtimePricing.usd("gemini-4-live", RealtimeUsage(textIn = m))!!, 1e-9)
+        assertEquals(3.0, RealtimePricing.usd("gemini-4-live", RealtimeUsage(audioIn = m))!!, 1e-9)
+        assertEquals(4.50, RealtimePricing.usd("gemini-4-live", RealtimeUsage(textOut = m))!!, 1e-9)
+        assertEquals(12.0, RealtimePricing.usd("gemini-4-live", RealtimeUsage(audioOut = m))!!, 1e-9)
+        assertTrue(RealtimePricing.exact("gemini-4-live"))
+        assertTrue(RealtimePricing.exact("gpt-realtime-2.1"))
+        assertFalse(RealtimePricing.exact("gemini-3.8-live"))
+        assertFalse(RealtimePricing.exact("unknown-model"))
     }
 
     @Test
