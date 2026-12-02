@@ -17,10 +17,15 @@ import kotlinx.coroutines.withContext
  *
  * A second one-time pass swaps the retired GPT 5.6 Luna row for GPT-6 Luna on installs the first
  * pass already seeded, unless GPT 5.6 Luna is still the selected model.
+ *
+ * A third one-time pass adds Inkling 2 Mini (the new default) and pins installs that have chat
+ * history but never persisted a selection to GPT-6 Luna, the default they were implicitly using,
+ * so the default switch only applies to new installs.
  */
 object DefaultChatModelsSeed {
     private const val KEY_DONE = "default_chat_models_seeded_v1"
     private const val KEY_GPT6_LUNA_DONE = "default_chat_models_gpt6_luna_v2"
+    private const val KEY_INKLING_DONE = "default_chat_models_inkling_v3"
     private const val SELECTED_MODEL_KEY = "selected_model"
     private const val RETIRED_LUNA_ID = "openai/gpt-5.6-luna"
     private const val RETIRED_LUNA_NAME = "GPT 5.6 Luna"
@@ -31,6 +36,7 @@ object DefaultChatModelsSeed {
         val prefs = securePrefs ?: legacyPrefs
         if (!prefs.getBoolean(KEY_DONE, false)) seedShippedModels(database, prefs, legacyPrefs, securePrefs)
         if (!prefs.getBoolean(KEY_GPT6_LUNA_DONE, false)) retireGpt56Luna(database, prefs, legacyPrefs, securePrefs)
+        if (!prefs.getBoolean(KEY_INKLING_DONE, false)) adoptInklingDefault(database, prefs, legacyPrefs, securePrefs)
     }
 
     private suspend fun seedShippedModels(
@@ -72,13 +78,27 @@ object DefaultChatModelsSeed {
         securePrefs: SharedPreferences?,
     ) {
         val customModelDao = database.customModelDao()
-        ensureCustomModel(customModelDao, DefaultChatModels.DEFAULT_MODEL_ID, DefaultChatModels.DEFAULT_MODEL_NAME)
+        ensureCustomModel(customModelDao, DefaultChatModels.GPT6_LUNA_MODEL_ID, DefaultChatModels.GPT6_LUNA_MODEL_NAME)
         // Only the row the first pass seeded; a GPT-5.6 Luna added from the directory is the user's.
         val retired = customModelDao.getCustomModelById(RETIRED_LUNA_ID)
         if (retired?.name == RETIRED_LUNA_NAME && readSelectedModel(legacyPrefs, securePrefs) != RETIRED_LUNA_ID) {
             customModelDao.deleteCustomModel(RETIRED_LUNA_ID)
         }
         prefs.edit().putBoolean(KEY_GPT6_LUNA_DONE, true).apply()
+    }
+
+    private suspend fun adoptInklingDefault(
+        database: AppDatabase,
+        prefs: SharedPreferences,
+        legacyPrefs: SharedPreferences,
+        securePrefs: SharedPreferences?,
+    ) {
+        val customModelDao = database.customModelDao()
+        ensureCustomModel(customModelDao, DefaultChatModels.DEFAULT_MODEL_ID, DefaultChatModels.DEFAULT_MODEL_NAME)
+        if (readSelectedModel(legacyPrefs, securePrefs) == null && database.chatDao().hasAnyThreads()) {
+            writeSelectedModel(legacyPrefs, securePrefs, DefaultChatModels.GPT6_LUNA_MODEL_ID)
+        }
+        prefs.edit().putBoolean(KEY_INKLING_DONE, true).apply()
     }
 
     private fun readSelectedModel(

@@ -7,8 +7,12 @@ package com.echoflow.data
  * [SHIPPED] is written into `custom_models` once so Settings → Models shows them too.
  */
 object DefaultChatModels {
-    const val DEFAULT_MODEL_ID = "openai/gpt-6-luna"
-    const val DEFAULT_MODEL_NAME = "GPT-6 Luna"
+    const val DEFAULT_MODEL_ID = "thinkingmachines/inkling-2-mini"
+    const val DEFAULT_MODEL_NAME = "Inkling 2 Mini"
+
+    /** Default before Inkling 2 Mini; still shipped so upgrades that were on it keep it. */
+    const val GPT6_LUNA_MODEL_ID = "openai/gpt-6-luna"
+    const val GPT6_LUNA_MODEL_NAME = "GPT-6 Luna"
 
     /** OpenRouter's free-model router, presented in EchoFlow as a first-party model. */
     const val ECHO_LUMEN_MODEL_ID = "openrouter/free"
@@ -20,6 +24,7 @@ object DefaultChatModels {
 
     val BUILT_IN: List<Pair<String, String>> = listOf(
         DEFAULT_MODEL_ID to DEFAULT_MODEL_NAME,
+        GPT6_LUNA_MODEL_ID to GPT6_LUNA_MODEL_NAME,
         ECHO_LUMEN_MODEL_ID to ECHO_LUMEN_MODEL_NAME,
     )
 
