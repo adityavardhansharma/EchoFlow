@@ -393,12 +393,12 @@ internal object RealtimePricing {
     private val rates = mapOf(
         "gpt-realtime-2.1" to Rates(4.0, 32.0, 0.40, 24.0, 64.0),
         "gpt-realtime-2.1-mini" to Rates(0.60, 10.0, 0.30, 2.40, 20.0),
-        // Google hasn't published 3.8 Live prices yet: Gemini 3.1 Flash Live's rates stand in.
-        "gemini-3.8-live" to Rates(0.75, 3.0, 0.0, 4.50, 12.0),
+        // Gemini 4 Live's published rates (audio out includes thinking tokens).
+        "gemini-4-live" to Rates(0.75, 3.0, 0.0, 4.50, 12.0),
     )
 
     /** True when the model's own price list is known (not a stand-in). */
-    fun exact(model: String): Boolean = model.startsWith("gpt-realtime")
+    fun exact(model: String): Boolean = model.startsWith("gpt-realtime") || model == "gemini-4-live"
 
     fun usd(model: String, usage: RealtimeUsage): Double? {
         val r = rates[model] ?: return null

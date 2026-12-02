@@ -137,11 +137,11 @@ object RealtimeCatalog {
     )
     const val OPENAI_DEFAULT_VOICE = "marin"
 
-    /** Gemini's current Live model (the 3.1 and 2.5 Live previews shut down 17 Nov 2026). */
+    /** Gemini's current Live model (preview since 2 Dec 2026). */
     val GEMINI_MODELS = listOf(
-        RealtimeModel("gemini-3.8-live", "Gemini 3.8 Live", "Google's current Live model: native audio in and out."),
+        RealtimeModel("gemini-4-live", "Gemini 4 Live", "Google's current Live model: native audio in and out."),
     )
-    const val GEMINI_DEFAULT_MODEL = "gemini-3.8-live"
+    const val GEMINI_DEFAULT_MODEL = "gemini-4-live"
 
     val OPENAI_MODELS = listOf(
         RealtimeModel("gpt-realtime-2.1", "GPT Realtime 2.1", "OpenAI's best voice model."),

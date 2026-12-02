@@ -492,7 +492,7 @@ private fun RealtimeSettings(
         Spacer(Modifier.height(Spacing.s))
         val billing = when (provider) {
             VoiceProvider.Gemini ->
-                "Google bills the audio it hears and speaks, by token. Spend shows an estimate until Google publishes 3.8 Live prices."
+                "Google bills the audio it hears and speaks, by token. Spend shows each call."
             else -> "OpenAI bills the audio it hears and speaks, by token. Spend shows each call."
         }
         listOf(

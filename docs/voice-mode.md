@@ -70,7 +70,7 @@ picker, only:
 
 - **Voice.** Gemini Live's 30 built-in voices (Puck by default) or OpenAI's 10 (Marin by
   default), in a searchable list. Neither API offers preview clips.
-- **Model.** `gemini-3.8-live` (the 3.1 and 2.5 Live previews shut down on 17 Nov 2026), or
+- **Model.** `gemini-4-live` (Gemini 4 Live, in preview since 2 Dec 2026), or
   `gpt-realtime-2.1` / `gpt-realtime-2.1-mini`.
 - **Language.** Added to the prompt as the language to start in; the model still follows the
   user if they switch.
@@ -118,5 +118,4 @@ picker, only:
 - **Spend.** Each call is recorded in the Spend ledger as *Voice mode*. For ElevenLabs the amount
   is what ElevenLabs charged when it reports it, otherwise an estimate from the call length.
   Gemini and OpenAI calls are priced from the tokens each server reports (`RealtimePricing`).
-  Google hasn't published `gemini-3.8-live` prices yet, so Gemini rows use Gemini 3.1 Flash
-  Live's rates and are marked as estimates.
+  `gemini-4-live` uses Google's published Gemini 4 Live rates.
