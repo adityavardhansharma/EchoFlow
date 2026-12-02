@@ -270,13 +270,17 @@ class ChatViewModel(
 
     /**
      * Puts the picker on the model [chatId] was using. A blank composer starts on the user's
-     * default model when they've set one, otherwise it keeps the last model in use. A chat with
-     * no remembered model (older ones, or one that hasn't sent yet) also keeps the current pick.
+     * default model when they've set one, otherwise on the shipped default
+     * ([DefaultChatModels.DEFAULT_MODEL_ID]), so a model picked in or restored from an earlier
+     * chat doesn't carry into new ones. A chat with no remembered model (older ones, or one that
+     * hasn't sent yet) keeps the current pick.
      */
     private fun applyModelForThread(chatId: String?) {
         modelRestoreJob?.cancel()
         if (chatId == null) {
-            settingsRepository.getDefaultModelDirect()?.let(settingsRepository::saveSelectedModel)
+            settingsRepository.saveSelectedModel(
+                settingsRepository.getDefaultModelDirect() ?: DefaultChatModels.DEFAULT_MODEL_ID,
+            )
             return
         }
         modelRestoreJob = viewModelScope.launch {

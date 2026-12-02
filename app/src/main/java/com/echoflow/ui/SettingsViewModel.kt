@@ -331,7 +331,7 @@ class SettingsViewModel(
         repository.saveSelectedModel(modelId)
     }
 
-    /** Null clears it, so new chats go back to starting on the last model used. */
+    /** Null clears it, so new chats go back to starting on the shipped default model. */
     fun saveDefaultModel(modelId: String?) {
         repository.saveDefaultModel(modelId)
     }
