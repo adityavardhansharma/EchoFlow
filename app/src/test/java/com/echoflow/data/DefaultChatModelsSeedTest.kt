@@ -175,7 +175,7 @@ class DefaultChatModelsSeedTest {
         assertEquals(DefaultChatModels.GPT6_LUNA_MODEL_ID, database.chatDao().getThreadById("luna")?.modelId)
     }
 
-    @Test fun `Inkling upgrade keeps another saved selection and leaves chats alone`() = runBlocking {
+    @Test fun `Inkling upgrade keeps another saved selection and pins old chats to it`() = runBlocking {
         seedV2()
         selectModel(DefaultChatModels.ECHO_LUMEN_MODEL_ID)
         insertChat("old", modelId = null, withMessage = true)
@@ -183,7 +183,7 @@ class DefaultChatModelsSeedTest {
         DefaultChatModelsSeed.run(context, database)
 
         assertEquals(DefaultChatModels.ECHO_LUMEN_MODEL_ID, SettingsRepository(context).getSelectedModelDirect())
-        assertNull(database.chatDao().getThreadById("old")?.modelId)
+        assertEquals(DefaultChatModels.ECHO_LUMEN_MODEL_ID, database.chatDao().getThreadById("old")?.modelId)
     }
 
     private suspend fun insertChat(id: String, modelId: String?, withMessage: Boolean) {

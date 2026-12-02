@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
  * A third one-time pass moves installs that were on GPT-6 Luna (saved or implicit) to Inkling 2 Mini,
  * the new default, while their existing Luna conversations keep Luna: conversations that never
  * recorded a model are stamped with Luna, and ones that recorded Luna already reopen on it.
- * Installs on any other model keep it.
+ * Installs on any other model keep it, and their unrecorded conversations are stamped with it.
  */
 object DefaultChatModelsSeed {
     private const val KEY_DONE = "default_chat_models_seeded_v1"
@@ -97,8 +97,10 @@ object DefaultChatModelsSeed {
         val customModelDao = database.customModelDao()
         ensureCustomModel(customModelDao, DefaultChatModels.DEFAULT_MODEL_ID, DefaultChatModels.DEFAULT_MODEL_NAME)
         val selected = readSelectedModel(legacyPrefs, securePrefs)
+        // New chats now always start on the default, so a chat that never recorded its model would
+        // pick that up on reopen: pin each one to the model it was actually running on.
+        database.chatDao().stampModelWhereMissing(selected ?: DefaultChatModels.GPT6_LUNA_MODEL_ID)
         if (selected == null || selected == DefaultChatModels.GPT6_LUNA_MODEL_ID) {
-            database.chatDao().stampModelWhereMissing(DefaultChatModels.GPT6_LUNA_MODEL_ID)
             writeSelectedModel(legacyPrefs, securePrefs, DefaultChatModels.DEFAULT_MODEL_ID)
         }
         prefs.edit().putBoolean(KEY_INKLING_DONE, true).apply()
