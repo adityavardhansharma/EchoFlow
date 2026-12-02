@@ -110,10 +110,12 @@ object DefaultChatModelsSeed {
         legacyPrefs: SharedPreferences,
         securePrefs: SharedPreferences?,
     ): String? = when {
-        legacyPrefs.contains(SELECTED_MODEL_KEY) ->
-            legacyPrefs.getString(SELECTED_MODEL_KEY, null)
+        // Secure first, like SettingsRepository: it only writes there once secure storage exists,
+        // so a legacy value can be a stale copy left behind by the migration.
         securePrefs?.contains(SELECTED_MODEL_KEY) == true ->
             securePrefs.getString(SELECTED_MODEL_KEY, null)
+        legacyPrefs.contains(SELECTED_MODEL_KEY) ->
+            legacyPrefs.getString(SELECTED_MODEL_KEY, null)
         else -> null
     }
 
