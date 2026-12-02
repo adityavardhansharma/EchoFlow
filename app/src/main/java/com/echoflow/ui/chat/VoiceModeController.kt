@@ -785,8 +785,8 @@ class VoiceModeController(
     }
 
     /**
-     * One Spend row per Gemini or OpenAI call, priced from the tokens the server reported. Gemini
-     * hasn't published 3.8 Live prices, so its row is marked as an estimate.
+     * One Spend row per Gemini or OpenAI call, priced from the tokens the server reported. A model
+     * without a published price list is marked as an estimate.
      */
     private fun recordRealtimeSpend(sessionLog: SessionLog, conversationId: String) {
         val endedAt = sessionLog.endedAt ?: System.currentTimeMillis()

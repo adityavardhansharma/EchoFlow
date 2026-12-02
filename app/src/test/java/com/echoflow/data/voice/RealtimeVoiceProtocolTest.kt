@@ -1,13 +1,14 @@
 package com.echoflow.data.voice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RealtimeVoiceProtocolTest {
 
-    private val spec = RealtimeSessionSpec(model = "gemini-3.8-live", voice = "Kore", instructions = "Be brief.", greet = true)
+    private val spec = RealtimeSessionSpec(model = "gemini-4-live", voice = "Kore", instructions = "Be brief.", greet = true)
     private val decode: (String) -> ByteArray = { it.toByteArray() }
 
     // ── Gemini Live ─────────────────────────────────────────────────────────────────────
@@ -15,7 +16,7 @@ class RealtimeVoiceProtocolTest {
     @Test
     fun `gemini setup names the model, voice, prompt and both transcriptions`() {
         val setup = VoiceApiJson.read(GeminiLiveProtocol.setup(spec, resumeHandle = null).single())!!["setup"] as Map<*, *>
-        assertEquals("models/gemini-3.8-live", setup["model"])
+        assertEquals("models/gemini-4-live", setup["model"])
         val generation = setup["generationConfig"] as Map<*, *>
         assertEquals(listOf("AUDIO"), generation["responseModalities"])
         val voice = ((generation["speechConfig"] as Map<*, *>)["voiceConfig"] as Map<*, *>)["prebuiltVoiceConfig"] as Map<*, *>
@@ -36,7 +37,7 @@ class RealtimeVoiceProtocolTest {
 
     @Test
     fun `gemini key goes in the url, encoded`() {
-        assertTrue(GeminiLiveProtocol.url("AIza a+b", "gemini-3.8-live").endsWith("BidiGenerateContent?key=AIza+a%2Bb"))
+        assertTrue(GeminiLiveProtocol.url("AIza a+b", "gemini-4-live").endsWith("BidiGenerateContent?key=AIza+a%2Bb"))
     }
 
     @Test
@@ -183,6 +184,19 @@ class RealtimeVoiceProtocolTest {
         val usd = RealtimePricing.usd("gpt-realtime-2.1", RealtimeUsage(audioIn = 1_000_000, audioOut = 1_000_000))!!
         assertEquals(96.0, usd, 1e-9)
         assertNull(RealtimePricing.usd("unknown-model", RealtimeUsage(audioIn = 1)))
+    }
+
+    @Test
+    fun `Gemini 4 Live is priced at its published rates`() {
+        val m = 1_000_000L
+        assertEquals(0.75, RealtimePricing.usd("gemini-4-live", RealtimeUsage(textIn = m))!!, 1e-9)
+        assertEquals(3.0, RealtimePricing.usd("gemini-4-live", RealtimeUsage(audioIn = m))!!, 1e-9)
+        assertEquals(4.50, RealtimePricing.usd("gemini-4-live", RealtimeUsage(textOut = m))!!, 1e-9)
+        assertEquals(12.0, RealtimePricing.usd("gemini-4-live", RealtimeUsage(audioOut = m))!!, 1e-9)
+        assertTrue(RealtimePricing.exact("gemini-4-live"))
+        assertTrue(RealtimePricing.exact("gpt-realtime-2.1"))
+        assertFalse(RealtimePricing.exact("gemini-3.8-live"))
+        assertFalse(RealtimePricing.exact("unknown-model"))
     }
 
     @Test
