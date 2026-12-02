@@ -68,6 +68,13 @@ interface ChatDao {
     @Query("SELECT EXISTS(SELECT 1 FROM chat_threads LIMIT 1)")
     suspend fun hasAnyThreads(): Boolean
 
+    /** Stamps [modelId] on chat conversations that have messages but never recorded a model. */
+    @Query(
+        "UPDATE chat_threads SET modelId = :modelId WHERE modelId IS NULL AND kind = 'chat' " +
+            "AND EXISTS(SELECT 1 FROM chat_messages WHERE chat_messages.chatId = chat_threads.id)",
+    )
+    suspend fun stampModelWhereMissing(modelId: String)
+
     @Query("UPDATE chat_threads SET projectId = :projectId WHERE id = :id")
     suspend fun setProjectId(id: String, projectId: String?)
 

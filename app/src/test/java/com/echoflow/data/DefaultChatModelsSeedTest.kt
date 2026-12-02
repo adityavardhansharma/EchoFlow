@@ -148,34 +148,56 @@ class DefaultChatModelsSeedTest {
         assertNotNull(database.customModelDao().getCustomModelById("openai/gpt-5.6-luna"))
     }
 
-    @Test fun `Inkling upgrade pins existing chats without a saved selection to GPT-6 Luna`() = runBlocking {
+    @Test fun `Inkling upgrade moves implicit Luna users to Inkling and keeps their Luna chats on Luna`() = runBlocking {
         seedV2()
-        database.chatDao().insertThread(ChatThread(id = "t", title = "Chat", createdAt = 1L, updatedAt = 1L))
-
-        DefaultChatModelsSeed.run(context, database)
-
-        assertNotNull(database.customModelDao().getCustomModelById(DefaultChatModels.DEFAULT_MODEL_ID))
-        assertEquals(DefaultChatModels.GPT6_LUNA_MODEL_ID, SettingsRepository(context).getSelectedModelDirect())
-    }
-
-    @Test fun `Inkling upgrade without chats moves to the new default`() = runBlocking {
-        seedV2()
+        insertChat("old", modelId = null, withMessage = true)
+        insertChat("empty", modelId = null, withMessage = false)
+        insertChat("picked", modelId = "anthropic/claude-sonnet-4.5", withMessage = true)
 
         DefaultChatModelsSeed.run(context, database)
 
         assertNotNull(database.customModelDao().getCustomModelById(DefaultChatModels.DEFAULT_MODEL_ID))
         assertEquals(DefaultChatModels.DEFAULT_MODEL_ID, SettingsRepository(context).getSelectedModelDirect())
+        val chats = database.chatDao()
+        assertEquals(DefaultChatModels.GPT6_LUNA_MODEL_ID, chats.getThreadById("old")?.modelId)
+        assertNull(chats.getThreadById("empty")?.modelId)
+        assertEquals("anthropic/claude-sonnet-4.5", chats.getThreadById("picked")?.modelId)
     }
 
-    @Test fun `Inkling upgrade keeps an explicit selection`() = runBlocking {
+    @Test fun `Inkling upgrade moves a saved Luna selection to Inkling`() = runBlocking {
         seedV2()
-        database.chatDao().insertThread(ChatThread(id = "t", title = "Chat", createdAt = 1L, updatedAt = 1L))
-        context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
-            .edit().putString("selected_model", DefaultChatModels.ECHO_LUMEN_MODEL_ID).commit()
+        selectModel(DefaultChatModels.GPT6_LUNA_MODEL_ID)
+        insertChat("luna", modelId = DefaultChatModels.GPT6_LUNA_MODEL_ID, withMessage = true)
+
+        DefaultChatModelsSeed.run(context, database)
+
+        assertEquals(DefaultChatModels.DEFAULT_MODEL_ID, SettingsRepository(context).getSelectedModelDirect())
+        assertEquals(DefaultChatModels.GPT6_LUNA_MODEL_ID, database.chatDao().getThreadById("luna")?.modelId)
+    }
+
+    @Test fun `Inkling upgrade keeps another saved selection and leaves chats alone`() = runBlocking {
+        seedV2()
+        selectModel(DefaultChatModels.ECHO_LUMEN_MODEL_ID)
+        insertChat("old", modelId = null, withMessage = true)
 
         DefaultChatModelsSeed.run(context, database)
 
         assertEquals(DefaultChatModels.ECHO_LUMEN_MODEL_ID, SettingsRepository(context).getSelectedModelDirect())
+        assertNull(database.chatDao().getThreadById("old")?.modelId)
+    }
+
+    private suspend fun insertChat(id: String, modelId: String?, withMessage: Boolean) {
+        database.chatDao().insertThread(
+            ChatThread(id = id, title = id, createdAt = 1L, updatedAt = 1L, modelId = modelId),
+        )
+        if (withMessage) {
+            database.messageDao().insertMessage(ChatMessage("$id-m", id, "user", "hi", 1L))
+        }
+    }
+
+    private fun selectModel(modelId: String) {
+        context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
+            .edit().putString("selected_model", modelId).commit()
     }
 
     /** Simulates an install the first two seed passes ran on, while GPT-6 Luna was the default. */

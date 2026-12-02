@@ -18,9 +18,10 @@ import kotlinx.coroutines.withContext
  * A second one-time pass swaps the retired GPT 5.6 Luna row for GPT-6 Luna on installs the first
  * pass already seeded, unless GPT 5.6 Luna is still the selected model.
  *
- * A third one-time pass adds Inkling 2 Mini (the new default) and pins installs that have chat
- * history but never persisted a selection to GPT-6 Luna, the default they were implicitly using,
- * so the default switch only applies to new installs.
+ * A third one-time pass moves installs that were on GPT-6 Luna (saved or implicit) to Inkling 2 Mini,
+ * the new default, while their existing Luna conversations keep Luna: conversations that never
+ * recorded a model are stamped with Luna, and ones that recorded Luna already reopen on it.
+ * Installs on any other model keep it.
  */
 object DefaultChatModelsSeed {
     private const val KEY_DONE = "default_chat_models_seeded_v1"
@@ -95,8 +96,10 @@ object DefaultChatModelsSeed {
     ) {
         val customModelDao = database.customModelDao()
         ensureCustomModel(customModelDao, DefaultChatModels.DEFAULT_MODEL_ID, DefaultChatModels.DEFAULT_MODEL_NAME)
-        if (readSelectedModel(legacyPrefs, securePrefs) == null && database.chatDao().hasAnyThreads()) {
-            writeSelectedModel(legacyPrefs, securePrefs, DefaultChatModels.GPT6_LUNA_MODEL_ID)
+        val selected = readSelectedModel(legacyPrefs, securePrefs)
+        if (selected == null || selected == DefaultChatModels.GPT6_LUNA_MODEL_ID) {
+            database.chatDao().stampModelWhereMissing(DefaultChatModels.GPT6_LUNA_MODEL_ID)
+            writeSelectedModel(legacyPrefs, securePrefs, DefaultChatModels.DEFAULT_MODEL_ID)
         }
         prefs.edit().putBoolean(KEY_INKLING_DONE, true).apply()
     }
