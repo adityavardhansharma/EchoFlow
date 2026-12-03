@@ -3,6 +3,12 @@ package com.echoflow.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.echoflow.ui.CustomProviderModelCatalog
+import kotlinx.coroutines.test.runTest
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,5 +60,25 @@ class TensorXProviderTest {
             "TensorX is turned off. Turn it on in Settings → Custom or choose another model.",
             CustomProviderRouting.disabledMessage("tensorx", config.copy(tensorxEnabled = false)),
         )
+    }
+
+    @Test fun `Fetch models lists every TensorX chat model from v1 models with the bearer key`() = runTest {
+        var url = ""
+        var auth = ""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            url = request.url.toString()
+            auth = request.header("Authorization").orEmpty()
+            val body = """{"object":"list","data":[
+                {"id":"deepseek/deepseek-v4-flash-0731"},{"id":"z-ai/glm-5.3"},
+                {"id":"qwen/qwen3-embedding-8b"},{"id":"bge-reranker-v3"},{"id":"openai/whisper-large-v3"}]}"""
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val result = CustomProviderService(client = client).fetchModels(CustomModelProvider.TensorX, apiKey = " tx_key ")
+        assertEquals("https://api.tensorx.ai/v1/models", url)
+        assertEquals("Bearer tx_key", auth)
+        assertTrue(result.ok)
+        assertEquals("deepseek/deepseek-v4-flash-0731\nz-ai/glm-5.3", result.message)
     }
 }
