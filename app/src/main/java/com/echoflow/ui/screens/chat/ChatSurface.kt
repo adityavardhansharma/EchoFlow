@@ -407,6 +407,7 @@ internal fun ChatSurface(
             selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_GROQ) ||
                 selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_TOGETHER) ||
                 selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_ENCLAVE) ||
+                selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_TENSORX) ||
                 selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_CLOUDFLARE) ->
                 CustomProviderCapabilities.openModelSupportsImages(selectedModelID.substringAfter('/').substringAfter('/'))
             else -> true

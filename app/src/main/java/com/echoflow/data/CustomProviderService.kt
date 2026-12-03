@@ -103,6 +103,12 @@ data class CustomProviderConfig(
     val experientialModel: String = "",
     val experientialModels: String = "",
     val experientialSelectedModels: String = "",
+    /** TensorX: EU-hosted, OpenAI-compatible inference for open-weight models. */
+    val tensorxEnabled: Boolean = false,
+    val tensorxApiKey: String = "",
+    val tensorxModel: String = "",
+    val tensorxModels: String = "",
+    val tensorxSelectedModels: String = "",
     /**
      * Mistral: chat models from La Plateforme's OpenAI-compatible API, and the same key runs
      * Voxtral Small Transcribe 3 in Dictation instead of OpenRouter.
@@ -198,6 +204,8 @@ data class CustomProviderConfig(
         const val ENCLAVE_BASE_URL = "https://router.enclave.ai/v1"
         const val PREFIX_EXPERIENTIAL = "custom/experiential/"
         const val EXPERIENTIAL_BASE_URL = "https://api.experientiallabs.ai/v1"
+        const val PREFIX_TENSORX = "custom/tensorx/"
+        const val TENSORX_BASE_URL = "https://api.tensorx.ai/v1"
         const val PREFIX_MISTRAL = "custom/mistral/"
         const val MISTRAL_BASE_URL = "https://api.mistral.ai/v1"
         const val PREFIX_CLOUDFLARE = "custom/cloudflare/"
@@ -216,7 +224,7 @@ data class CustomProviderModel(
     val isLocalLike: Boolean,
 )
 
-enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Groq, Together, Enclave, Experiential, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
+enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
 
 object CustomProviderCapabilities {
     /**
@@ -297,7 +305,7 @@ object CustomProviderCapabilities {
     )
 
     /**
-     * Groq, Together AI, Enclave and Workers AI host open-weight models that are mostly text-only and
+     * Groq, Together AI, Enclave, TensorX and Workers AI host open-weight models that are mostly text-only and
      * don't flag vision in their model lists, so images go only to known vision families.
      */
     /**
@@ -690,6 +698,9 @@ class CustomProviderService(
                 // `/models` has no chat flag and also lists embedding and native-API models.
                 CustomModelProvider.Experiential -> fetchOpenAiStyleModels(CustomProviderConfig.EXPERIENTIAL_BASE_URL, apiKey)
                     .filterNot { id -> listOf("embed", "rerank", "tts", "whisper", "transcribe", "jev").any { it in id.lowercase() } }
+                // Same OpenAI `/models` list as the others; drop any non-chat IDs it lists.
+                CustomModelProvider.TensorX -> fetchOpenAiStyleModels(CustomProviderConfig.TENSORX_BASE_URL, apiKey)
+                    .filterNot { id -> listOf("embed", "rerank", "tts", "whisper", "transcribe").any { it in id.lowercase() } }
                 CustomModelProvider.Mistral -> emptyList() // fetched above, with vision flags
                 CustomModelProvider.Cloudflare -> fetchCloudflareModels(baseUrl, apiKey)
                 CustomModelProvider.Deepgram -> emptyList() // dictation-only; no chat models

@@ -183,6 +183,7 @@ internal const val PageCustomProviderGroq = "custom_provider_groq"
 internal const val PageCustomProviderTogether = "custom_provider_together"
 internal const val PageCustomProviderEnclave = "custom_provider_enclave"
 internal const val PageCustomProviderExperiential = "custom_provider_experiential"
+internal const val PageCustomProviderTensorX = "custom_provider_tensorx"
 internal const val PageCustomProviderMistral = "custom_provider_mistral"
 internal const val PageCustomProviderCloudflare = "custom_provider_cloudflare"
 internal const val PageCustomProviderDeepgram = "custom_provider_deepgram"
@@ -210,7 +211,7 @@ internal fun settingsParentPage(page: String): String? = if (page.startsWith(Pag
     PageWeaveLibrary -> PageIntelligentUi
     PageCustomProviderOpenAi, PageCustomProviderClaude, PageCustomProviderGemini,
     PageCustomProviderCerebras, PageCustomProviderSarvam, PageCustomProviderXAi, PageCustomProviderVercel,
-    PageCustomProviderGroq, PageCustomProviderTogether, PageCustomProviderEnclave, PageCustomProviderExperiential, PageCustomProviderMistral, PageCustomProviderCloudflare,
+    PageCustomProviderGroq, PageCustomProviderTogether, PageCustomProviderEnclave, PageCustomProviderExperiential, PageCustomProviderTensorX, PageCustomProviderMistral, PageCustomProviderCloudflare,
     PageCustomProviderDeepgram, PageCustomProviderElevenLabs,
     -> PageCustomProviderCloud
     else -> PageHome
@@ -321,6 +322,7 @@ fun SettingsScreen(
             PageCustomProviderTogether -> DirectCloudBrandPage(viewModel, CustomModelProvider.Together, onBack = navigateBack)
             PageCustomProviderEnclave -> DirectCloudBrandPage(viewModel, CustomModelProvider.Enclave, onBack = navigateBack)
             PageCustomProviderExperiential -> DirectCloudBrandPage(viewModel, CustomModelProvider.Experiential, onBack = navigateBack)
+            PageCustomProviderTensorX -> DirectCloudBrandPage(viewModel, CustomModelProvider.TensorX, onBack = navigateBack)
             PageCustomProviderMistral -> DirectCloudBrandPage(viewModel, CustomModelProvider.Mistral, onBack = navigateBack)
             PageCustomProviderCloudflare -> DirectCloudBrandPage(viewModel, CustomModelProvider.Cloudflare, onBack = navigateBack)
             PageCustomProviderDeepgram -> DictationKeyPage(viewModel, CustomModelProvider.Deepgram, onBack = navigateBack)

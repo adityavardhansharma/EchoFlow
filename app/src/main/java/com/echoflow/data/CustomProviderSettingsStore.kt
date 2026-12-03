@@ -68,10 +68,15 @@ internal class CustomProviderSettingsStore(private val prefs: SharedPreferences)
             enclaveModels = prefs.getString("direct_enclave_models", "").orEmpty(),
             enclaveSelectedModels = prefs.getString("direct_enclave_selected_models", "").orEmpty(),
             experientialEnabled = prefs.getBoolean("direct_experiential_enabled", false),
+            tensorxEnabled = prefs.getBoolean("direct_tensorx_enabled", false),
             experientialApiKey = prefs.getString("direct_experiential_api_key", "").orEmpty(),
+            tensorxApiKey = prefs.getString("direct_tensorx_api_key", "").orEmpty(),
             experientialModel = prefs.getString("direct_experiential_model", "").orEmpty(),
+            tensorxModel = prefs.getString("direct_tensorx_model", "").orEmpty(),
             experientialModels = prefs.getString("direct_experiential_models", "").orEmpty(),
+            tensorxModels = prefs.getString("direct_tensorx_models", "").orEmpty(),
             experientialSelectedModels = prefs.getString("direct_experiential_selected_models", "").orEmpty(),
+            tensorxSelectedModels = prefs.getString("direct_tensorx_selected_models", "").orEmpty(),
             mistralEnabled = prefs.getBoolean("direct_mistral_enabled", false),
             mistralApiKey = prefs.getString("direct_mistral_api_key", "").orEmpty(),
             mistralModel = prefs.getString("direct_mistral_model", "").orEmpty(),
@@ -161,10 +166,15 @@ internal class CustomProviderSettingsStore(private val prefs: SharedPreferences)
             .putString("direct_enclave_models", clean.enclaveModels)
             .putString("direct_enclave_selected_models", clean.enclaveSelectedModels)
             .putBoolean("direct_experiential_enabled", clean.experientialEnabled)
+            .putBoolean("direct_tensorx_enabled", clean.tensorxEnabled)
             .putString("direct_experiential_api_key", clean.experientialApiKey)
+            .putString("direct_tensorx_api_key", clean.tensorxApiKey)
             .putString("direct_experiential_model", clean.experientialModel)
+            .putString("direct_tensorx_model", clean.tensorxModel)
             .putString("direct_experiential_models", clean.experientialModels)
+            .putString("direct_tensorx_models", clean.tensorxModels)
             .putString("direct_experiential_selected_models", clean.experientialSelectedModels)
+            .putString("direct_tensorx_selected_models", clean.tensorxSelectedModels)
             .putBoolean("direct_mistral_enabled", clean.mistralEnabled)
             .putString("direct_mistral_api_key", clean.mistralApiKey)
             .putString("direct_mistral_model", clean.mistralModel)
