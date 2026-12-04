@@ -687,14 +687,14 @@ one for 7 days (`echoui_downgrade_until_<modelId>` = epoch ms) and starts a fres
 
 - Model: `enum class IntelligentUiLevel(val storageKey: String) { OFF("off"), BALANCED("balanced"), IMMERSIVE("immersive") }`.
 - Stored in the app's settings SharedPreferences (the one `SettingsRepository` uses) under key
-  **`intelligent_ui_level`**; absent or unknown value → `BALANCED`. Exposed by `SettingsRepository`
+  **`intelligent_ui_level`**; absent or unknown value → `OFF`. Exposed by `SettingsRepository`
   as `intelligentUiLevel: StateFlow<IntelligentUiLevel>` and `setIntelligentUiLevel(level)`.
 - UI: Settings → new top-level row **Intelligent UI** (icon `auto_awesome`, summary = the level's
   short description, 01 §20.5) in the main list of `SettingsScreen`, directly after **Web search**
   (the main list is a flat list of category rows; there is no "chat" section). It opens a
   `SettingsPageScaffold` page with:
-  - three selectable cards (radio semantics), in order **Off**, **Balanced** (with a "Default"
-    badge), **Immersive**; each card shows its name (`titleMedium`), short description
+  - three selectable cards (radio semantics), in order **Off** (with a "Default"
+    badge), **Balanced**, **Immersive**; each card shows its name (`titleMedium`), short description
     (`bodyMedium`) and a static preview image of the same answer at that level (phase 2; phase 1
     shows the description only);
   - "Model for live updates" (§8.8);

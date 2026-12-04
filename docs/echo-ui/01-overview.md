@@ -1,8 +1,8 @@
 # Weave — Generative, Interactive UI in Chat
 
 **Name:** **Echo UI** (the engine) · language codename **Weave** (the fenced `weave` syntax)
-**User-facing setting:** **Intelligent UI**: Off · Balanced (default) · Immersive (§20.5)
-**Version:** spec 1.10 (see the [change log](README.md)) · November 2026
+**User-facing setting:** **Intelligent UI**: Off (default) · Balanced · Immersive (§20.5)
+**Version:** spec 1.11 (see the [change log](README.md)) · December 2026
 **Status:** informative. This is the **overview**; the exact rules are in
 [02–07](README.md), which win wherever they differ from this document.
 **Scope:** cloud models only. On-device models get tier 0 and no live UI in this version
@@ -1254,13 +1254,13 @@ powered by **Echo UI** (this engine). It has three levels:
 
 | Level | Short description shown in Settings | What the model is told | Limits |
 |---|---|---|---|
-| **Off** | "Replies stay as text." | Nothing: the Echo UI prompt is not sent (0 extra tokens). | No new blocks. Blocks already in older chats still render and work. |
-| **Balanced** *(default)* | "Adds interactive UI when it clearly helps." | Use a block only when interaction or visual structure clearly beats prose (§20.3). | At most 1 block per reply. Capped at tier 3: no `frame`, `tilt`, `Shader`, `Model3D` or `js fn` unless the user asks for them. |
+| **Off** *(default)* | "Replies stay as text." | Nothing: the Echo UI prompt is not sent (0 extra tokens). | No new blocks. Blocks already in older chats still render and work. |
+| **Balanced** | "Adds interactive UI when it clearly helps." | Use a block only when interaction or visual structure clearly beats prose (§20.3). | At most 1 block per reply. Capped at tier 3: no `frame`, `tilt`, `Shader`, `Model3D` or `js fn` unless the user asks for them. |
 | **Immersive** | "Leans into rich, interactive answers." | Prefer a block whenever an answer has structure: numbers, options, steps, comparisons, places, timelines. Add controls that let the user explore, and use motion and visuals freely. | Up to 3 blocks per reply. The model's full tier, up to 4. Suggests full-screen mode for larger blocks. |
 
 Rules:
 
-- **Balanced is the default** for new installs and for users upgrading from a version without Echo UI.
+- **Off is the default** for new installs and for users upgrading from a version without Echo UI. They turn Intelligent UI on themselves.
 - **The setting never raises a model above its tier** (§20.1). The effective tier is the lower of
   the model's tier and the level's cap. On Off, the effective tier is always 0. A tier-1 model on
   Immersive still only gets display blocks, just more often.
