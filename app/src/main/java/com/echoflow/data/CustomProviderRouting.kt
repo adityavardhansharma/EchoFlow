@@ -18,6 +18,7 @@ object CustomProviderRouting {
         "together" to CustomProviderConfig.PREFIX_TOGETHER,
         "enclave" to CustomProviderConfig.PREFIX_ENCLAVE,
         "experiential" to CustomProviderConfig.PREFIX_EXPERIENTIAL,
+        "tensorx" to CustomProviderConfig.PREFIX_TENSORX,
         "mistral" to CustomProviderConfig.PREFIX_MISTRAL,
         "cloudflare" to CustomProviderConfig.PREFIX_CLOUDFLARE,
         "ollama" to CustomProviderConfig.PREFIX_OLLAMA,
@@ -25,7 +26,7 @@ object CustomProviderRouting {
     )
 
     /** Open-weight hosts whose vision support is decided by the model family. */
-    private val openModelHosts = setOf("groq", "together", "enclave", "cloudflare")
+    private val openModelHosts = setOf("groq", "together", "enclave", "tensorx", "cloudflare")
 
     /** The direct provider [selectedModel] runs on, or null for OpenRouter / on-device. */
     fun providerFor(selectedModel: String): String? =
@@ -89,6 +90,7 @@ object CustomProviderRouting {
             "together" -> (cloud && config.togetherEnabled) to "Together AI"
             "enclave" -> (cloud && config.enclaveEnabled) to "Enclave"
             "experiential" -> (cloud && config.experientialEnabled) to "Experiential Labs"
+            "tensorx" -> (cloud && config.tensorxEnabled) to "TensorX"
             "mistral" -> (cloud && config.mistralEnabled) to "Mistral"
             "cloudflare" -> (cloud && config.cloudflareEnabled) to "Cloudflare Workers AI"
             "ollama" -> config.ollamaEnabled to "Ollama"

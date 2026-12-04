@@ -30,6 +30,7 @@ class JevRouterTest {
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "sarvam"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "enclave"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "experiential"))
+        assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "tensorx"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "mistral"))
     }
 
