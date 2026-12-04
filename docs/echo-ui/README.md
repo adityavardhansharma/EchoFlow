@@ -2,7 +2,7 @@
 
 Echo UI lets a model put **interactive, native UI** inside a chat reply: cards, sliders, charts,
 tables, wizards, games. The model writes it in a small language called **Weave**. Users control how
-much of it they get with the **Intelligent UI** setting: **Off**, **Balanced** (default) or
+much of it they get with the **Intelligent UI** setting: **Off** (default), **Balanced** or
 **Immersive**.
 
 This folder is the complete specification. The goal is that **any two engineers, junior or senior,
@@ -101,3 +101,4 @@ These words have exact meanings everywhere in this folder:
 | 1.8 | 2026-11-28 | From the tier 1/3/4 eval run (07 §10): plain text (04 §2.4) covers item-based components (`Timeline`, `Quiz`, `Flashcards`, `Blanks`, `Match`, `Steps`, `Calendar`) and label components, so "Show as plain text", history and accessibility no longer drop them (`T-415`); auto-fix A10 reads `\"` as the quotes of a string inside an interpolation (`T-015h`); auto-fix S14 reads `fn name = expr` as a binding (`T-088b`); auto-fix S15 maps borrowed component names (`NumberField`, `Switch`, `Dropdown`, …) to the catalog's (`T-088c`); the prompt lists Canvas marks under `Canvas` (06 §3.3). |
 | 1.9 | 2026-11-28 | Home-screen widgets (05 §16, `T-470`–`T-478`): the widget profile, its frame and states, background refresh (`every(≥ 15m)` catch-up and consented `web.search`/`web.read` queries), taps by node key, palette-following colours, opening the block, and storage without a schema change. 01 open question 7 settled: widgets ship in Phase 3. |
 | 1.10 | 2026-11-28 | The rest of the 01 open questions settled. The `weave` name stays. Flagship models start at tier 2 and only evals promote them (05 §10.1). No `!ask` spend indicator beyond the cost guard. Kept blocks stay local-only. |
+| 1.11 | 2026-12-04 | Intelligent UI defaults to **Off** (05 §11.1, 01 §20.5, `T-600`, `T-601`). A missing or unknown `intelligent_ui_level` is `OFF`, and the "Default" badge sits on Off. Users turn it on themselves. |

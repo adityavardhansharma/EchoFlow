@@ -27,7 +27,13 @@ fun main(args: Array<String>) {
     val opts = args.drop(1).chunked(2).filter { it.size == 2 }.associate { (k, v) -> k.removePrefix("--") to v }
     val run = File(opts["run"] ?: usage())
     when (cmd) {
-        "prepare" -> prepare(run, opts["tier"]?.toInt() ?: EchoUiTiers.shippedTier(1), IntelligentUiLevel.fromStorage(opts["level"]), opts["phase"]?.toInt() ?: 1)
+        "prepare" -> prepare(
+            run,
+            opts["tier"]?.toInt() ?: EchoUiTiers.shippedTier(1),
+            // The app default is Off; evals still measure Balanced unless --level says otherwise.
+            opts["level"]?.let { IntelligentUiLevel.fromStorage(it) } ?: IntelligentUiLevel.BALANCED,
+            opts["phase"]?.toInt() ?: 1,
+        )
         "score" -> println(score(run, opts["model"] ?: usage()).summaryLine())
         "compare" -> println(compare(run))
         else -> usage()

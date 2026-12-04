@@ -430,8 +430,8 @@ render success ≥ 97 %, task completion ≥ 85 %, and (Balanced) over-use ≤ 1
 
 | Id | Input | Expected |
 |---|---|---|
-| T-600 | No `intelligent_ui_level` key | `BALANCED` |
-| T-601 | Key value `"loud"` | `BALANCED` |
+| T-600 | No `intelligent_ui_level` key | `OFF` |
+| T-601 | Key value `"loud"` | `OFF` |
 | T-602 | Global `OFF`, chat override `"immersive"` | effective level `IMMERSIVE` |
 | T-603 | `effectiveTier(BALANCED, modelTier = 4, false, false, shippedTier = 4)` | 3 |
 | T-604 | `effectiveTier(IMMERSIVE, 1, false, false, 4)` | 1 |

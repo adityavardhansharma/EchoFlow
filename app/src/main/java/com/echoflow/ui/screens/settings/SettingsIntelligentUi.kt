@@ -73,7 +73,7 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
                         Column(Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                                 Text(l.title(), style = MaterialTheme.typography.titleMedium)
-                                if (l == IntelligentUiLevel.BALANCED) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.tertiaryContainer) {
+                                if (l == IntelligentUiLevel.OFF) Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.tertiaryContainer) {
                                     Text("Default", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
                                 }
                             }

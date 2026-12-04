@@ -13,8 +13,9 @@ import org.junit.Test
 /** 07 §11: settings logic that lives in weave-core. */
 class SettingsTest {
     @Test fun `T-600 T-601 stored level`() {
-        assertEquals(BALANCED, IntelligentUiLevel.fromStorage(null))
-        assertEquals(BALANCED, IntelligentUiLevel.fromStorage("loud"))
+        assertEquals(OFF, IntelligentUiLevel.fromStorage(null))
+        assertEquals(OFF, IntelligentUiLevel.fromStorage("loud"))
+        assertEquals(BALANCED, IntelligentUiLevel.fromStorage("balanced"))
     }
 
     @Test fun `T-603 to T-607 effective tier`() {

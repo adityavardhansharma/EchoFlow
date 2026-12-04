@@ -13,8 +13,8 @@ enum class IntelligentUiLevel(val storageKey: String) {
     OFF("off"), BALANCED("balanced"), IMMERSIVE("immersive");
 
     companion object {
-        /** Absent or unknown → BALANCED (T-600, T-601). */
-        fun fromStorage(v: String?) = entries.firstOrNull { it.storageKey == v } ?: BALANCED
+        /** Absent or unknown → OFF (T-600, T-601). Users turn Intelligent UI on themselves. */
+        fun fromStorage(v: String?) = entries.firstOrNull { it.storageKey == v } ?: OFF
     }
 }
 

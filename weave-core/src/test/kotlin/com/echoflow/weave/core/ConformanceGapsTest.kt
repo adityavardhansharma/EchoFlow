@@ -69,7 +69,7 @@ class ConformanceGapsTest {
     @Test fun `T-602 a chat override wins over the global level`() {
         assertEquals(IntelligentUiLevel.IMMERSIVE, EchoUiTiers.chatLevel(IntelligentUiLevel.OFF, "immersive"))
         assertEquals(IntelligentUiLevel.OFF, EchoUiTiers.chatLevel(IntelligentUiLevel.OFF, null))
-        assertEquals(IntelligentUiLevel.BALANCED, EchoUiTiers.chatLevel(IntelligentUiLevel.OFF, "loud"))
+        assertEquals(IntelligentUiLevel.OFF, EchoUiTiers.chatLevel(IntelligentUiLevel.OFF, "loud"))
     }
 
     @Test fun `T-610 a record averaging 2_3 errors over 10 blocks drops a tier`() {
