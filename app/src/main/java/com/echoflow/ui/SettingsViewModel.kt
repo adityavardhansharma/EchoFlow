@@ -137,6 +137,8 @@ class SettingsViewModel(
     // Artifacts
     val artifactsOffline: StateFlow<Boolean> = repository.artifactsOffline
     val intelligentUiLevel: StateFlow<com.echoflow.weave.core.prompt.IntelligentUiLevel> = repository.intelligentUiLevel
+    val intelligentUiIntroSeen: StateFlow<Boolean> = repository.intelligentUiIntroSeen
+    fun dismissIntelligentUiIntro() = repository.dismissIntelligentUiIntro()
     val echoUiAutoFix: StateFlow<Boolean> = repository.echoUiAutoFix
     val echoUiModel: StateFlow<String?> = repository.echoUiModel
     fun setIntelligentUiLevel(level: com.echoflow.weave.core.prompt.IntelligentUiLevel) = repository.setIntelligentUiLevel(level)

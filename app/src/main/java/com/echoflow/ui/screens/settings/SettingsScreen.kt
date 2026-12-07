@@ -201,11 +201,11 @@ internal val CustomProviderSectionGap = 28.dp
 internal fun settingsParentPage(page: String): String? = if (page.startsWith(PageSpendProvider)) PageSpend else when (page) {
     PageHome -> null
     PageMyMemories -> PageMemory
-    PageAppearance, PageModels, PageCloudModels, PageWebSearch, PageIntelligentUi, PageLocalModels,
+    PageAppearance, PageModels, PageCloudModels, PageWebSearch, PageLocalModels,
     PageDeepResearch, PageImagine, PageSpeechToText, PageEchoLabs, PageCustomProviderCloud, PageSpend, PageVoiceMode,
     -> PageHome
     PageDataAgent, PageBrowserFlow, PageEchoAdviser, PageEchoFusion,
-    PageEchoAgent, PageCustomProvider, PageLicenses, PageJev,
+    PageEchoAgent, PageCustomProvider, PageLicenses, PageJev, PageIntelligentUi,
     -> PageEchoLabs
     PageCustomProviderOllama, PageCustomProviderCompatible -> PageCustomProvider
     PageWeaveLibrary -> PageIntelligentUi
@@ -413,8 +413,7 @@ internal fun SettingsHomePage(
     val voiceModeReady = voiceKeys.anyReady
     val hubContext = androidx.compose.ui.platform.LocalContext.current
     val voiceConfig by remember(hubContext) { com.echoflow.data.voice.VoiceModeSettings.get(hubContext.applicationContext) }.config.collectAsState()
-    val navCount = if (voiceModeReady) 11 else 10
-    val uiLevel by viewModel.intelligentUiLevel.collectAsState()
+    val navCount = if (voiceModeReady) 10 else 9
     val afterVoice = if (voiceModeReady) 1 else 0
 
     val themeLabel = when (darkMode) {
@@ -519,23 +518,13 @@ internal fun SettingsHomePage(
                 onClick = { onOpen(PageWebSearch) },
             )
             SettingsNavRow(
-                icon = Icons.Default.AutoAwesome,
-                polygon = MaterialShapes.Sunny,
-                title = "Intelligent UI",
-                subtitle = uiLevel.summary(),
-                container = MaterialTheme.colorScheme.primaryContainer,
-                onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
-                index = 4, count = navCount,
-                onClick = { onOpen(PageIntelligentUi) },
-            )
-            SettingsNavRow(
                 icon = Icons.Default.Science,
                 polygon = MaterialShapes.Cookie4Sided,
                 title = "Deep Research",
                 subtitle = deepResearchSubtitle,
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
-                index = 5, count = navCount,
+                index = 4, count = navCount,
                 onClick = { onOpen(PageDeepResearch) },
             )
             SettingsNavRow(
@@ -545,7 +534,7 @@ internal fun SettingsHomePage(
                 subtitle = imagineSubtitle,
                 container = MaterialTheme.colorScheme.primaryContainer,
                 onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
-                index = 6, count = navCount,
+                index = 5, count = navCount,
                 onClick = { onOpen(PageImagine) },
             )
             SettingsNavRow(
@@ -555,7 +544,7 @@ internal fun SettingsHomePage(
                 subtitle = sttSubtitle,
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
-                index = 7, count = navCount,
+                index = 6, count = navCount,
                 onClick = { onOpen(PageSpeechToText) },
             )
             if (voiceModeReady) {
@@ -566,7 +555,7 @@ internal fun SettingsHomePage(
                     subtitle = voiceModeHubSubtitle(voiceConfig, voiceKeys),
                     container = MaterialTheme.colorScheme.primaryContainer,
                     onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
-                    index = 8, count = navCount,
+                    index = 7, count = navCount,
                     onClick = { onOpen(PageVoiceMode) },
                 )
             }
@@ -577,7 +566,7 @@ internal fun SettingsHomePage(
                 subtitle = echoLabsSubtitle,
                 container = MaterialTheme.colorScheme.tertiaryContainer,
                 onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
-                index = 8 + afterVoice, count = navCount,
+                index = 7 + afterVoice, count = navCount,
                 onClick = { onOpen(PageEchoLabs) },
             )
             SettingsNavRow(
@@ -587,7 +576,7 @@ internal fun SettingsHomePage(
                 subtitle = spendThisMonth?.let { "${SpendFormat.usd(it)} this month" } ?: "What your API keys have spent",
                 container = MaterialTheme.colorScheme.primaryContainer,
                 onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
-                index = 9 + afterVoice, count = navCount,
+                index = 8 + afterVoice, count = navCount,
                 onClick = { onOpen(PageSpend) },
             )
         }

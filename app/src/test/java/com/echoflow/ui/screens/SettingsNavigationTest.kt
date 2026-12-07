@@ -18,6 +18,7 @@ import com.echoflow.ui.screens.settings.PageEchoFusion
 import com.echoflow.ui.screens.settings.PageEchoLabs
 import com.echoflow.ui.screens.settings.PageHome
 import com.echoflow.ui.screens.settings.PageImagine
+import com.echoflow.ui.screens.settings.PageIntelligentUi
 import com.echoflow.ui.screens.settings.PageLicenses
 import com.echoflow.ui.screens.settings.PageLocalModels
 import com.echoflow.ui.screens.settings.PageModels
@@ -63,6 +64,7 @@ class SettingsNavigationTest {
             PageEchoAgent,
             PageCustomProvider,
             PageLicenses,
+            PageIntelligentUi,
         ).forEach { page ->
             assertEquals(PageEchoLabs, settingsParentPage(page))
         }

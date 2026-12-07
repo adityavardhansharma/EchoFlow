@@ -53,6 +53,7 @@ fun ChatScreen(
     onSettingsClicked: () -> Unit,
     onOpenWebSearchSettings: () -> Unit = {},
     onOpenSchedule: (scheduleId: String) -> Unit = {},
+    onOpenIntelligentUi: () -> Unit = {},
 ) {
     val mode by chatViewModel.appMode.collectAsState()
     val currentThreadId by chatViewModel.currentChatThreadId.collectAsState()
@@ -128,6 +129,7 @@ fun ChatScreen(
                         settingsViewModel = settingsViewModel,
                         onSettingsClicked = onSettingsClicked,
                         onOpenWebSearchSettings = onOpenWebSearchSettings,
+                        onOpenIntelligentUi = onOpenIntelligentUi,
                         topBarInset = topBarInset,
                         messagesTopInset = messagesTopInset,
                     )

@@ -26,7 +26,7 @@ class EchoFlowAppGraph(application: Application) {
     val settingsRepository: SettingsRepository = run {
         // Must run before SettingsRepository reads selected_model so upgrades preserve legacy picks.
         runBlocking { DefaultChatModelsSeed.run(application.applicationContext, database) }
-        SettingsRepository(application.applicationContext)
+        SettingsRepository(application.applicationContext, database.appFlagDao())
     }
 
     private val modelDownloadManager =

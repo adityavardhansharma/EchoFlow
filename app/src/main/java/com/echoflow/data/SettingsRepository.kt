@@ -3,13 +3,17 @@ package com.echoflow.data
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
-class SettingsRepository(context: Context) {
+class SettingsRepository(context: Context, appFlagDao: AppFlagDao? = null) {
+    private val appFlagDao = appFlagDao
     private val appContext = context.applicationContext
     private val legacyPrefs: SharedPreferences = SettingsPreferenceStorage.legacy(context)
     private val prefs: SharedPreferences = SettingsPreferenceStorage.secureOrNull(context) ?: legacyPrefs
@@ -204,6 +208,27 @@ class SettingsRepository(context: Context) {
     // Echo UI (05 §11.1): how much interactive UI the model may put in replies.
     private val _intelligentUiLevel = MutableStateFlow(getIntelligentUiLevelDirect())
     val intelligentUiLevel: StateFlow<com.echoflow.weave.core.prompt.IntelligentUiLevel> = _intelligentUiLevel.asStateFlow()
+
+    /**
+     * True once the user has tapped either button on the Intelligent UI intro.
+     * Stored in the database so an app update cannot bring the banner back.
+     */
+    val intelligentUiIntroSeen: StateFlow<Boolean> = appFlagDao
+        ?.observe(KEY_INTELLIGENT_UI_INTRO)
+        ?.map { it == true }
+        ?.stateIn(
+            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO),
+            kotlinx.coroutines.flow.SharingStarted.Eagerly,
+            kotlinx.coroutines.runBlocking { appFlagDao.get(KEY_INTELLIGENT_UI_INTRO) == true },
+        )
+        ?: MutableStateFlow(false)
+
+    fun dismissIntelligentUiIntro() {
+        val dao = appFlagDao ?: return
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            dao.put(AppFlag(KEY_INTELLIGENT_UI_INTRO, true))
+        }
+    }
 
     private val _echoUiAutoFix = MutableStateFlow(prefs.getBoolean("echoui_autofix", false))
     /** "Auto-fix broken blocks" (05 §8.4, §8.9): one hidden repair request per broken block. */
@@ -992,6 +1017,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_DEEP_RESEARCH_SEARCH_PROVIDER = DeepResearchSettingsStore.KEY_SEARCH_PROVIDER
         // v3: stacked copy + labeled buttons. Earlier dismiss keys do not hide this once.
         private const val KEY_ECHOCRAWL_INTRO_DISMISSED = "echocrawl_intro_dismissed_v3"
+        const val KEY_INTELLIGENT_UI_INTRO = "intelligent_ui_intro_seen"
         private const val KEY_MONID_API_KEY = "monid_api_key"
         private val WEB_SEARCH_PROVIDERS = setOf(
             "off",

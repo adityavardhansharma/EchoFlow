@@ -150,6 +150,7 @@ internal fun ChatSurface(
     settingsViewModel: SettingsViewModel,
     onSettingsClicked: () -> Unit,
     onOpenWebSearchSettings: () -> Unit = {},
+    onOpenIntelligentUi: () -> Unit = {},
     topBarInset: Dp,
     // Where the first message starts; lower than [topBarInset] while a status pill sits under the bar.
     messagesTopInset: Dp = topBarInset,
@@ -192,6 +193,7 @@ internal fun ChatSurface(
     val parallelKey by settingsViewModel.parallelApiKey.collectAsState()
     val firecrawlKey by settingsViewModel.firecrawlApiKey.collectAsState()
     val echoCrawlIntroDismissed by settingsViewModel.echoCrawlIntroDismissed.collectAsState()
+    val intelligentUiIntroSeen by settingsViewModel.intelligentUiIntroSeen.collectAsState()
     val exaEffort by settingsViewModel.deepResearchExaEffort.collectAsState()
     val dataAgentEnabled by settingsViewModel.dataAgentEnabled.collectAsState()
     val dataAgentEngineId by settingsViewModel.dataAgentEngine.collectAsState()
@@ -677,6 +679,19 @@ internal fun ChatSurface(
                         onOpenWebSearchSettings()
                     },
                     onDismiss = { settingsViewModel.dismissEchoCrawlIntro() },
+                )
+            }
+            AnimatedVisibility(
+                visible = !intelligentUiIntroSeen,
+                enter = if (reducedMotion) fadeIn(tween(120)) else fadeIn(tween(160)) + expandVertically(expandFrom = Alignment.Bottom),
+                exit = if (reducedMotion) fadeOut(tween(90)) else fadeOut(tween(120)) + shrinkVertically(shrinkTowards = Alignment.Bottom),
+            ) {
+                com.echoflow.ui.components.IntelligentUiIntroBanner(
+                    onTurnOn = {
+                        settingsViewModel.dismissIntelligentUiIntro()
+                        onOpenIntelligentUi()
+                    },
+                    onClose = { settingsViewModel.dismissIntelligentUiIntro() },
                 )
             }
             AnimatedVisibility(

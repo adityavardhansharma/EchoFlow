@@ -20,8 +20,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         com.echoflow.weave.runtime.storage.WeaveBlockRow::class,
         com.echoflow.weave.runtime.storage.WeaveVersionRow::class,
         com.echoflow.weave.runtime.storage.WeaveLibraryRow::class,
+        AppFlag::class,
     ],
-    version = 33, // v33: Echo UI (Weave) blocks, versions, library; per-chat Intelligent UI
+    version = 34, // v34: durable app flags (Intelligent UI intro seen once)
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -51,6 +52,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun weaveVersionDao(): com.echoflow.weave.runtime.storage.WeaveVersionDao
     abstract fun weaveLibraryDao(): com.echoflow.weave.runtime.storage.WeaveLibraryDao
     abstract fun weaveStorageDao(): com.echoflow.weave.runtime.storage.WeaveStorageDao
+    abstract fun appFlagDao(): AppFlagDao
 
     companion object {
         @Volatile
@@ -577,6 +579,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** One row per durable mark, so a dismissed intro stays dismissed across updates. */
+        internal val MIGRATION_33_34 = object : Migration(33, 34) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `app_flags` (`key` TEXT NOT NULL, `value` INTEGER NOT NULL, PRIMARY KEY(`key`))")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -617,6 +626,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_30_31,
                     MIGRATION_31_32,
                     MIGRATION_32_33,
+                    MIGRATION_33_34,
                 )
                 .build()
                 INSTANCE = instance
