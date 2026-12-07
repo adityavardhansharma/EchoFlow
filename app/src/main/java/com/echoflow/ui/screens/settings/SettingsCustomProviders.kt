@@ -147,6 +147,17 @@ internal fun EchoLabsPage(viewModel: SettingsViewModel, onOpen: (String) -> Unit
     }
     SettingsPageScaffold(title = "Echo Labs", subtitle = "Experimental modes · turn on what you need", onBack = onBack) {
         Column(verticalArrangement = Arrangement.spacedBy(GroupedItemGap)) {
+            val uiLevel by viewModel.intelligentUiLevel.collectAsState()
+            SettingsNavRow(
+                icon = Icons.Default.AutoAwesome,
+                polygon = MaterialShapes.Sunny,
+                title = "Intelligent UI",
+                subtitle = uiLevel.summary(),
+                container = MaterialTheme.colorScheme.primaryContainer,
+                onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
+                index = 0, count = 6,
+                onClick = { onOpen(PageIntelligentUi) },
+            )
             SettingsNavRow(
                 icon = Icons.Default.Dataset,
                 polygon = BrandShapes.avatarEnd,
@@ -154,7 +165,7 @@ internal fun EchoLabsPage(viewModel: SettingsViewModel, onOpen: (String) -> Unit
                 subtitle = dataAgentSubtitle,
                 container = MaterialTheme.colorScheme.tertiaryContainer,
                 onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
-                index = 0, count = 5,
+                index = 1, count = 6,
                 onClick = { onOpen(PageDataAgent) },
             )
             SettingsNavRow(
@@ -164,7 +175,7 @@ internal fun EchoLabsPage(viewModel: SettingsViewModel, onOpen: (String) -> Unit
                 subtitle = adviserSubtitle,
                 container = MaterialTheme.colorScheme.primaryContainer,
                 onContainer = MaterialTheme.colorScheme.onPrimaryContainer,
-                index = 1, count = 5,
+                index = 2, count = 6,
                 onClick = { onOpen(PageEchoAdviser) },
             )
             SettingsNavRow(
@@ -174,7 +185,7 @@ internal fun EchoLabsPage(viewModel: SettingsViewModel, onOpen: (String) -> Unit
                 subtitle = fusionSubtitle,
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
-                index = 2, count = 5,
+                index = 3, count = 6,
                 onClick = { onOpen(PageEchoFusion) },
             )
             SettingsNavRow(
@@ -184,7 +195,7 @@ internal fun EchoLabsPage(viewModel: SettingsViewModel, onOpen: (String) -> Unit
                 subtitle = agentSubtitle,
                 container = MaterialTheme.colorScheme.tertiaryContainer,
                 onContainer = MaterialTheme.colorScheme.onTertiaryContainer,
-                index = 3, count = 5,
+                index = 4, count = 6,
                 onClick = { onOpen(PageEchoAgent) },
             )
             SettingsNavRow(
@@ -194,7 +205,7 @@ internal fun EchoLabsPage(viewModel: SettingsViewModel, onOpen: (String) -> Unit
                 subtitle = "Ollama · OpenAI-compatible",
                 container = MaterialTheme.colorScheme.secondaryContainer,
                 onContainer = MaterialTheme.colorScheme.onSecondaryContainer,
-                index = 4, count = 5,
+                index = 5, count = 6,
                 onClick = { onOpen(PageCustomProvider) },
             )
         }

@@ -157,17 +157,24 @@ fun MainNavigationHub(
                 onStartPageConsumed = { settingsStartPage = null },
             )
         } else {
-            AdaptiveChatWorkspace(chatViewModel, settingsViewModel, { activeTab = "settings" },
+            AdaptiveChatWorkspace(
+                chatViewModel, settingsViewModel, { activeTab = "settings" },
                 onSchedulesClicked = { scheduleRoute = ScheduleRoute.Home },
                 onThreadSelected = openThread,
                 onOpenSchedule = { id ->
                     scope.launch {
                         scheduleManager.taskNow(id)?.let { scheduleRoute = ScheduleRoute.Conversation(it.id, it.threadId) }
                     }
-                }) {
-                settingsStartPage = PageWebSearch
-                activeTab = "settings"
-            }
+                },
+                onOpenWebSearchSettings = {
+                    settingsStartPage = PageWebSearch
+                    activeTab = "settings"
+                },
+                onOpenIntelligentUi = {
+                    settingsStartPage = com.echoflow.ui.screens.settings.PageIntelligentUi
+                    activeTab = "settings"
+                },
+            )
         }
         activeBrowserSession?.takeIf { browserWorkspaceChatId == null }?.let { session ->
             com.echoflow.ui.components.GlobalBrowserPill(
@@ -237,6 +244,7 @@ fun AdaptiveChatWorkspace(
     onThreadSelected: (String) -> Unit = chatViewModel::selectThread,
     onOpenSchedule: (String) -> Unit = {},
     onOpenWebSearchSettings: () -> Unit = {},
+    onOpenIntelligentUi: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val threads by chatViewModel.filteredThreads.collectAsState()
@@ -295,7 +303,7 @@ fun AdaptiveChatWorkspace(
                         .background(MaterialTheme.colorScheme.surface)
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(chatSides)),
                 ) {
-                    ChatScreen(chatViewModel, settingsViewModel, { sidebarOpen = !sidebarOpen }, onSettingsClicked, onOpenWebSearchSettings, onOpenSchedule)
+                    ChatScreen(chatViewModel, settingsViewModel, { sidebarOpen = !sidebarOpen }, onSettingsClicked, onOpenWebSearchSettings, onOpenSchedule, onOpenIntelligentUi)
                 }
             }
         } else {
@@ -328,8 +336,10 @@ fun AdaptiveChatWorkspace(
                     )
                 }
             }) {
-                ChatScreen(chatViewModel, settingsViewModel,
-                    { scope.launch { drawerState.open() } }, onSettingsClicked, onOpenWebSearchSettings, onOpenSchedule)
+                ChatScreen(
+                    chatViewModel, settingsViewModel,
+                    { scope.launch { drawerState.open() } }, onSettingsClicked, onOpenWebSearchSettings, onOpenSchedule, onOpenIntelligentUi,
+                )
             }
         }
     }
