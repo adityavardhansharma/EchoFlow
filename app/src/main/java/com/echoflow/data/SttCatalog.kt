@@ -252,6 +252,15 @@ object SttCatalog {
             usdPerMinute = 0.10 / 60.0,
         ),
         SttModel(
+            id = "cohere/transcribe-2-nano",
+            name = "Transcribe 2 Nano",
+            provider = "Cohere",
+            // OpenRouter lists $0.00000833/second → $0.0005/min → ~$0.03/hour.
+            pricing = "~\$0.03 / hr",
+            blurb = "Small, fast dictation with automatic language detection.",
+            usdPerMinute = 0.00000833 * 60.0,
+        ),
+        SttModel(
             id = "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b",
             name = "Nemotron 3.5 ASR",
             provider = "NVIDIA",

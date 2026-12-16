@@ -17,6 +17,7 @@ import org.junit.Test
  * - elevenlabs/scribe-v2 = $0.000061/sec = $0.00366/min ≈ $0.22/hour (full list price; a launch
  *   promo halves it until 2026-10-19), +20% with keyterms
  * - x-ai/grok-stt-1.0 = $0.10/hour
+ * - cohere/transcribe-2-nano = $0.00000833/sec = $0.0005/min ≈ $0.03/hour
  * - nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b = $0.000003/sec = $0.0108/hour
  * - google/chirp-3 = $0.016/min = $0.96/hour
  * - mistralai/voxtral-small-transcribe-3-0 = $0.000067/sec on OpenRouter, $0.004/min on Mistral = ~$0.24/hour
@@ -36,6 +37,7 @@ class SttCatalogTest {
                 "openai/gpt-transcribe",
                 "elevenlabs/scribe-v2",
                 "x-ai/grok-stt-1.0",
+                "cohere/transcribe-2-nano",
                 "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b",
                 "google/chirp-3",
             ),
@@ -53,6 +55,7 @@ class SttCatalogTest {
             "~\$0.0108 / hr",
             SttCatalog.byId("nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b")!!.pricing,
         )
+        assertEquals("~\$0.03 / hr", SttCatalog.byId("cohere/transcribe-2-nano")!!.pricing)
         assertEquals("~\$0.96 / hr", SttCatalog.byId("google/chirp-3")!!.pricing)
         assertEquals("~\$0.18 / hr", SttCatalog.byId("google/gemini-3.5-transcribe")!!.pricing)
         assertEquals("~\$0.36 / hr", SttCatalog.SARVAM_MODEL.pricing)
