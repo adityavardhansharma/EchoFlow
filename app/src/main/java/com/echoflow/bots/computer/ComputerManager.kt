@@ -335,7 +335,7 @@ class ComputerManager private constructor(context: Context) {
     companion object {
         const val VM_NAME = "echoflow-computer"
         /** Bump when echod or the scripts change, so existing computers get the new files. */
-        const val INSTALL_VERSION = 1
+        const val INSTALL_VERSION = 2
 
         @Volatile private var instance: ComputerManager? = null
         fun get(context: Context): ComputerManager = instance ?: synchronized(this) {

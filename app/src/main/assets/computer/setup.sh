@@ -21,6 +21,24 @@ if [ ! -f "$MARK" ]; then
   touch "$MARK"
 fi
 
+# The browser runs as an unprivileged user (see echod.py); its downloads land where the shell works.
+id -u echo >/dev/null 2>&1 || useradd -m -s /bin/sh echo
+mkdir -p /home/echo/Downloads
+chown -R echo:echo "$HOME_DIR/profiles" /home/echo
+[ -e /root/workspace/Downloads ] || ln -s /home/echo/Downloads /root/workspace/Downloads
+chmod 600 "$HOME_DIR/token" 2>/dev/null || true
+# Keep Chrome's own sandbox when the container allows it; otherwise fall back (still unprivileged).
+if runuser -u echo -- timeout 30 google-chrome --headless=new --disable-gpu --dump-dom about:blank >/dev/null 2>&1; then
+  rm -f "$HOME_DIR/chrome-no-sandbox"
+else
+  touch "$HOME_DIR/chrome-no-sandbox"
+fi
+# Desktops started by an older version ran the browser as root on displays it can't reach as the
+# browser user; close them all so echod restarts each one the new way on first use.
+pkill -f "[o]pt/google/chrome" 2>/dev/null || true
+pkill -x openbox 2>/dev/null || true
+pkill -x Xvfb 2>/dev/null || true
+
 chmod +x "$HOME_DIR/start.sh"
 pkill -f "[p]ython3 $HOME_DIR/echod.py" 2>/dev/null || true
 "$HOME_DIR/start.sh"

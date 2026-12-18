@@ -11,7 +11,7 @@ Every request must carry the token written at setup, in the X-Echo-Token header 
 """
 import json
 import os
-import shlex
+import re
 import subprocess
 import threading
 import time
@@ -22,6 +22,10 @@ HOME = "/opt/echoflow"
 PORT = int(os.environ.get("ECHOD_PORT", "8080"))
 WIDTH, HEIGHT = 1280, 800
 MAX_DISPLAY = 16
+# Chrome runs as this unprivileged user so a compromised page can't read the daemon token or
+# other root-owned files. setup.sh creates it and records whether Chrome's sandbox works here.
+BROWSER_USER = "echo"
+NO_SANDBOX_FLAG = os.path.join(HOME, "chrome-no-sandbox")
 _locks = {}
 _locks_guard = threading.Lock()
 
@@ -47,7 +51,8 @@ def run(args, display=None, timeout=20, input_bytes=None):
 
 
 def alive(pattern):
-    return subprocess.run(["pgrep", "-f", pattern], capture_output=True).returncode == 0
+    """True when a process's full command line matches the regex [pattern]."""
+    return subprocess.run(["pgrep", "-f", "--", pattern], capture_output=True).returncode == 0
 
 
 def spawn(args, display, log):
@@ -56,12 +61,50 @@ def spawn(args, display, log):
         subprocess.Popen(args, env=env, stdout=out, stderr=out, start_new_session=True)
 
 
+def profile_dir(display):
+    return os.path.join(HOME, "profiles", str(display))
+
+
+def profile_pattern(display):
+    # Anchored, so display 1 never matches the profiles of displays 10-16.
+    return "user-data-dir=%s( |$)" % re.escape(profile_dir(display))
+
+
+def wm_pattern(display):
+    return "^openbox-:%d( |$)" % display
+
+
+def browser_user_exists():
+    return subprocess.run(["id", "-u", BROWSER_USER], capture_output=True).returncode == 0
+
+
+def mark_clean_exit(profile):
+    """A pause kills Chrome, which then offers to restore the crashed session on every start.
+    Marking the last exit clean keeps that bubble off the bot's screen."""
+    prefs = os.path.join(profile, "Default", "Preferences")
+    try:
+        with open(prefs) as f:
+            text = f.read()
+        text = text.replace('"exit_type":"Crashed"', '"exit_type":"Normal"').replace('"exited_cleanly":false', '"exited_cleanly":true')
+        with open(prefs, "w") as f:
+            f.write(text)
+    except OSError:
+        pass
+
+
 def chrome_args(display, url=None):
-    profile = os.path.join(HOME, "profiles", str(display))
+    profile = profile_dir(display)
     os.makedirs(profile, exist_ok=True)
-    args = [
-        "google-chrome", "--no-sandbox", "--test-type", "--no-first-run", "--no-default-browser-check",
+    args = ["google-chrome"]
+    if browser_user_exists():
+        subprocess.run(["chown", "-R", "%s:%s" % (BROWSER_USER, BROWSER_USER), profile], capture_output=True)
+        args = ["runuser", "-u", BROWSER_USER, "--"] + args
+    if os.path.exists(NO_SANDBOX_FLAG) or not browser_user_exists():
+        args.append("--no-sandbox")
+    args += [
+        "--test-type", "--no-first-run", "--no-default-browser-check",
         "--disable-dev-shm-usage", "--disable-gpu", "--password-store=basic", "--disable-features=Translate",
+        "--hide-crash-restore-bubble", "--disable-session-crashed-bubble",
         "--window-position=0,0", "--window-size=%d,%d" % (WIDTH, HEIGHT), "--start-maximized",
         "--user-data-dir=" + profile,
     ]
@@ -70,23 +113,47 @@ def chrome_args(display, url=None):
     return args
 
 
+def safe_url(raw):
+    """Only web pages: no Chrome switches (a leading "-") and no file:, chrome: or javascript: URLs."""
+    url = str(raw or "").strip()
+    if not url:
+        raise ValueError("url is required")
+    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+        url = "https://" + url
+    if not re.match(r"^https?://[^\s]+$", url, re.IGNORECASE):
+        raise ValueError("only http and https pages can be opened")
+    return url
+
+
 def ensure_display(display):
-    """Starts the display's X server, window manager and browser if any is missing. Idempotent."""
+    """Starts the display's X server, window manager and browser if any is missing. Idempotent;
+    raises when a piece doesn't come up, so the caller sees why instead of a blank screen."""
     if not 1 <= display <= MAX_DISPLAY:
         raise ValueError("display out of range")
     with lock_for(display):
-        if not alive("Xvfb :%d " % display):
-            spawn(["Xvfb", ":%d" % display, "-screen", "0", "%dx%dx24" % (WIDTH, HEIGHT), "-nolisten", "tcp"],
+        if not alive("^Xvfb :%d " % display):
+            # -ac: local clients (the unprivileged browser too) may connect; -nolisten tcp keeps it local.
+            spawn(["Xvfb", ":%d" % display, "-screen", "0", "%dx%dx24" % (WIDTH, HEIGHT), "-nolisten", "tcp", "-ac"],
                   display, "xvfb-%d.log" % display)
             for _ in range(50):
                 if run(["xdpyinfo"], display, timeout=5).returncode == 0:
                     break
                 time.sleep(0.1)
-            spawn(["openbox"], display, "openbox-%d.log" % display)
-        profile = os.path.join(HOME, "profiles", str(display))
-        if not alive("user-data-dir=" + profile):
+            else:
+                raise RuntimeError("the X display :%d did not start" % display)
+        if not alive(wm_pattern(display)):
+            # Renamed per display so a dead window manager is noticed and restarted on its own.
+            spawn(["bash", "-c", 'exec -a "openbox-:%d" openbox' % display], display, "openbox-%d.log" % display)
+        if not alive(profile_pattern(display)):
+            mark_clean_exit(profile_dir(display))
             spawn(chrome_args(display, "about:blank"), display, "chrome-%d.log" % display)
-            time.sleep(1.5)
+            for _ in range(30):
+                time.sleep(0.25)
+                if alive(profile_pattern(display)):
+                    break
+            else:
+                raise RuntimeError("Chrome did not start on display :%d (see /opt/echoflow/chrome-%d.log)" % (display, display))
+            time.sleep(1.0)
 
 
 def screenshot(display, quality, scale):
@@ -139,9 +206,7 @@ def act(display, body):
         button = "5" if dy > 0 else "4"
         out = run(xdo + ["click", "--repeat", str(min(abs(dy), 30) or 1), "--delay", "30", button], display)
     elif action == "open_url":
-        url = str(body.get("url", "")).strip()
-        if not url:
-            raise ValueError("url is required")
+        url = safe_url(body.get("url"))
         # Chrome hands a second launch with the same profile to the running window as a new tab.
         spawn(chrome_args(display, url), display, "chrome-%d.log" % display)
         time.sleep(2.0)
@@ -188,8 +253,7 @@ def info(display):
 
 def reset(display):
     """Closes the display's browser so the next request starts it clean (profile and logins kept)."""
-    profile = os.path.join(HOME, "profiles", str(display))
-    subprocess.run(["pkill", "-f", "user-data-dir=" + profile], capture_output=True)
+    subprocess.run(["pkill", "-f", "--", profile_pattern(display)], capture_output=True)
     time.sleep(0.5)
     ensure_display(display)
     return {"ok": True}
@@ -224,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(url.query)
         path = "/" + url.path.rstrip("/").rsplit("/", 1)[-1]
         if path == "/health":
-            return self._send(200, {"ok": True, "version": 1})
+            return self._send(200, {"ok": True, "version": 2})
         if not self._authorized(query):
             return self._send(401, {"error": "unauthorized"})
         try:
@@ -273,7 +337,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             while time.time() < deadline:
                 started = time.time()
-                frame = screenshot(display, quality, scale)
+                try:
+                    frame = screenshot(display, quality, scale)
+                except Exception:  # noqa: BLE001 - headers are sent; end the stream cleanly, the app reconnects
+                    break
                 if frame != last or started - last_sent > 3:
                     self.wfile.write(b"--echoframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(frame))
                     self.wfile.write(frame)
