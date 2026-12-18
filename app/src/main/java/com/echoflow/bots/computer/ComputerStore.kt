@@ -81,6 +81,10 @@ class ComputerStore(context: Context) {
     var dockerSandboxId: String by string("docker_sandbox_id")
     /** echod's public address on the sandbox (a published port; echod checks its own token). */
     var dockerDesktopUrl: String by string("docker_desktop_url")
+    /** When the sandbox's deadline was last pushed back (it hibernates itself when that passes). */
+    var dockerRenewedAt: Long
+        get() = prefs.getLong("docker_renewed_at", 0)
+        set(value) = prefs.edit().putLong("docker_renewed_at", value).apply()
 
     fun clearEndpoints() {
         execdUrl = ""; echodUrl = ""; endpointsExpireAt = 0
