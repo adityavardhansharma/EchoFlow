@@ -90,20 +90,24 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
 
     /** After a reply: close the chat's browser unless a bot picks it up again soon. */
     fun closeLater(chatId: String, delayMs: Long = LINGER_MS) {
-        if (!_live.value.containsKey(chatId)) return
+        val sessionId = _live.value[chatId]?.session?.id ?: return
         closers.put(chatId, scope.launch {
             delay(delayMs)
-            close(chatId)
+            close(chatId, onlySessionId = sessionId)
         })?.cancel()
     }
 
     /** Closes the chat's browser now (stop, delete chat, or the person closes it). */
-    suspend fun close(chatId: String) {
-        closers.remove(chatId)?.cancel()
-        val live = _live.value[chatId] ?: return
-        forget(chatId)
-        withContext(NonCancellable) {
-            try { browser.close(live.session) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+    suspend fun close(chatId: String, onlySessionId: String? = null) {
+        if (onlySessionId == null) closers.remove(chatId)?.cancel()
+        val lock = locks.getOrPut(chatId) { Mutex() }
+        lock.withLock {
+            val live = _live.value[chatId] ?: return@withLock
+            if (onlySessionId != null && live.session.id != onlySessionId) return@withLock
+            forget(chatId)
+            withContext(NonCancellable) {
+                try { browser.close(live.session) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+            }
         }
     }
 

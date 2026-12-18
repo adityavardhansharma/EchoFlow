@@ -215,7 +215,7 @@ class BotAgent(
         if (!browser.isOpen && url == null) return fail("browser", "No page open", "Give a url to open the browser first.")
 
         val risky = args.optBoolean("risky") || task?.let { RISKY_TEXT.containsMatchIn(it) } == true ||
-            raw.any { RISKY_TEXT.containsMatchIn(BrowserCommands.typedText(it)) }
+            raw.any { BrowserCommands.isRisky(it, elementNames, RISKY_TEXT) }
         if (task != null || commands.isNotEmpty()) {
             val summary = task?.let { "In the browser: $it" } ?: raw.joinToString(" · ") { BrowserSteps.describe(it, elementNames) }
             gate("browser", summary.take(160), args, risky)?.let { return it }

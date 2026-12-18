@@ -213,6 +213,29 @@ class BotAgentTest {
     }
 
     @Test
+    fun riskyBrowserClicksRequireApproval() {
+        val risky = Regex("""\b(buy|pay|purchase|checkout|place order|send|post|publish|delete|transfer)\b""", RegexOption.IGNORE_CASE)
+        val elements = mapOf("e1" to "Next", "e2" to "Delete", "e3" to "Buy Now", "e4" to "Send")
+        assertFalse(com.echoflow.bots.web.BrowserCommands.isRisky("click @e1", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e2", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e3", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e4", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e99", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("press Enter", elements, risky))
+        assertFalse(com.echoflow.bots.web.BrowserCommands.isRisky("scroll down 400", elements, risky))
+    }
+
+    @Test
+    fun browserOnlyPromptDoesNotTellBotNotToClickWebsites() {
+        val bot = Bot(id = "a", name = "Scout", job = "Research", modelId = "m")
+        val browserOnly = BotPrompts.system(bot, BotToolset(computer = false, webSearch = true, readPage = true, browser = true))
+        assertFalse(browserOnly, browserOnly.contains("don't pretend to click through websites"))
+        assertTrue(browserOnly, browserOnly.contains("don't pretend to run code"))
+        val neither = BotPrompts.system(bot, BotToolset(computer = false, webSearch = false, readPage = false, browser = false))
+        assertTrue(neither, neither.contains("don't pretend to click through websites"))
+    }
+
+    @Test
     fun shellWaitsForTakeOverHandBack() = runBlocking {
         val events = mutableListOf<String>()
         val host = object : FakeHost(listOf("""<tool name="shell">{"command":"ls"}</tool>""", "Done.")) {

@@ -110,6 +110,10 @@ object BotPrompts {
         if (tools.computer) append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
         append("- If you are stuck after a few tries, stop and explain what blocked you.\n")
         append("- End with a concise answer: what you did, what you found (with links), and anything left for the person.\n")
-        if (!tools.computer) append("- You have no computer in this conversation; don't pretend to click through websites or run code.\n")
+        if (!tools.computer && !tools.browser) {
+            append("- You have no computer or browser in this conversation; don't pretend to click through websites or run code.\n")
+        } else if (!tools.computer) {
+            append("- You have no computer in this conversation; use the browser for websites, and don't pretend to run code or shell commands.\n")
+        }
     }
 }
