@@ -42,6 +42,8 @@ class NirvanaApi(
         val isRunning get() = status == "ready" && powerState == "running"
         val isPaused get() = powerState == "paused" || powerState == "powered_off"
         val isBusy get() = status in setOf("pending", "creating", "updating", "deleting")
+        /** Worth adopting after a reinstall: not on its way out or broken. */
+        val isUsable get() = status !in setOf("deleting", "deleted", "failed", "error", "terminated")
     }
 
     data class Sandbox(val id: String, val state: String, val vmId: String?, val metadata: Map<String, String>)
@@ -62,9 +64,9 @@ class NirvanaApi(
     suspend fun sandboxVm(id: String): SandboxVm = sandboxVm(get("/v1/sandbox_vms/$id"))
 
     /** Starts creating an Agent Sandbox; returns the operation to wait on. */
-    suspend fun createSandboxVm(projectId: String, name: String, region: String): Operation =
+    suspend fun createSandboxVm(projectId: String, name: String, region: String, idempotencyKey: String? = null): Operation =
         operation(post("/v1/sandbox_vms", JSONObject().put("project_id", projectId).put("name", name)
-            .put("region", region).put("tags", JSONArray().put("echoflow"))))
+            .put("region", region).put("tags", JSONArray().put("echoflow")), idempotencyKey = idempotencyKey))
 
     suspend fun pause(vmId: String): Operation = operation(post("/v1/sandbox_vms/$vmId/pause", JSONObject()))
     suspend fun resume(vmId: String): Operation = operation(post("/v1/sandbox_vms/$vmId/resume", JSONObject()))
@@ -74,10 +76,15 @@ class NirvanaApi(
     /** What an Agent Sandbox costs per hour while running and while paused, from Nirvana's own quote. */
     data class CostQuote(val runningPerHour: Double, val pausedPerHour: Double, val currency: String)
 
-    suspend fun costQuote(projectId: String, region: String): CostQuote? = runCatching {
+    /** The hourly price, or null when Nirvana can't quote it (the hub then hides the estimate). */
+    suspend fun costQuote(projectId: String, region: String): CostQuote? = try {
         costQuote(post("/v1/sandbox_vms/cost", JSONObject().put("project_id", projectId)
             .put("name", "quote").put("region", region)))
-    }.getOrNull()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
 
     // ---- Operations ----
 
