@@ -21,6 +21,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +77,11 @@ class BotRuntime private constructor(context: Context) {
     }
 
     /** Stops whatever the chat's bots are doing; their replies keep what they had so far. */
+    /** Stops the chat's run and waits until its last write (the "Stopped" reply) has landed. */
+    suspend fun stopAndJoin(chatId: String) {
+        jobs.remove(chatId)?.cancelAndJoin()
+    }
+
     fun stop(chatId: String) {
         jobs.remove(chatId)?.cancel()
     }
@@ -113,11 +120,10 @@ class BotRuntime private constructor(context: Context) {
     private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) {
         val messageId = UUID.randomUUID().toString()
         var row = BotMessage(messageId, chat.id, "bot", botId = bot.id, text = "", status = "working")
-        repository.messages.upsert(row)
-        _working.update { it + (bot.id to chat.id) }
-        withContext(Dispatchers.Main) { runCatching { KeepAliveService.acquire(appContext, "${bot.name} is working…") } }
         val usesComputer = bot.useComputer && computer.store.isConnected
-        if (usesComputer) computer.runStarted()
+        var started = false
+        var keptAlive = false
+        var counted = false
         var lastWrite = 0L
         val writeLock = kotlinx.coroutines.sync.Mutex()
         suspend fun save(update: (BotMessage) -> BotMessage, force: Boolean = false) {
@@ -128,7 +134,17 @@ class BotRuntime private constructor(context: Context) {
                 if (force || now - lastWrite > 250) { repository.messages.upsert(row); lastWrite = now }
             } finally { writeLock.unlock() }
         }
+        // Streamed text, steps and screenshots are applied in order by one writer, and drained
+        // before the final save, so a late partial update can never overwrite the finished reply.
+        val updates = Channel<(BotMessage) -> BotMessage>(Channel.UNLIMITED)
+        val writer = scope.launch { for (update in updates) save(update, force = true) }
+        suspend fun drain() = withContext(kotlinx.coroutines.NonCancellable) { updates.close(); writer.join() }
         try {
+            repository.messages.upsert(row)
+            _working.update { it + (bot.id to chat.id) }
+            started = true
+            withContext(Dispatchers.Main) { keptAlive = runCatching { KeepAliveService.acquire(appContext, "${bot.name} is working…") }.isSuccess }
+            if (usesComputer) { computer.runStarted(); counted = true }
             val web = runner.webAccess(bot.modelId)
             val tools = BotToolset(
                 computer = usesComputer,
@@ -183,32 +199,36 @@ class BotRuntime private constructor(context: Context) {
                     save({ it.copy(status = "working") }, force = true)
                 }
 
-                override fun onText(text: String) { scope.launch { save({ it.copy(text = text) }) } }
-                override fun onSteps(steps: List<BotStep>) { scope.launch { save({ it.copy(stepsJson = BotStep.json(steps)) }, force = true) } }
-                override fun onScreenshot(file: File) { scope.launch { save({ it.copy(screenshotPath = file.absolutePath) }, force = true) } }
+                override fun onText(text: String) { updates.trySend { it.copy(text = text) } }
+                override fun onSteps(steps: List<BotStep>) { updates.trySend { it.copy(stepsJson = BotStep.json(steps)) } }
+                override fun onScreenshot(file: File) { updates.trySend { it.copy(screenshotPath = file.absolutePath) } }
                 override fun screenshotFile(): File =
                     File(appContext.cacheDir, "bots/${bot.id}/screen-${System.currentTimeMillis()}.jpg").also { pruneShots(it.parentFile) }
             }
             val outcome = BotAgent(host, tools, bot.approval, bot.display).run(history)
+            drain()
             save({ it.copy(text = outcome.text, stepsJson = BotStep.json(outcome.steps), status = "done", approvalJson = null) }, force = true)
             val visible = isVisible(chat.id)
             repository.chats.touch(chat.id, "${bot.name}: ${outcome.text.take(80)}", unread = !visible)
             BotNotifications.replied(appContext, chat.id, bot.name, outcome.text, visible = visible)
         } catch (e: CancellationException) {
+            drain()
             withContext(kotlinx.coroutines.NonCancellable) {
-                save({ it.copy(status = "stopped", approvalJson = null, text = it.text.ifBlank { "Stopped." }) }, force = true)
+                if (started) save({ it.copy(status = "stopped", approvalJson = null, text = it.text.ifBlank { "Stopped." }) }, force = true)
             }
             throw e
         } catch (e: Exception) {
+            drain()
             save({ it.copy(status = "failed", approvalJson = null, text = it.text.ifBlank { e.message ?: "Something went wrong." }) }, force = true)
             repository.chats.touch(chat.id, "${bot.name} couldn't finish", unread = !isVisible(chat.id))
         } finally {
             withContext(kotlinx.coroutines.NonCancellable) {
-                _working.update { it - bot.id }
+                updates.close()
+                if (started) _working.update { it - bot.id }
                 _takeovers.update { it - bot.id }
                 handBacks.remove(bot.id)?.cancel()
-                if (usesComputer) computer.runFinished()
-                withContext(Dispatchers.Main) { runCatching { KeepAliveService.release(appContext) } }
+                if (counted) computer.runFinished()
+                if (keptAlive) withContext(Dispatchers.Main) { runCatching { KeepAliveService.release(appContext) } }
             }
         }
     }

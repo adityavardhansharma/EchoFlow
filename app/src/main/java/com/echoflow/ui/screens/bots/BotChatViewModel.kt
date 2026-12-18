@@ -45,7 +45,8 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
     fun isBusy() = runtime.isBusy(chatId)
 
     fun clear() = viewModelScope.launch {
-        runtime.stop(chatId)
+        // Wait for the stopped run's last save, or it would bring the cleared reply back.
+        runtime.stopAndJoin(chatId)
         repository.messages.deleteChat(chatId)
         repository.chats.touch(chatId, "", unread = false)
     }
