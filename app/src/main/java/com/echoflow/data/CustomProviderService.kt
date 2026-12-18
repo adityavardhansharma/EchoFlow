@@ -478,8 +478,17 @@ class CustomProviderService(
     ): Flow<StreamChunk> = flow {
         if (apiKey.isBlank()) throw Exception("Claude API key is missing.")
         if (model.isBlank()) throw Exception("Enter a Claude model name.")
-        val messages = history.filter { it.role != "system" }.map {
-            mapOf("role" to if (it.role == "assistant") "assistant" else "user", "content" to it.content)
+        val messages = history.filter { it.role != "system" }.map { msg ->
+            val role = if (msg.role == "assistant") "assistant" else "user"
+            val image = if (role == "user") imageOf(msg) else null
+            if (image == null) mapOf("role" to role, "content" to msg.content)
+            else mapOf(
+                "role" to role,
+                "content" to listOf(
+                    mapOf("type" to "image", "source" to mapOf("type" to "base64", "media_type" to image.first, "data" to image.second)),
+                    mapOf("type" to "text", "text" to msg.content),
+                ),
+            )
         }
         val payload = mutableMapOf<String, Any?>(
             "model" to model.trim(),
@@ -514,10 +523,15 @@ class CustomProviderService(
     ): Flow<StreamChunk> = flow {
         if (apiKey.isBlank()) throw Exception("Gemini API key is missing.")
         if (model.isBlank()) throw Exception("Enter a Gemini model name.")
-        val contents = history.filter { it.role != "system" }.map {
+        val contents = history.filter { it.role != "system" }.map { msg ->
+            val role = if (msg.role == "assistant") "model" else "user"
+            val image = if (role == "user") imageOf(msg) else null
             mapOf(
-                "role" to if (it.role == "assistant") "model" else "user",
-                "parts" to listOf(mapOf("text" to it.content)),
+                "role" to role,
+                "parts" to listOfNotNull(
+                    mapOf("text" to msg.content),
+                    image?.let { mapOf("inline_data" to mapOf("mime_type" to it.first, "data" to it.second)) },
+                ),
             )
         }
         val payload = mutableMapOf<String, Any>(
@@ -898,6 +912,14 @@ class CustomProviderService(
             .get()
             .build()
         return ProviderHttpSupport.parseModelIds(client.fetchText(request) { code, body -> customError("Ollama", code, body) })
+    }
+
+    /** A message's attached image as (mime type, base64), for providers that take inline images. PDFs are skipped. */
+    private fun imageOf(msg: ChatMessage): Pair<String, String>? {
+        val mime = msg.localAttachmentMimeType ?: "image/jpeg"
+        if (!mime.startsWith("image/")) return null
+        val base64 = getBase64FromUri(msg.localAttachmentUri) ?: return null
+        return mime to base64
     }
 
     private fun getBase64FromUri(uriString: String?): String? {
