@@ -53,7 +53,11 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
         open(repository.createGroup(botIds, title).id)
     }
 
-    fun deleteChat(chatId: String) = launch { repository.deleteChat(chatId) }
+    fun deleteChat(chatId: String) = launch {
+        // Stop its run first, or the bot keeps working and writes into a chat that's gone.
+        runtime.stopAndJoin(chatId)
+        repository.deleteChat(chatId)
+    }
 
     fun togglePin(bot: Bot) = launch {
         repository.save(bot.copy(pinned = !bot.pinned))
