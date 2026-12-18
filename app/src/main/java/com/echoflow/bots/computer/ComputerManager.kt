@@ -152,6 +152,9 @@ class ComputerManager private constructor(context: Context) {
         cachedSession() ?: throw IllegalStateException("The computer started but its endpoints aren't available.")
     }
 
+    /** The current session when the computer is already running, without waking it (for the live view). */
+    fun peekSession(): ComputerSession? = if (_state.value is ComputerState.Ready) cachedSession() else null
+
     suspend fun pause() = mutex.withLock { pauseLocked() }
 
     private suspend fun pauseLocked() {
