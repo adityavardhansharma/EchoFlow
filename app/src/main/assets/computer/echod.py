@@ -22,6 +22,7 @@ HOME = "/opt/echoflow"
 PORT = int(os.environ.get("ECHOD_PORT", "8080"))
 WIDTH, HEIGHT = 1280, 800
 MAX_DISPLAY = 16
+MAX_TYPE = 5000  # ~130s at 12ms a key, inside the app's 150s read timeout
 # Chrome runs as this unprivileged user so a compromised page can't read the daemon token or
 # other root-owned files. setup.sh creates it and records whether Chrome's sandbox works here.
 BROWSER_USER = "echo"
@@ -192,8 +193,10 @@ def act(display, body):
         out = run(xdo + ["mousemove", "--sync", str(x), str(y), "mousedown", "1",
                          "mousemove", "--sync", str(x2), str(y2), "mouseup", "1"], display)
     elif action == "type":
-        text = str(body.get("text", ""))[:4000]
-        out = run(xdo + ["type", "--delay", "12", "--", text], display, timeout=120)
+        text = str(body.get("text", ""))
+        if len(text) > MAX_TYPE:
+            raise ValueError("text is longer than %d characters; type it in parts" % MAX_TYPE)
+        out = run(xdo + ["type", "--delay", "12", "--", text], display, timeout=30 + len(text) * 0.02)
     elif action == "key":
         keys = str(body.get("keys", "")).replace(" ", "")
         if not keys:
