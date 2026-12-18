@@ -187,6 +187,7 @@ class BotAgent(
         if (onBrowser) {
             record("ask_human", reason)
             host.awaitHuman(reason, onBrowser = true)
+            if (!host.browser().isOpen) return Result("The person closed the browser without handing it back.")
             val look = host.browser().look()
             val where = if (look.url.isBlank()) "" else " Now on: ${look.title.ifBlank { "(untitled)" }} — ${look.url}"
             return Result("The person used the browser and handed it back.$where", look.jpeg?.let { saveJpeg(it) })

@@ -1,6 +1,7 @@
 package com.echoflow.bots.web
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,6 +38,9 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
     val live: StateFlow<Map<String, Live>> = _live.asStateFlow()
     private val closers = ConcurrentHashMap<String, Job>()
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val generations = ConcurrentHashMap<String, AtomicLong>()
+
+    private fun gen(chatId: String): Long = generations.getOrPut(chatId) { AtomicLong() }.get()
 
     /** The browser for [chatId]; it opens on the bot's first `open`. Cancels a pending close. */
     fun forChat(chatId: String): BotBrowser {
@@ -47,41 +51,50 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
             override val isOpen get() = _live.value.containsKey(chatId)
 
             override suspend fun open(url: String) = lock.withLock {
+                val startGen = gen(chatId)
                 val current = _live.value[chatId]
                 if (current == null) {
-                    set(chatId, browser.open(url), url)
+                    set(chatId, browser.open(url), startGen, url)
                 } else {
-                    val out = again(url) { browser.commands(it, listOf(BrowserCommands.prepare("open $url").getOrThrow()), withElements = false) }
-                    set(chatId, out.session, url)
+                    val out = again(url, startGen) { browser.commands(it, listOf(BrowserCommands.prepare("open $url").getOrThrow()), withElements = false) }
+                    set(chatId, out.session, startGen, url)
                 }
                 lastUrl = url
             }
 
             override suspend fun task(prompt: String) = lock.withLock {
-                again(lastUrl) { browser.task(it, prompt) }.also { set(chatId, it.session) }
+                val startGen = gen(chatId)
+                again(lastUrl, startGen) { browser.task(it, prompt) }.also { set(chatId, it.session, startGen) }
             }
 
             override suspend fun commands(commands: List<String>, withElements: Boolean) = lock.withLock {
-                again(lastUrl) { browser.commands(it, commands, withElements) }.also { set(chatId, it.session) }
+                val startGen = gen(chatId)
+                again(lastUrl, startGen) { browser.commands(it, commands, withElements) }.also { set(chatId, it.session, startGen) }
             }
 
             override suspend fun look() = lock.withLock {
+                val startGen = gen(chatId)
                 val session = _live.value[chatId]?.session ?: return@withLock FirecrawlBrowser.Look("", "", null)
                 val look = try { browser.look(session) } catch (_: FirecrawlBrowser.SessionGone) { forget(chatId); return@withLock FirecrawlBrowser.Look("", "", null) }
-                if (look.url.isNotBlank()) { lastUrl = look.url; set(chatId, session, look.url, look.title) }
+                if (look.url.isNotBlank()) { lastUrl = look.url; set(chatId, session, startGen, look.url, look.title) }
                 look
             }
 
             /** Runs [block]; if the browser closed meanwhile (idle timeout), reopens [url] once and retries. */
-            private suspend fun <T> again(url: String, block: suspend (FirecrawlBrowser.Session) -> T): T {
+            private suspend fun <T> again(url: String, startGen: Long, block: suspend (FirecrawlBrowser.Session) -> T): T {
                 val session = _live.value[chatId]?.session ?: throw IllegalStateException("No page is open. Give a url first.")
                 return try {
                     block(session)
                 } catch (_: FirecrawlBrowser.SessionGone) {
                     forget(chatId)
+                    if (gen(chatId) != startGen) throw IllegalStateException("The browser was closed.")
                     if (url.isBlank()) throw IllegalStateException("The browser closed. Give a url to open it again.")
                     val fresh = browser.open(url)
-                    set(chatId, fresh, url)
+                    if (gen(chatId) != startGen) {
+                        withContext(NonCancellable) { runCatching { browser.close(fresh) } }
+                        throw IllegalStateException("The browser was closed.")
+                    }
+                    set(chatId, fresh, startGen, url)
                     block(fresh)
                 }
             }
@@ -99,7 +112,10 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
 
     /** Closes the chat's browser now (stop, delete chat, or the person closes it). */
     suspend fun close(chatId: String, onlySessionId: String? = null) {
-        if (onlySessionId == null) closers.remove(chatId)?.cancel()
+        if (onlySessionId == null) {
+            closers.remove(chatId)?.cancel()
+            generations.getOrPut(chatId) { AtomicLong() }.incrementAndGet()
+        }
         val lock = locks.getOrPut(chatId) { Mutex() }
         lock.withLock {
             val live = _live.value[chatId] ?: return@withLock
@@ -111,7 +127,8 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
         }
     }
 
-    private fun set(chatId: String, session: FirecrawlBrowser.Session, url: String? = null, title: String? = null) {
+    private fun set(chatId: String, session: FirecrawlBrowser.Session, expectedGen: Long, url: String? = null, title: String? = null) {
+        if (gen(chatId) != expectedGen) return
         _live.update { all ->
             val old = all[chatId]
             all + (chatId to Live(chatId, session, url ?: old?.url.orEmpty(), title ?: old?.title.orEmpty()))

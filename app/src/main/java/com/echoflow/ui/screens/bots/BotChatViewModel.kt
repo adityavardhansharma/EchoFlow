@@ -49,7 +49,7 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
     fun takeOver(botId: String) = runtime.takeOver(botId)
     fun handBack(botId: String) = runtime.handBack(botId)
     fun isBusy() = runtime.isBusy(chatId)
-    fun closeBrowser() = viewModelScope.launch { runtime.browsers.close(chatId) }
+    fun closeBrowser() = viewModelScope.launch { runtime.closeBrowser(chatId) }
 
     fun clear() = viewModelScope.launch {
         // Wait for the stopped run's last save, or it would bring the cleared reply back.

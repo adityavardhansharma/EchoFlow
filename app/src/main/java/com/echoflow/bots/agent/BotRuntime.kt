@@ -129,6 +129,21 @@ class BotRuntime private constructor(context: Context) {
         scope.launch { browsers.close(chatId) }
     }
 
+    /**
+     * Closes [chatId]'s browser. If a bot in this chat is waiting on a browser handover, ends the
+     * handover after closing so the bot sees the page was closed; otherwise stops any active run
+     * in this chat first so unfinished browser calls cannot restore or reopen the session.
+     */
+    suspend fun closeBrowser(chatId: String) {
+        val waitingBots = _working.value.filter { (botId, cid) -> cid == chatId && botId in _browserAsks.value }.keys
+        if (waitingBots.isNotEmpty()) {
+            browsers.close(chatId)
+            waitingBots.forEach { handBack(it) }
+        } else {
+            stopAndJoin(chatId)
+        }
+    }
+
     fun decide(messageId: String, decision: ApprovalDecision) {
         approvals.remove(messageId)?.complete(decision)
     }

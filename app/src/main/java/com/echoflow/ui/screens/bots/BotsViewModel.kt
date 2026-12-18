@@ -28,12 +28,9 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
     val working: StateFlow<Map<String, String>> = runtime.working
     val takeovers: StateFlow<Map<String, String?>> = runtime.takeovers
 
-    private val settings = com.echoflow.data.SettingsRepository(application)
-    private val _firecrawlKey = MutableStateFlow(settings.getSearchApiKeyDirect("firecrawl").isNotBlank())
-    /** Whether a Firecrawl key is set; without one, reading and browsing run on Firecrawl's small free allowance. */
-    val firecrawlKeySet: StateFlow<Boolean> = _firecrawlKey.asStateFlow()
     private val _keyCheck = MutableStateFlow<KeyCheck>(KeyCheck.Idle)
     val keyCheck: StateFlow<KeyCheck> = _keyCheck.asStateFlow()
+    private var keyCheckJob: kotlinx.coroutines.Job? = null
 
     sealed interface KeyCheck {
         data object Idle : KeyCheck
@@ -43,22 +40,29 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /** Tries [key] on a tiny page before saving it, so a typo is caught here, not mid-task. */
-    fun saveFirecrawlKey(key: String) = viewModelScope.launch {
+    fun saveFirecrawlKey(key: String, onSaved: (String) -> Unit) {
+        keyCheckJob?.cancel()
+        val trimmed = key.trim()
         _keyCheck.value = KeyCheck.Checking
-        _keyCheck.value = try {
-            com.echoflow.bots.web.FirecrawlWeb({ key.trim() }).read("https://example.com")
-            settings.saveSearchApiKey("firecrawl", key.trim())
-            _firecrawlKey.value = true
-            _message.value = "Firecrawl key saved. Bots can read and browse at full speed."
-            KeyCheck.Saved
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            KeyCheck.Rejected(e.message ?: "That key didn't work.")
+        keyCheckJob = viewModelScope.launch {
+            _keyCheck.value = try {
+                com.echoflow.bots.web.FirecrawlWeb({ trimmed }).read("https://example.com")
+                onSaved(trimmed)
+                _message.value = "Firecrawl key saved. Bots can read and browse at full speed."
+                KeyCheck.Saved
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                KeyCheck.Rejected(e.message ?: "That key didn't work.")
+            }
         }
     }
 
-    fun resetKeyCheck() { _keyCheck.value = KeyCheck.Idle }
+    fun resetKeyCheck() {
+        keyCheckJob?.cancel()
+        keyCheckJob = null
+        _keyCheck.value = KeyCheck.Idle
+    }
 
     private val _message = MutableStateFlow<String?>(null)
     /** A one-off notice for the snackbar (save failed, computer deleted…). */
