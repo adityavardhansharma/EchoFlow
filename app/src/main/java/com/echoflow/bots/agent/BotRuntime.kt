@@ -46,6 +46,8 @@ class BotRuntime private constructor(context: Context) {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalDecision>>()
     private val handBacks = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    /** Chat id → bots still to answer the current message (hand-offs join the end). */
+    private val queues = ConcurrentHashMap<String, ArrayDeque<Bot>>()
 
     /** Bot id → chat id, for every bot answering right now. */
     private val _working = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -106,16 +108,34 @@ class BotRuntime private constructor(context: Context) {
         job.invokeOnCompletion { jobs.remove(chatId, job) }
     }
 
-    /** Who answers a message. One-to-one: the bot. Groups are planned in [planResponders]. */
+    /**
+     * Has the chat's bots answer [text]: whoever [planResponders] picks, then anyone they hand
+     * work to, one at a time so each sees what the last one said — capped at [MAX_TURNS] replies
+     * per message so two bots can't keep handing work back and forth forever.
+     */
     private suspend fun respond(chat: BotChat, text: String) {
         val members = chat.botIds.mapNotNull { repository.bots.get(it) }
         if (members.isEmpty()) return
-        for (bot in planResponders(chat, members, text)) {
-            runBot(bot, chat, members)
+        val queue = ArrayDeque(planResponders(members, text))
+        queues[chat.id] = queue
+        try {
+            var turns = 0
+            while (turns < MAX_TURNS) {
+                val bot = synchronized(queue) { queue.removeFirstOrNull() } ?: break
+                runBot(bot, chat, members)
+                turns++
+            }
+            if (synchronized(queue) { queue.isNotEmpty() }) {
+                note(chat.id, null, "The bots took $MAX_TURNS turns, so they've paused. Reply to keep them going.")
+            }
+        } finally {
+            queues.remove(chat.id, queue)
         }
     }
 
-    internal fun planResponders(chat: BotChat, members: List<Bot>, text: String): List<Bot> = members.take(1)
+    private suspend fun note(chatId: String, botId: String?, text: String) {
+        repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "event", botId = botId, text = text))
+    }
 
     private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) {
         val messageId = UUID.randomUUID().toString()
@@ -233,9 +253,16 @@ class BotRuntime private constructor(context: Context) {
         }
     }
 
-    /** Group hand-off; groups arrive in a later change, so one-to-one bots have no teammates. */
-    internal suspend fun handOffTo(chat: BotChat, from: Bot, members: List<Bot>, name: String, message: String): String =
-        "There is no bot called $name here."
+    /** [from] asks a teammate for help: the teammate answers in the group once [from] finishes. */
+    private suspend fun handOffTo(chat: BotChat, from: Bot, members: List<Bot>, name: String, message: String): String {
+        val teammates = members.filter { it.id != from.id }
+        val target = teammates.firstOrNull { it.name.equals(name.trim().removePrefix("@"), ignoreCase = true) }
+            ?: return "There is no teammate called $name here. Your teammates: ${teammates.joinToString { it.name }}."
+        val queue = queues[chat.id] ?: return "Hand-offs only work while answering a message."
+        synchronized(queue) { if (queue.none { it.id == target.id }) queue.addLast(target) }
+        note(chat.id, from.id, "${from.name} asked ${target.name}: ${message.trim()}")
+        return "Sent. ${target.name} answers in the group after you; finish your reply with a short note and don't wait for them."
+    }
 
     private fun isVisible(chatId: String) = visibleChatId == chatId && BotNotifications.appInForeground(appContext)
 
@@ -247,6 +274,36 @@ class BotRuntime private constructor(context: Context) {
     companion object {
         private const val MAX_MEMORY_LINES = 60
         private const val KEEP_SHOTS = 40
+        /** Bot replies per message of the person's, hand-offs included. */
+        const val MAX_TURNS = 6
+
+        private val EVERYONE = Regex("(?i)(^|\\s)@(everyone|all|here)\\b")
+
+        /**
+         * Who answers [text]: everyone for `@everyone`, the bots it @mentions (in the order they're
+         * mentioned), or else the group's first bot — its lead, who can hand work to the others.
+         */
+        internal fun planResponders(members: List<Bot>, text: String): List<Bot> {
+            if (members.size <= 1) return members
+            if (EVERYONE.containsMatchIn(text)) return members
+            val lower = text.lowercase()
+            val mentioned = members.mapNotNull { bot -> mentionAt(lower, bot.name.lowercase())?.let { it to bot } }
+                .sortedBy { it.first }.map { it.second }
+            return mentioned.ifEmpty { members.take(1) }
+        }
+
+        /** Index of "@name" in [text] as a whole word (so @Scout doesn't match @Scouty), or null. */
+        private fun mentionAt(text: String, name: String): Int? {
+            if (name.isBlank()) return null
+            var from = 0
+            while (true) {
+                val i = text.indexOf("@$name", from)
+                if (i < 0) return null
+                val end = i + name.length + 1
+                if (end >= text.length || !text[end].isLetterOrDigit()) return i
+                from = i + 1
+            }
+        }
 
         /**
          * The conversation as [bot] sees it: its own replies as the assistant, the person's and
@@ -258,8 +315,11 @@ class BotRuntime private constructor(context: Context) {
             val turns = mutableListOf<Pair<String, String>>()
             messages.takeLast(MAX_HISTORY).forEach { m ->
                 val content = m.text.trim()
-                if (content.isEmpty() || m.role == "event") return@forEach
+                if (content.isEmpty()) return@forEach
+                // Hand-off notes tell the next bot what it was asked; system notes don't matter.
+                if (m.role == "event" && m.botId == null) return@forEach
                 val (role, text) = when {
+                    m.role == "event" -> "user" to "(note) $content"
                     m.role == "user" -> "user" to content
                     m.botId == bot.id -> "assistant" to content
                     else -> "user" to "[${names[m.botId] ?: "Another bot"}]: $content"
