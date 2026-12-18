@@ -97,16 +97,18 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect(apiKey: String, region: String) = launch { computer.connect(apiKey, region) }
+    fun connectDocker(user: String, token: String) = launch { computer.connectDocker(user, token) }
     fun pause() = launch { computer.pause() }
     fun resume() = launch { computer.resume() }
     fun disconnect(deleteComputer: Boolean) = launch {
+        val cloud = computer.provider()?.kind?.label ?: "Your cloud"
         val done = computer.disconnect(deleteComputer)
         _message.value = when {
             !done -> (computer.state.value as? com.echoflow.bots.computer.ComputerState.Failed)?.message
                 ?.let { "Couldn't ${if (deleteComputer) "delete" else "pause"} the computer: $it" }
                 ?: "Couldn't disconnect. Try again."
-            deleteComputer -> "Computer deleted. Nirvana no longer bills for it."
-            else -> "Disconnected. Your computer is paused in your Nirvana account."
+            deleteComputer -> "Computer deleted. $cloud no longer bills for it."
+            else -> "Disconnected. Your computer is paused in your $cloud account."
         }
     }
     fun setAutoPause(minutes: Int) = computer.setAutoPause(minutes)

@@ -8,9 +8,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Savings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,10 +41,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.echoflow.bots.computer.ComputerKind
 import com.echoflow.bots.computer.ComputerSetup
 import com.echoflow.bots.computer.ComputerState
 import com.echoflow.bots.computer.NirvanaApi
@@ -49,7 +56,7 @@ import com.echoflow.ui.theme.Spacing
 import java.util.Locale
 
 /**
- * The bot computer: connect a Nirvana key, watch it set itself up, and keep an eye on what it
+ * The bot computer: pick a cloud (Nirvana or Docker) and connect it, watch it set itself up, and keep an eye on what it
  * costs. Everything a person needs to trust a cloud machine running on their own bill.
  */
 @Composable
@@ -57,13 +64,14 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
     val state by vm.computerState.collectAsState()
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    val cloud = vm.computer.provider()?.kind ?: ComputerKind.Nirvana
     LaunchedEffect(Unit) { vm.refreshComputer() }
 
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         icon = { Icon(Icons.Default.DeleteOutline, null) },
         title = { Text("Delete your computer?") },
-        text = { Text("Nirvana deletes the machine and its disk, including browser logins and files your bots saved. Your bots and their chats stay. You can set up a new computer any time.") },
+        text = { Text("${cloud.label} deletes the machine and its disk, including browser logins and files your bots saved. Your bots and their chats stay. You can set up a new computer any time.") },
         confirmButton = {
             TextButton(onClick = { confirmDelete = false; vm.disconnect(deleteComputer = true) }) {
                 Text("Delete", color = MaterialTheme.colorScheme.error)
@@ -78,7 +86,8 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
         title = { Text("Disconnect your key?") },
         text = {
             Text("EchoFlow pauses the computer and forgets your key, so it stops managing the machine. " +
-                "It stays in your Nirvana account, where its disk still costs about $0.005 an hour until you delete it there. " +
+                (if (cloud == ComputerKind.Nirvana) "It stays in your Nirvana account, where its disk still costs about $0.005 an hour until you delete it there. "
+                else "It stays in your Docker account, paused, until you delete it there. ") +
                 "Connect the same key again to pick it back up.")
         },
         confirmButton = { TextButton(onClick = { confirmDisconnect = false; vm.disconnect(deleteComputer = false) }) { Text("Pause and disconnect") } },
@@ -105,7 +114,12 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
                 label = "computer-page",
             ) { key ->
                 when (key) {
-                    "connect" -> ConnectComputer(error = (state as? ComputerState.Failed)?.message, onConnect = vm::connect)
+                    "connect" -> ConnectComputer(
+                        error = (state as? ComputerState.Failed)?.message,
+                        initial = vm.computer.store.kind,
+                        onConnectNirvana = vm::connect,
+                        onConnectDocker = vm::connectDocker,
+                    )
                     "working" -> SetupProgress(state as? ComputerState.Working ?: ComputerState.Working("…"))
                     else -> ComputerStatus(
                         state = state, vm = vm,
@@ -128,59 +142,159 @@ private fun ComputerState.pageKey(connected: Boolean) = when (this) {
 }
 
 @Composable
-private fun ConnectComputer(error: String?, onConnect: (String, String) -> Unit) {
+private fun ConnectComputer(
+    error: String?,
+    initial: ComputerKind?,
+    onConnectNirvana: (String, String) -> Unit,
+    onConnectDocker: (String, String) -> Unit,
+) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    // Plain remember: a saveable key would be written into the Activity's saved state unencrypted.
+    var kindId by rememberSaveable { mutableStateOf((initial ?: ComputerKind.Nirvana).id) }
+    val kind = ComputerKind.of(kindId) ?: ComputerKind.Nirvana
+    // Plain remember: a saveable secret would be written into the Activity's saved state unencrypted.
     var key by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var dockerUser by rememberSaveable { mutableStateOf("") }
     var region by rememberSaveable { mutableStateOf(NirvanaApi.REGIONS.first()) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.base)) {
         ComputerHero(Icons.Outlined.Computer, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
         Text("Give your bots a computer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
         Text(
-            "Bots use a Linux desktop in the cloud, with a real Chrome browser and a terminal, to get things done " +
-                "for you. It runs on your own Nirvana Labs account, so Nirvana bills you directly and nothing goes " +
+            "Bots use a Linux desktop in the cloud, with a real Chrome browser and a terminal, for downloads, " +
+                "files and code. It runs on your own cloud account, which bills you directly; nothing goes " +
                 "through EchoFlow's servers.",
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        FactRow(Icons.Outlined.Savings, "About $0.09 an hour while bots work, about $0.005 an hour while paused. EchoFlow pauses it when your bots are idle.")
-        FactRow(Icons.Outlined.Lock, "Your key stays on this phone, encrypted. Give it access to one project, with Agent Sandbox and VPC permissions.")
 
-        OutlinedTextField(
-            value = key, onValueChange = { key = it.trim() },
-            label = { Text("Nirvana API key") },
-            isError = error != null,
-            supportingText = error?.let { { Text(it) } },
-            leadingIcon = { Icon(Icons.Default.Key, null) },
-            trailingIcon = {
-                IconButton(onClick = { clipboard.getText()?.text?.trim()?.let { key = it } }) { Icon(Icons.Default.ContentPaste, "Paste") }
-            },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().testTag("computer_key_field"),
-        )
-        Text("Region", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        ConnectedToggleRow(
-            options = listOf(NirvanaApi.REGIONS[0] to "US West", NirvanaApi.REGIONS[1] to "US East"),
-            selected = region, onSelect = { region = it },
-        )
-        Button(
-            onClick = { onConnect(key, region) },
-            enabled = key.length >= 20,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("computer_connect"),
-            shape = RoundedCornerShape(20.dp),
-        ) { Text("Set up computer") }
-        TextButton(
-            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KEY_HELP_URL))) } },
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) {
-            Text("How to create a Nirvana key")
-            Spacer(Modifier.width(Spacing.xs))
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp))
+        Text("Where it runs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = Spacing.xs))
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            ProviderOption(
+                selected = kind == ComputerKind.Nirvana, title = "Nirvana Labs",
+                body = "About $0.09 an hour while working, $0.005 while paused.",
+                tag = "computer_provider_nirvana",
+                onClick = { kindId = ComputerKind.Nirvana.id },
+            )
+            ProviderOption(
+                selected = kind == ComputerKind.Docker, title = "Docker", badge = "Beta",
+                body = "Cloud sandboxes on your Docker account. Pausing keeps open apps as they were.",
+                tag = "computer_provider_docker",
+                onClick = { kindId = ComputerKind.Docker.id },
+            )
+        }
+
+        AnimatedContent(targetState = kind, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "provider-form") { shown ->
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.base)) {
+                when (shown) {
+                    ComputerKind.Nirvana -> {
+                        FactRow(Icons.Outlined.Lock, "Your key stays on this phone, encrypted. Give it access to one project, with Agent Sandbox and VPC permissions.")
+                        SecretField(
+                            value = key, onValueChange = { key = it }, label = "Nirvana API key", error = error,
+                            tag = "computer_key_field", onPaste = { clipboard.getText()?.text?.trim()?.let { key = it } },
+                        )
+                        Text("Region", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        ConnectedToggleRow(
+                            options = listOf(NirvanaApi.REGIONS[0] to "US West", NirvanaApi.REGIONS[1] to "US East"),
+                            selected = region, onSelect = { region = it },
+                        )
+                    }
+                    ComputerKind.Docker -> {
+                        FactRow(Icons.Outlined.Lock, "Your token stays on this phone, encrypted. A token with Read & Write access is enough.")
+                        OutlinedTextField(
+                            value = dockerUser, onValueChange = { dockerUser = it.trim() },
+                            label = { Text("Docker username") },
+                            leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("computer_docker_user"),
+                        )
+                        SecretField(
+                            value = token, onValueChange = { token = it }, label = "Personal access token", error = error,
+                            tag = "computer_docker_token", onPaste = { clipboard.getText()?.text?.trim()?.let { token = it } },
+                        )
+                    }
+                }
+                val ready = when (shown) {
+                    ComputerKind.Nirvana -> key.length >= 20
+                    ComputerKind.Docker -> dockerUser.isNotBlank() && token.length >= 20
+                }
+                Button(
+                    onClick = {
+                        when (shown) {
+                            ComputerKind.Nirvana -> onConnectNirvana(key, region)
+                            ComputerKind.Docker -> onConnectDocker(dockerUser, token)
+                        }
+                    },
+                    enabled = ready,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("computer_connect"),
+                    shape = RoundedCornerShape(20.dp),
+                ) { Text("Set up computer") }
+                TextButton(
+                    onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(shown.helpUrl))) } },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text(if (shown == ComputerKind.Docker) "How to create a Docker token" else "How to create a Nirvana key")
+                    Spacer(Modifier.width(Spacing.xs))
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp))
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SecretField(value: String, onValueChange: (String) -> Unit, label: String, error: String?, tag: String, onPaste: () -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = { onValueChange(it.trim()) },
+        label = { Text(label) },
+        isError = error != null,
+        supportingText = error?.let { { Text(it) } },
+        leadingIcon = { Icon(Icons.Default.Key, null) },
+        trailingIcon = { IconButton(onClick = onPaste) { Icon(Icons.Default.ContentPaste, "Paste") } },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
+}
+
+/** One cloud to pick, full width so its line of detail stays readable on a phone. */
+@Composable
+private fun ProviderOption(selected: Boolean, title: String, body: String, tag: String, onClick: () -> Unit, badge: String? = null) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) cs.secondaryContainer else cs.surfaceContainer,
+        border = if (selected) BorderStroke(2.dp, cs.secondary) else null,
+        modifier = Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.RadioButton).testTag(tag),
+    ) {
+        Row(Modifier.padding(horizontal = Spacing.base, vertical = Spacing.m), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (selected) cs.onSecondaryContainer else cs.onSurface)
+                    badge?.let {
+                        Spacer(Modifier.width(Spacing.s))
+                        Surface(shape = CircleShape, color = cs.tertiaryContainer) {
+                            Text(it, style = MaterialTheme.typography.labelSmall, color = cs.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = Spacing.s, vertical = 2.dp))
+                        }
+                    }
+                }
+                Text(body, style = MaterialTheme.typography.bodyMedium,
+                    color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(Spacing.m))
+            RadioButton(selected = selected, onClick = null)
+        }
+    }
+}
+
+private val ComputerKind.helpUrl get() = when (this) {
+    ComputerKind.Nirvana -> "https://docs.nirvanalabs.io/authentication/"
+    ComputerKind.Docker -> "https://docs.docker.com/security/access-tokens/"
 }
 
 @Composable
@@ -245,7 +359,7 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
             )
             is ComputerState.Working -> Quad(state.label, "One moment…", cs.surfaceContainerHigh, cs.onSurface)
             is ComputerState.Failed -> Quad("Needs attention", state.message, cs.errorContainer, cs.onErrorContainer)
-            else -> Quad("Checking…", "Reading your computer's state from Nirvana.", cs.surfaceContainerHigh, cs.onSurface)
+            else -> Quad("Checking…", "Reading your computer's state from ${vm.computer.provider()?.kind?.label ?: "the cloud"}.", cs.surfaceContainerHigh, cs.onSurface)
         }
         ComputerHero(
             if (state is ComputerState.Failed) Icons.Default.ErrorOutline else Icons.Outlined.Computer,
@@ -347,4 +461,3 @@ private fun FactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, text:
     }
 }
 
-private const val KEY_HELP_URL = "https://docs.nirvanalabs.io/authentication/"
