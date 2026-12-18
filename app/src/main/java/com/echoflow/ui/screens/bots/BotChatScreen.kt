@@ -127,7 +127,7 @@ internal fun BotChatScreen(
         askingBot != null -> "${askingBot.name} needs you"
         busy -> "${activeBot?.name ?: "Bot"} is working…"
         isGroup -> members.joinToString { it.name }
-        else -> members.firstOrNull()?.let { if (it.useComputer) "Uses your computer" else "Chat only" }.orEmpty()
+        else -> members.firstOrNull()?.let { botTools(it) }.orEmpty()
     }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -498,6 +498,7 @@ private fun EmptyBotChat(members: List<Bot>, isGroup: Boolean, onSuggestion: (St
         Spacer(Modifier.height(Spacing.l))
         val suggestions = if (isGroup) listOf("Plan a weekend in Lisbon together", "@everyone introduce yourselves")
         else if (bot.useComputer) listOf("What's on the front page of Hacker News?", "Compare the 3 best 4K monitors under $400", "Check python3 --version on your computer")
+        else if (bot.useBrowser) listOf("Find running shoes under $120 on nike.com", "What's on the front page of Hacker News?", "Compare the 3 best 4K monitors under $400")
         else listOf("What can you help me with?", "Draft a polite follow-up email")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             suggestions.forEach { AssistChip(onClick = { onSuggestion(it) }, label = { Text(it) }) }
@@ -547,3 +548,13 @@ private fun decodeSampled(path: String, targetWidth: Int): androidx.compose.ui.g
     while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
     BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
 }.getOrNull()
+
+/** The chat subtitle for a one-to-one chat: what this bot can use. */
+private fun botTools(bot: com.echoflow.bots.Bot): String {
+    val tools = buildList {
+        if (bot.useWeb) add("Web")
+        if (bot.useBrowser) add("Browser")
+        if (bot.useComputer) add("Computer")
+    }
+    return if (tools.isEmpty()) "Chat only" else tools.joinToString(" · ")
+}

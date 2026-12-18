@@ -241,7 +241,7 @@ private fun BotsHome(
                         vm.createAndOpen(Bot(
                             id = UUID.randomUUID().toString(), name = template.name, job = template.job,
                             shape = template.shape.name, tone = template.tone.name, modelId = defaultModel,
-                            useComputer = template.useComputer, approval = template.approval.name,
+                            useComputer = template.useComputer, useBrowser = template.useBrowser, approval = template.approval.name,
                         ), onOpenChat)
                     }, onBlank = { creating = true })
                 }
