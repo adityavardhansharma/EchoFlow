@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private val shortcutRequest = MutableStateFlow<AppShortcut?>(null)
 
     private fun readOpenRequest(intent: Intent?) {
+        com.echoflow.bots.agent.BotNotifications.readOpen(intent)
         com.echoflow.weave.widget.WeaveWidgets.readOpen(intent)
         val schedule = intent?.getStringExtra(com.echoflow.data.ScheduleNotifications.EXTRA_OPEN_SCHEDULE)
         if (schedule != null) {
