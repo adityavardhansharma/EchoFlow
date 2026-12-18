@@ -156,6 +156,8 @@ private fun BotsHome(
     var creating by rememberSaveable { mutableStateOf(false) }
     val editing = editingId?.let { id -> bots?.firstOrNull { it.id == id } }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    var grouping by rememberSaveable { mutableStateOf(false) }
+    var deletingGroup by remember { mutableStateOf<com.echoflow.bots.BotChat?>(null) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
@@ -172,6 +174,25 @@ private fun BotsHome(
             },
             onDelete = { bot -> vm.delete(bot.id); editingId = null },
             onDismiss = { creating = false; editingId = null },
+        )
+    }
+
+    if (grouping) BotGroupSheet(
+        bots = bots.orEmpty(),
+        onCreate = { title, ids -> grouping = false; vm.createGroup(title, ids, onOpenChat) },
+        onDismiss = { grouping = false },
+    )
+    deletingGroup?.let { group ->
+        AlertDialog(
+            onDismissRequest = { deletingGroup = null },
+            title = { Text("Delete “${group.title}”?") },
+            text = { Text("The conversation is deleted. The bots stay, with their own chats and memory.") },
+            confirmButton = {
+                TextButton(onClick = { vm.deleteChat(group.id); deletingGroup = null }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletingGroup = null }) { Text("Cancel") } },
         )
     }
 
@@ -223,6 +244,23 @@ private fun BotsHome(
                             useComputer = template.useComputer, approval = template.approval.name,
                         ), onOpenChat)
                     }, onBlank = { creating = true })
+                }
+            }
+            val groups = chats.filter { it.isGroup }
+            if (groups.isNotEmpty() || (list?.size ?: 0) >= 2) {
+                item(key = "groups-label") { SectionLabel("Groups") }
+                items(groups, key = { "group-${it.id}" }) { group ->
+                    val members = group.botIds.mapNotNull { id -> list?.firstOrNull { it.id == id } }
+                    GroupRow(
+                        chat = group, members = members,
+                        working = working.values.any { it == group.id },
+                        onOpen = { onOpenChat(group.id) },
+                        onLongPress = { deletingGroup = group },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+                if ((list?.size ?: 0) >= 2) item(key = "new-group") {
+                    NewGroupRow(onClick = { grouping = true }, modifier = Modifier.padding(bottom = Spacing.base).animateItem())
                 }
             }
             if (!list.isNullOrEmpty()) {
