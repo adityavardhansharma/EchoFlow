@@ -48,6 +48,10 @@ class ComputerStore(context: Context) {
     var installedVersion: Int
         get() = prefs.getInt("installed_version", 0)
         set(value) = prefs.edit().putInt("installed_version", value).apply()
+    /** Set when the machine vanished after setup, so the page keeps saying so until the next setup. */
+    var machineGone: Boolean
+        get() = prefs.getBoolean("machine_gone", false)
+        set(value) = prefs.edit().putBoolean("machine_gone", value).apply()
     var execdUrl: String by string("execd_url")
     var echodUrl: String by string("echod_url")
     var endpointsExpireAt: Long

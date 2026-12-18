@@ -163,9 +163,10 @@ class ComputerManager private constructor(context: Context) {
 
     /** The machine is gone (deleted in the provider's dashboard, or never finished): say so plainly. */
     private fun missing(): ComputerState {
-        val hadOne = store.installedVersion > 0
+        val hadOne = store.installedVersion > 0 || store.machineGone
         provider()?.forgetMachine()
         store.installedVersion = 0
+        store.machineGone = hadOne
         return ComputerState.Failed(
             if (hadOne) "Your computer was deleted outside EchoFlow. Set it up again to get a fresh one."
             else "Your computer isn't set up yet.",
@@ -361,6 +362,7 @@ class ComputerManager private constructor(context: Context) {
             throw IllegalStateException("The desktop was installed but isn't answering yet. Try again in a moment.")
         }
         store.installedVersion = INSTALL_VERSION
+        store.machineGone = false
     }
 
     private suspend fun waitHealthy(echod: EchodClient, quick: Boolean): Boolean {
@@ -398,8 +400,10 @@ class ComputerManager private constructor(context: Context) {
         /** An error as the hub shows it: the provider's raw "resource not found" becomes plain words. */
         internal fun friendly(e: Exception): String {
             val message = e.message?.takeIf { it.isNotBlank() } ?: return e.javaClass.simpleName
+            // Only the cloud saying the machine itself is gone counts: a setup command failing with
+            // "404 Not Found" or "No such file" keeps its real message.
             val notFound = (e is NirvanaApi.ApiException && e.status == 404) || (e is DockerApi.ApiException && e.status == 404) ||
-                Regex("not found|does not exist|no such", RegexOption.IGNORE_CASE).containsMatchIn(message)
+                Regex("\\b(sandbox|sandbox_vm|vm)\\b[^\\n]{0,80}\\b(not found|does not exist)", RegexOption.IGNORE_CASE).containsMatchIn(message)
             return if (notFound) "Your computer was deleted outside EchoFlow. Set it up again to get a fresh one." else message
         }
 
