@@ -17,13 +17,22 @@ class FirecrawlBrowser(private val web: FirecrawlWeb) {
         val id: String,
         val liveViewUrl: String? = null,
         val interactiveLiveViewUrl: String? = null,
+        /** Where the page sits in the live view's video (which shows the whole remote window), if known. */
+        val page: PageArea? = null,
     )
+
+    /** A rectangle in the live view's video, in its pixels. */
+    data class PageArea(val x: Int, val y: Int, val width: Int, val height: Int)
 
     data class Look(val url: String, val title: String, val jpeg: ByteArray?)
 
     data class Output(val text: String, val ok: Boolean, val session: Session)
 
-    /** Loads [url] in a new browser and sizes it like a laptop screen (cheaper screenshots, desktop layouts). */
+    /**
+     * Loads [url] in a new browser and sizes the page like a phone screen: sites show their mobile
+     * layout, screenshots fit the chat, and the live view can zoom onto the page so it's readable
+     * on the person's phone.
+     */
     suspend fun open(url: String): Session {
         val scrape = web.post("/v2/scrape", JSONObject()
             .put("url", url)
@@ -33,10 +42,8 @@ class FirecrawlBrowser(private val web: FirecrawlWeb) {
             .put("timeout", 45_000), timeoutMs = 75_000)
         val id = scrape.optJSONObject("data")?.optJSONObject("metadata")?.optString("scrapeId")?.takeIf { it.isNotBlank() }
             ?: throw FirecrawlWeb.FirecrawlException(0, "Firecrawl didn't open a browser for that page.")
-        val sized = interact(Session(id), JSONObject()
-            .put("code", "await page.setViewportSize({width: $WIDTH, height: $HEIGHT}); console.log('ok')")
-            .put("language", "node").put("timeout", 30), timeoutMs = 60_000)
-        return sized.session
+        val sized = interact(Session(id), JSONObject().put("code", SIZE).put("language", "node").put("timeout", 30), timeoutMs = 60_000)
+        return sized.session.copy(page = pageArea(sized.text))
     }
 
     /** Has Firecrawl's browser model do [prompt] on the open page; returns its answer. */
@@ -90,8 +97,24 @@ class FirecrawlBrowser(private val web: FirecrawlWeb) {
     class SessionGone : java.io.IOException("The browser session ended.")
 
     companion object {
-        const val WIDTH = 1280
-        const val HEIGHT = 800
+        const val WIDTH = 412
+        const val HEIGHT = 732
+
+        /**
+         * The page's place in the window: the browser's own bars sit above it, so it starts that
+         * far down (measured before the page is resized, while it still fills the window).
+         */
+        internal fun pageArea(output: String): PageArea? {
+            fun number(key: String) = Regex("\"$key\"\\s*:\\s*(-?\\d+)").findAll(output).lastOrNull()?.groupValues?.get(1)?.toIntOrNull() ?: -1
+            val top = number("top")
+            val left = number("left")
+            if (top !in 0..400 || left !in 0..100) return null
+            return PageArea(left, top, WIDTH, HEIGHT)
+        }
+
+        private const val SIZE = "const bars = await page.evaluate(() => [outerWidth - innerWidth, outerHeight - innerHeight]); " +
+            "await page.setViewportSize({width: $WIDTH, height: $HEIGHT}); " +
+            "console.log(JSON.stringify({left: Math.round(bars[0] / 2), top: bars[1]}))"
         const val ELEMENTS = "--- interactive elements ---"
         private const val LOOK = "const b = await page.screenshot({type: 'jpeg', quality: 60}); " +
             "console.log(JSON.stringify({url: page.url(), title: await page.title(), shot: b.toString('base64')}))"

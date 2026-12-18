@@ -43,4 +43,14 @@ class BrowserCommandsTest {
         assertEquals("Opened nike.com", BrowserSteps.describe("open https://www.nike.com/w", names))
         assertEquals("Clicked @e5", BrowserSteps.describe("click @e5", names))
     }
+
+    @Test
+    fun pageAreaIsReadFromTheSizingOutput() {
+        assertEquals(
+            FirecrawlBrowser.PageArea(0, 87, FirecrawlBrowser.WIDTH, FirecrawlBrowser.HEIGHT),
+            FirecrawlBrowser.pageArea("{\"left\":0,\"top\":87}\n"),
+        )
+        assertNull(FirecrawlBrowser.pageArea("ok"))
+        assertNull(FirecrawlBrowser.pageArea("{\"left\":0,\"top\":-5}"))
+    }
 }
