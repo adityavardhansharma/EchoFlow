@@ -1,0 +1,184 @@
+package com.echoflow.bots.computer
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/**
+ * The bot computer on Docker: one Cloud sandbox (a Debian VM, root access) running the same
+ * desktop software as on Nirvana. Commands go through Docker's process API; echod is published on
+ * a public HTTPS port and checks its own token. Stopping hibernates the sandbox, so a paused
+ * computer keeps its memory and wakes in seconds.
+ *
+ * Every sandbox has an absolute deadline after which it hibernates itself. It's set a couple of
+ * hours ahead and pushed back while bots use the computer, so a phone that goes offline can't leave
+ * it running (and billing) for long.
+ */
+class DockerComputer(private val store: ComputerStore) : ComputerProvider {
+    override val kind = ComputerKind.Docker
+    override val specs = "Debian 13 · 2 CPU · 4 GB · 20 GB disk"
+
+    private fun api() = DockerApi(store.dockerUser, store.dockerToken)
+
+    override suspend fun status(): MachineStatus {
+        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return MachineStatus.Missing
+        val sandbox = find(api(), id) ?: return MachineStatus.Missing
+        return statusOf(sandbox)
+    }
+
+    override suspend fun ensureRunning(progress: (String, Int) -> Unit): Boolean {
+        val api = api()
+        var changed = false
+        // Reuse ours, adopt one made earlier (e.g. after a reinstall), or make one.
+        var sandbox = store.dockerSandboxId.takeIf { it.isNotBlank() }?.let { find(api, it) }
+            ?: api.sandboxes(NAME).firstOrNull { it.isUsable }
+        if (sandbox == null) {
+            progress(ComputerSetup.STEPS[1], 1)
+            sandbox = api.create(NAME, DEADLINE_SECONDS)
+            changed = true
+        }
+        if (sandbox.id != store.dockerSandboxId) {
+            store.dockerSandboxId = sandbox.id
+            store.dockerDesktopUrl = ""
+            changed = true
+        }
+        if (sandbox.status == "stopping") {
+            progress("Finishing the last pause…", 2)
+            sandbox = waitFor(api, sandbox.id, "stopped", attempts = 90)
+        }
+        if (sandbox.isStopped) {
+            progress("Waking your computer…", 2)
+            api.start(sandbox.id)
+        }
+        if (!sandbox.isRunning) {
+            if (sandbox.status in setOf("creating", "starting")) progress(ComputerSetup.STEPS[2], 2)
+            sandbox = waitFor(api, sandbox.id, "running", attempts = 90)
+        }
+        api.renewTimeout(sandbox.id, DEADLINE_SECONDS)
+        store.dockerRenewedAt = System.currentTimeMillis()
+        sandbox.ports[EchodClient.PORT]?.let { store.dockerDesktopUrl = it }
+        return changed
+    }
+
+    override suspend fun ensureEndpoints() {
+        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return
+        val api = api()
+        if (store.dockerDesktopUrl.isBlank()) store.dockerDesktopUrl = api.publish(id, EchodClient.PORT)
+        if (renewDue()) {
+            api.renewTimeout(id, DEADLINE_SECONDS)
+            store.dockerRenewedAt = System.currentTimeMillis()
+        }
+    }
+
+    override fun endpoints(): ComputerEndpoints? {
+        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return null
+        // Past due, the manager goes through ensureRunning, which pushes the deadline back.
+        if (store.dockerDesktopUrl.isBlank() || renewDue()) return null
+        return ComputerEndpoints(DockerShell(api(), id), store.dockerDesktopUrl)
+    }
+
+    private fun renewDue() = System.currentTimeMillis() - store.dockerRenewedAt > RENEW_EVERY_MS
+
+    override suspend fun pause(wait: Boolean) {
+        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return
+        val api = api()
+        val sandbox = find(api, id) ?: return
+        if (sandbox.isRunning) api.stop(id)
+        // Hibernating takes Docker a minute or two.
+        if (wait && !sandbox.isStopped) waitFor(api, id, "stopped", attempts = 120)
+    }
+
+    override suspend fun delete() {
+        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return
+        try {
+            api().delete(id)
+        } catch (e: DockerApi.ApiException) {
+            if (e.status != 404) throw e
+        }
+    }
+
+    override fun forgetMachine() {
+        store.dockerSandboxId = ""; store.dockerDesktopUrl = ""; store.dockerRenewedAt = 0
+    }
+
+    private suspend fun find(api: DockerApi, id: String): DockerApi.Sandbox? = try {
+        api.sandbox(id)
+    } catch (e: DockerApi.ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    private suspend fun waitFor(api: DockerApi, id: String, status: String, attempts: Int): DockerApi.Sandbox {
+        repeat(attempts) {
+            val sandbox = api.sandbox(id)
+            if (sandbox.status == status) return sandbox
+            if (sandbox.status == "failed") throw IllegalStateException("Docker reports your computer failed. Delete it and set it up again.")
+            delay(2_000)
+        }
+        throw IllegalStateException("Docker is still busy with your computer. Try again in a minute.")
+    }
+
+    companion object {
+        const val NAME = "echoflow-computer"
+        /** The sandbox hibernates itself this long after it was last used. */
+        const val DEADLINE_SECONDS = 2 * 3600
+        private const val RENEW_EVERY_MS = 30 * 60_000L
+
+        internal fun statusOf(sandbox: DockerApi.Sandbox): MachineStatus = when (sandbox.status) {
+            "running" -> MachineStatus.Running
+            "stopped" -> MachineStatus.Paused()
+            "stopping" -> MachineStatus.Busy("Pausing…", pausing = true)
+            "creating", "starting" -> MachineStatus.Busy("Docker is starting your computer…")
+            "deleting" -> MachineStatus.Missing
+            else -> MachineStatus.Broken(sandbox.status)
+        }
+
+        /** Checks the account can use sandboxes; throws with a readable message otherwise. */
+        suspend fun check(user: String, token: String) {
+            val api = DockerApi(user, token)
+            api.check()
+            api.sandboxes(NAME)
+        }
+    }
+}
+
+/**
+ * Commands through Docker's process API: start, then read the output as it comes, so long installs
+ * aren't cut off by an HTTP timeout and the bot sees progress. A cancelled or timed-out command is
+ * killed on the sandbox, not just abandoned.
+ */
+class DockerShell(private val api: DockerApi, private val sandboxId: String) : ComputerShell {
+    override suspend fun run(command: String, timeoutMs: Long, cwd: String?, onOutput: (String) -> Unit): ShellResult {
+        val process = api.startProcess(sandboxId, command, cwd)
+        val stdout = StringBuilder()
+        val stderr = StringBuilder()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var cursor: String? = null
+        var wait = 300L
+        var finished = false
+        try {
+            while (true) {
+                val out = api.output(sandboxId, process, cursor)
+                cursor = out.next
+                if (out.stdout.isNotEmpty()) { stdout.appendTail(out.stdout); onOutput(out.stdout) }
+                if (out.stderr.isNotEmpty()) { stderr.appendTail(out.stderr); onOutput(out.stderr) }
+                out.exitCode?.let { finished = true; return ShellResult(stdout.toString(), stderr.toString(), it) }
+                if (System.currentTimeMillis() > deadline) {
+                    return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
+                }
+                delay(wait)
+                wait = (wait * 3 / 2).coerceAtMost(2_000)
+                if (out.stdout.isNotEmpty() || out.stderr.isNotEmpty()) wait = 300L
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } finally {
+            if (!finished) withContext(NonCancellable) { api.kill(sandboxId, process) }
+        }
+    }
+
+    private fun StringBuilder.appendTail(text: String) {
+        append(text)
+        if (length > ExecdFrames.MAX_OUTPUT) delete(0, length - ExecdFrames.MAX_OUTPUT)
+    }
+}

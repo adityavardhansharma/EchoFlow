@@ -67,7 +67,7 @@ class ComputerManager private constructor(context: Context) {
     /** The cloud the computer runs on, or null before one is connected. */
     fun provider(): ComputerProvider? = when (store.kind) {
         ComputerKind.Nirvana -> NirvanaComputer(store)
-        ComputerKind.Docker -> null
+        ComputerKind.Docker -> DockerComputer(store)
         null -> null
     }
 
@@ -87,6 +87,18 @@ class ComputerManager private constructor(context: Context) {
         NirvanaApi(key).costQuote(project.id, region)?.let {
             store.runningPerHour = it.runningPerHour.toFloat(); store.pausedPerHour = it.pausedPerHour.toFloat()
         }
+    }
+
+    /** Validates a Docker account ([user] and a personal access [token]), remembers it, and sets the computer up. */
+    suspend fun connectDocker(user: String, token: String) = connectWith(ComputerKind.Docker) {
+        val name = user.trim()
+        val secret = token.trim()
+        DockerComputer.check(name, secret)
+        val same = store.kind == ComputerKind.Docker && store.dockerUser.equals(name, ignoreCase = true) && store.dockerToken == secret
+        if (!same) leaveCurrent()
+        store.kind = ComputerKind.Docker
+        store.dockerUser = name
+        store.dockerToken = secret
     }
 
     /** Checks and saves a provider's credentials ([save]), then sets the computer up. */
@@ -381,12 +393,12 @@ class ComputerManager private constructor(context: Context) {
 
     companion object {
         /** Bump when echod or the scripts change, so existing computers get the new files. */
-        const val INSTALL_VERSION = 3
+        const val INSTALL_VERSION = 4
 
         /** An error as the hub shows it: the provider's raw "resource not found" becomes plain words. */
         internal fun friendly(e: Exception): String {
             val message = e.message?.takeIf { it.isNotBlank() } ?: return e.javaClass.simpleName
-            val notFound = (e is NirvanaApi.ApiException && e.status == 404) ||
+            val notFound = (e is NirvanaApi.ApiException && e.status == 404) || (e is DockerApi.ApiException && e.status == 404) ||
                 Regex("not found|does not exist|no such", RegexOption.IGNORE_CASE).containsMatchIn(message)
             return if (notFound) "Your computer was deleted outside EchoFlow. Set it up again to get a fresh one." else message
         }
