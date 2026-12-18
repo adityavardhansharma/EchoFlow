@@ -8,6 +8,8 @@ import com.echoflow.bots.BotChat
 import com.echoflow.bots.BotMessage
 import com.echoflow.bots.agent.ApprovalDecision
 import com.echoflow.bots.agent.BotRuntime
+import com.echoflow.bots.web.BotBrowsers
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +33,9 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val working: StateFlow<Map<String, String>> = runtime.working
     val takeovers: StateFlow<Map<String, String?>> = runtime.takeovers
+    /** This conversation's cloud browser while it's open. */
+    val browser: StateFlow<BotBrowsers.Live?> = runtime.browsers.live.map { it[chatId] }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val browserAsks: StateFlow<Set<String>> = runtime.browserAsks
 
     fun onVisible(visible: Boolean) {
         runtime.visibleChatId = if (visible) chatId else runtime.visibleChatId?.takeIf { it != chatId }
@@ -43,6 +48,7 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
     fun takeOver(botId: String) = runtime.takeOver(botId)
     fun handBack(botId: String) = runtime.handBack(botId)
     fun isBusy() = runtime.isBusy(chatId)
+    fun closeBrowser() = viewModelScope.launch { runtime.browsers.close(chatId) }
 
     fun clear() = viewModelScope.launch {
         // Wait for the stopped run's last save, or it would bring the cleared reply back.

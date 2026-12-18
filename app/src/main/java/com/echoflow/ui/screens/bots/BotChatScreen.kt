@@ -86,6 +86,9 @@ internal fun BotChatScreen(
     val members by vm.members.collectAsState()
     val working by vm.working.collectAsState()
     val takeovers by vm.takeovers.collectAsState()
+    val liveBrowser by vm.browser.collectAsState()
+    val browserAsks by vm.browserAsks.collectAsState()
+    var browserOpen by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onVisible(true) }
@@ -107,7 +110,21 @@ internal fun BotChatScreen(
     val usesScreen = members.any { it.useComputer }
     LaunchedEffect(busy) { if (busy && activeBot?.useComputer == true) screenOpen = true }
     val askingBot = members.firstOrNull { takeovers[it.id] != null }
-    LaunchedEffect(askingBot?.id) { if (askingBot != null) { screenBotId = askingBot.id; fullScreen = true } }
+    LaunchedEffect(askingBot?.id, askingBot?.id in browserAsks) {
+        if (askingBot == null) return@LaunchedEffect
+        if (askingBot.id in browserAsks) browserOpen = true else { screenBotId = askingBot.id; fullScreen = true }
+    }
+    // The bot driving the browser: whoever asked for help with it, else whoever is working.
+    val browserBot = askingBot?.takeIf { it.id in browserAsks } ?: members.firstOrNull { working[it.id] == chatId }
+    BrowserLiveHost(
+        live = liveBrowser, open = browserOpen,
+        botId = browserBot?.id, botName = browserBot?.name, busy = busy,
+        controlling = browserBot != null && takeovers.containsKey(browserBot.id),
+        reason = browserBot?.let { b -> takeovers[b.id]?.takeIf { b.id in browserAsks } },
+        onTakeOver = vm::takeOver, onHandBack = vm::handBack,
+        onCloseBrowser = { vm.closeBrowser() },
+        onDismiss = { browserOpen = false },
+    )
 
     if (fullScreen && screenBot != null) {
         val controlling = takeovers.containsKey(screenBot.id)
@@ -178,6 +195,15 @@ internal fun BotChatScreen(
                         onPick = { screenBotId = it },
                         onExpand = { fullScreen = true },
                         onTakeOver = { vm.takeOver(bot.id); fullScreen = true },
+                    )
+                }
+            }
+
+            AnimatedVisibility(liveBrowser != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                liveBrowser?.let { live ->
+                    BrowserBar(
+                        live = live, driving = busy && browserBot?.useBrowser == true,
+                        onWatch = { browserOpen = true }, onClose = { vm.closeBrowser() },
                     )
                 }
             }
