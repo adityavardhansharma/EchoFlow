@@ -60,15 +60,16 @@ internal fun LiveScreen(
     val context = LocalContext.current
     val manager = remember(context) { ComputerManager.get(context) }
     val state by manager.state.collectAsState()
-    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Keyed by display: another bot's last frame must never show while taps go to this one.
+    var frame by remember(display) { mutableStateOf<ImageBitmap?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(display, state is ComputerState.Ready, fps) {
+    LaunchedEffect(display, state is ComputerState.Ready, fps, interactive) {
         if (state !is ComputerState.Ready) return@LaunchedEffect
         while (true) {
-            val session = manager.peekSession()
+            val session = manager.liveSession()
             if (session == null) { delay(2_000); continue }
             try {
                 session.desktop.frames(display, fps = fps, quality = if (interactive) 60 else 45, scale = if (interactive) 1.0 else 0.6)
@@ -83,13 +84,22 @@ internal fun LiveScreen(
         }
     }
 
+    fun input(action: org.json.JSONObject) {
+        scope.launch {
+            try {
+                manager.act(display, action)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problem = "That didn't reach the computer: ${e.message ?: "try again"}"
+            }
+        }
+    }
     val click: (Float, Float, String) -> Unit = { x, y, action ->
-        val session = manager.peekSession()
-        if (session != null && size.width > 0) {
+        if (size.width > 0) {
             val sx = (x / size.width * EchodClient.WIDTH).toInt()
             val sy = (y / size.height * EchodClient.HEIGHT).toInt()
-            scope.launch { runCatching { session.desktop.act(display, EchodClient.action(action, "x" to sx, "y" to sy)) } }
-            manager.touch()
+            input(EchodClient.action(action, "x" to sx, "y" to sy))
         }
     }
 
@@ -115,12 +125,9 @@ internal fun LiveScreen(
                             if (kotlin.math.abs(accumulated) > 60f) {
                                 val notches = (-accumulated / 60f).toInt()
                                 accumulated = 0f
-                                val session = manager.peekSession()
                                 val x = (change.position.x / size.width * EchodClient.WIDTH).toInt()
                                 val y = (change.position.y / size.height * EchodClient.HEIGHT).toInt()
-                                if (session != null) scope.launch {
-                                    runCatching { session.desktop.act(display, EchodClient.action("scroll", "x" to x, "y" to y, "dy" to notches * 2)) }
-                                }
+                                input(EchodClient.action("scroll", "x" to x, "y" to y, "dy" to notches * 2))
                             }
                         }
                     }
@@ -175,10 +182,24 @@ internal fun LiveScreenDialog(
     val manager = remember(context) { ComputerManager.get(context) }
     val scope = rememberCoroutineScope()
     var typing by remember { mutableStateOf("") }
-    var showKeys by remember { mutableStateOf(false) }
-    fun send(action: org.json.JSONObject) {
-        val session = manager.peekSession() ?: return
-        scope.launch { runCatching { session.desktop.act(display, action) } }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    /** Sends [action] in order with the person's other input; [onSent] runs only if it arrived. */
+    fun send(action: org.json.JSONObject, onSent: () -> Unit = {}) {
+        scope.launch {
+            try {
+                manager.act(display, action)
+                inputError = null
+                onSent()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                inputError = "Didn't reach the computer: ${e.message ?: "try again"}"
+            }
+        }
+    }
+    fun sendTyping() {
+        val text = typing
+        if (text.isNotEmpty()) send(EchodClient.action("type", "text" to text)) { if (typing == text) typing = "" }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -219,12 +240,12 @@ internal fun LiveScreenDialog(
                             leadingIcon = { Icon(Icons.Default.Keyboard, null) },
                             singleLine = true, shape = RoundedCornerShape(16.dp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                            keyboardActions = KeyboardActions(onSend = {
-                                if (typing.isNotEmpty()) send(EchodClient.action("type", "text" to typing)); typing = ""
-                            }),
+                            isError = inputError != null,
+                            supportingText = inputError?.let { { Text(it) } },
+                            keyboardActions = KeyboardActions(onSend = { sendTyping() }),
                             modifier = Modifier.weight(1f).testTag("bot_screen_typing"),
                         )
-                        IconButton(onClick = { if (typing.isNotEmpty()) send(EchodClient.action("type", "text" to typing)); typing = "" }) {
+                        IconButton(onClick = { sendTyping() }) {
                             Icon(Icons.AutoMirrored.Filled.Send, "Type")
                         }
                         IconButton(onClick = { send(EchodClient.action("key", "keys" to "Return")) }) {

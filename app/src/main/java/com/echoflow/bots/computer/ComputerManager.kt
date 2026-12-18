@@ -155,6 +155,37 @@ class ComputerManager private constructor(context: Context) {
     /** The current session when the computer is already running, without waking it (for the live view). */
     fun peekSession(): ComputerSession? = if (_state.value is ComputerState.Ready) cachedSession() else null
 
+    /**
+     * Like [peekSession], but renews the signed endpoints when they're about to expire, so a
+     * live view left open for a day keeps working. Never wakes a paused computer.
+     */
+    suspend fun liveSession(): ComputerSession? {
+        if (_state.value !is ComputerState.Ready) return null
+        cachedSession()?.let { return it }
+        return mutex.withLock {
+            try {
+                ensureEndpoints(api()); cachedSession()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private val inputLocks = java.util.concurrent.ConcurrentHashMap<Int, Mutex>()
+
+    /**
+     * A person's input on a bot's screen during a take-over. Inputs for one display run one at a
+     * time in the order given (so typed text lands before the Enter after it), and each counts as
+     * activity for the idle pause.
+     */
+    suspend fun act(display: Int, action: org.json.JSONObject) {
+        touch()
+        val session = liveSession() ?: throw IllegalStateException("The computer isn't running.")
+        inputLocks.getOrPut(display) { Mutex() }.withLock { session.desktop.act(display, action) }
+    }
+
     suspend fun pause() = mutex.withLock { pauseLocked() }
 
     private suspend fun pauseLocked() {
