@@ -2,6 +2,7 @@ package com.echoflow.bots
 
 import android.content.Context
 import java.util.UUID
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 
 /** Bots, their conversations and messages: the one place that keeps the three consistent. */
@@ -14,17 +15,21 @@ class BotRepository(context: Context) {
     fun observeBots(): Flow<List<Bot>> = bots.observeAll()
     fun observeChats(): Flow<List<BotChat>> = chats.observeAll()
 
-    /** Saves [bot], giving a new one the lowest free display so bots never share a screen. */
-    suspend fun save(bot: Bot): Bot {
+    /**
+     * Saves [bot], giving a new one the lowest free display so bots never share a screen. In one
+     * transaction, so two bots created at once can't pick the same display.
+     */
+    suspend fun save(bot: Bot): Bot = db.withTransaction {
         val existing = bots.get(bot.id)
         val display = existing?.display ?: freeDisplay()
+            ?: throw IllegalStateException("You can have up to $MAX_DISPLAYS bots, one per screen of the computer. Delete one to make room.")
         val saved = bot.copy(display = display, createdAt = existing?.createdAt ?: bot.createdAt, updatedAt = System.currentTimeMillis())
         bots.upsert(saved)
-        return saved
+        saved
     }
 
     /** Deletes a bot, its one-to-one chat, and removes it from groups (a group left with one bot is dissolved into nothing). */
-    suspend fun delete(botId: String) {
+    suspend fun delete(botId: String) = db.withTransaction {
         bots.delete(botId)
         chats.all().filter { botId in it.botIds }.forEach { chat ->
             val remaining = chat.botIds - botId
@@ -44,6 +49,7 @@ class BotRepository(context: Context) {
 
     suspend fun createGroup(botIds: List<String>, title: String): BotChat {
         require(botIds.size in 2..MAX_GROUP) { "A group has 2 to $MAX_GROUP bots." }
+        require(botIds.distinct().size == botIds.size) { "Each bot can join a group once." }
         return BotChat(
             id = UUID.randomUUID().toString(),
             botIdsJson = BotChat.ids(botIds),
@@ -51,14 +57,15 @@ class BotRepository(context: Context) {
         ).also { chats.insert(it) }
     }
 
-    suspend fun deleteChat(chatId: String) {
+    suspend fun deleteChat(chatId: String) = db.withTransaction {
         chats.get(chatId)?.let { chats.delete(it) }
         messages.deleteChat(chatId)
     }
 
-    private suspend fun freeDisplay(): Int {
+    /** The lowest display no bot uses, or null when all of them are taken. */
+    private suspend fun freeDisplay(): Int? {
         val used = bots.all().map { it.display }.toSet()
-        return (1..MAX_DISPLAYS).firstOrNull { it !in used } ?: ((used.size % MAX_DISPLAYS) + 1)
+        return (1..MAX_DISPLAYS).firstOrNull { it !in used }
     }
 
     companion object {
