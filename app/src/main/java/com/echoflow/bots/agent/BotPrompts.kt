@@ -76,7 +76,7 @@ object BotPrompts {
         append("- Work step by step and check the screen after each step; never claim something worked without seeing it.\n")
         append("- Set \"risky\": true on any action that buys, pays, sends, posts, books, deletes, or submits personal data. ")
         append("The person may be asked to approve it.\n")
-        append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
+        if (tools.computer) append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
         append("- If you are stuck after a few tries, stop and explain what blocked you.\n")
         append("- End with a concise answer: what you did, what you found (with links), and anything left for the person.\n")
         if (!tools.computer) append("- You have no computer in this conversation; don't pretend to browse or run code.\n")

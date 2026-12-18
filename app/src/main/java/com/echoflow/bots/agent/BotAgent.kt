@@ -65,7 +65,8 @@ class BotAgent(
             }
             val text = raw.toString()
             ScheduleToolProtocol.visible(text).takeIf { it.isNotBlank() }?.let(shown::add)
-            val calls = ScheduleToolProtocol.calls(text).take(MAX_CALLS_PER_ROUND)
+            val allCalls = ScheduleToolProtocol.calls(text)
+            val calls = allCalls.take(MAX_CALLS_PER_ROUND)
             if (calls.isEmpty()) break
             if (round == maxRounds - 1) {
                 shown += "I hit my step limit before finishing. Tell me to continue and I'll pick up from here."
@@ -77,6 +78,11 @@ class BotAgent(
                 val result = execute(call)
                 results += ScheduleToolProtocol.result(call.name, result.text)
                 result.screenshot?.let { screenshot = it }
+            }
+            // Tell the model about calls past the limit, so it doesn't wait for results that never come.
+            allCalls.drop(MAX_CALLS_PER_ROUND).forEach { skipped ->
+                results += ScheduleToolProtocol.result(skipped.name,
+                    "Not run: at most $MAX_CALLS_PER_ROUND tool calls run per turn. Call it again next turn if you still need it.")
             }
             // Older screenshots leave the context; the newest rides on this results turn.
             for (i in working.indices) {
@@ -119,6 +125,8 @@ class BotAgent(
                 "ask_human" -> {
                     val reason = args.optString("reason").ifBlank { "Needs you at the screen" }
                     record("ask_human", reason)
+                    // Wake the computer first: the person can't take over a paused screen.
+                    host.computer()
                     host.awaitHuman(reason)
                     val screen = host.computer().desktop.look(display)
                     Result("The person took over and handed the screen back. Here is the screen now. Window: ${screen.window}", saveShot(screen))
@@ -139,8 +147,10 @@ class BotAgent(
     }
 
     private suspend fun computer(name: String, args: JSONObject): Result {
-        val actions = args.optJSONArray("actions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
-        if (name == "computer" && actions.isNotEmpty()) {
+        // screenshot only looks; actions go through computer, which is the call that asks first.
+        val actions = if (name == "screenshot") emptyList()
+            else args.optJSONArray("actions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+        if (actions.isNotEmpty()) {
             val summary = actions.joinToString(" · ") { describe(it) }.take(160)
             gate("computer", summary, args, risky = args.optBoolean("risky") || actions.any { looksRisky(it) })?.let { return it }
         }
@@ -163,7 +173,7 @@ class BotAgent(
     private suspend fun shell(args: JSONObject): Result {
         val command = args.optString("command").trim()
         if (command.isBlank()) return fail("shell", "Empty command", "command is required")
-        gate("shell", "Run: ${command.take(140)}", args, risky = args.optBoolean("risky") || RISKY_SHELL.containsMatchIn(command))?.let { return it }
+        gate("shell", "Run: ${command.take(140)}", args, risky = args.optBoolean("risky") || isRiskyShell(command))?.let { return it }
         val timeout = (args.optLong("timeout", 120).coerceIn(5, 900)) * 1000
         val result = host.computer().shell.run(command, timeoutMs = timeout, cwd = "/root/workspace")
         record("shell", "$ ${command.lineSequence().first().take(100)}", ok = result.ok, detail = result.forModel(1_500))
@@ -212,10 +222,17 @@ class BotAgent(
 
     companion object {
         const val MAX_CALLS_PER_ROUND = 4
-        private val RISKY_SHELL = Regex(
-            """\brm\s+-[a-z]*r[a-z]*f|\bgit\s+push\b|\bcurl\b[^|]*-X\s*(POST|PUT|PATCH|DELETE)|\b(sendmail|mail|mutt|ssh|scp|rsync)\b|\bshutdown\b|\breboot\b""",
-            RegexOption.IGNORE_CASE,
+        /**
+         * Shell commands that only read: one command from this list, with no chaining, redirection,
+         * substitution or command-running flags. Under the default "ask when risky" permission
+         * everything else asks first — the model's own `risky` flag can add caution, never remove it.
+         */
+        private val SAFE_SHELL = Regex(
+            """^\s*(ls|ll|cat|head|tail|less|pwd|echo|printf|grep|egrep|rg|find|wc|sort|uniq|cut|tr|diff|file|stat|du|df|free|uptime|uname|whoami|id|date|which|ps|env|printenv|tree|realpath|basename|dirname|jq|nproc|lscpu|python3?\s+--version|node\s+--version|pip3?\s+(list|show|freeze)|git\s+(status|log|diff|show|branch|remote))\b[^;&|`$<>\n\\]*$""",
         )
+        private val UNSAFE_FLAGS = Regex("""\s-(exec|execdir|ok|okdir|delete|fprint\w*)\b""")
+
+        fun isRiskyShell(command: String): Boolean = !SAFE_SHELL.matches(command) || UNSAFE_FLAGS.containsMatchIn(command)
 
         private val RISKY_TEXT = Regex("""\b(buy|pay|purchase|checkout|place order|send|post|publish|delete|transfer)\b""", RegexOption.IGNORE_CASE)
 
