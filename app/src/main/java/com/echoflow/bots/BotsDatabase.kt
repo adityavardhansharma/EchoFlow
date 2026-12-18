@@ -86,16 +86,24 @@ interface BotMessageDao {
  * Bots live in their own database so the feature never touches the chat schema's long migration
  * chain, and so clearing bots can't disturb conversations.
  */
-@Database(entities = [Bot::class, BotChat::class, BotMessage::class], version = 1, exportSchema = true)
+@Database(entities = [Bot::class, BotChat::class, BotMessage::class], version = 2, exportSchema = true)
 abstract class BotsDatabase : RoomDatabase() {
     abstract fun bots(): BotDao
     abstract fun chats(): BotChatDao
     abstract fun messages(): BotMessageDao
 
     companion object {
+        /** Adds the browser switch; existing bots get the browser, like new ones. */
+        internal val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE bots ADD COLUMN useBrowser INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         @Volatile private var instance: BotsDatabase? = null
         fun get(context: Context): BotsDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, BotsDatabase::class.java, "bots_database")
+                .addMigrations(MIGRATION_1_2)
                 .build().also { instance = it }
         }
     }
