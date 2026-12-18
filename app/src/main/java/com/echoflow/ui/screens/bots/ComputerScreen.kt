@@ -83,12 +83,12 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
     if (confirmDisconnect) AlertDialog(
         onDismissRequest = { confirmDisconnect = false },
         icon = { Icon(Icons.Default.Key, null) },
-        title = { Text("Disconnect your key?") },
+        title = { Text(if (cloud == ComputerKind.Docker) "Disconnect your Docker account?" else "Disconnect your key?") },
         text = {
-            Text("EchoFlow pauses the computer and forgets your key, so it stops managing the machine. " +
+            Text("EchoFlow pauses the computer and forgets your ${if (cloud == ComputerKind.Docker) "token" else "key"}, so it stops managing the machine. " +
                 (if (cloud == ComputerKind.Nirvana) "It stays in your Nirvana account, where its disk still costs about $0.005 an hour until you delete it there. "
                 else "It stays in your Docker account, paused, until you delete it there. ") +
-                "Connect the same key again to pick it back up.")
+                "Connect the same account again to pick it back up.")
         },
         confirmButton = { TextButton(onClick = { confirmDisconnect = false; vm.disconnect(deleteComputer = false) }) { Text("Pause and disconnect") } },
         dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
@@ -266,15 +266,15 @@ private fun ProviderOption(selected: Boolean, title: String, body: String, tag: 
     val cs = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = if (selected) cs.secondaryContainer else cs.surfaceContainer,
-        border = if (selected) BorderStroke(2.dp, cs.secondary) else null,
+        color = if (selected) cs.surfaceContainerHigh else cs.surfaceContainer,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) cs.primary else cs.outlineVariant),
         modifier = Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.RadioButton).testTag(tag),
     ) {
         Row(Modifier.padding(horizontal = Spacing.base, vertical = Spacing.m), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
-                        color = if (selected) cs.onSecondaryContainer else cs.onSurface)
+                        color = cs.onSurface)
                     badge?.let {
                         Spacer(Modifier.width(Spacing.s))
                         Surface(shape = CircleShape, color = cs.tertiaryContainer) {
@@ -284,7 +284,7 @@ private fun ProviderOption(selected: Boolean, title: String, body: String, tag: 
                     }
                 }
                 Text(body, style = MaterialTheme.typography.bodyMedium,
-                    color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant)
+                    color = cs.onSurfaceVariant)
             }
             Spacer(Modifier.width(Spacing.m))
             RadioButton(selected = selected, onClick = null)
@@ -309,7 +309,7 @@ private fun SetupProgress(state: ComputerState.Working) {
             "First-time setup takes two or three minutes. You can leave this page: it keeps going, and your bots can start chatting meanwhile.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 ComputerSetup.STEPS.dropLast(1).forEachIndexed { index, label ->
                     val done = index < state.step
@@ -394,7 +394,7 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
         }
 
         Text("Pause when idle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = Spacing.s))
-        Text("After this long without bot activity, the computer pauses so it only bills for its disk.",
+        Text("After this long without bot activity, the computer pauses. A paused computer costs far less, and wakes when a bot needs it.",
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         var autoPause by remember { mutableIntStateOf(store.autoPauseMinutes) }
         ConnectedToggleRow(
@@ -416,7 +416,9 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
         ) {
             Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(Spacing.s)); Text("Delete computer")
         }
-        TextButton(onClick = onDisconnect) { Text("Disconnect key, keep the computer") }
+        TextButton(onClick = onDisconnect) {
+            Text(if (vm.computer.provider()?.kind == ComputerKind.Docker) "Disconnect account, keep the computer" else "Disconnect key, keep the computer")
+        }
     }
 }
 
