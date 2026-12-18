@@ -56,6 +56,7 @@ import java.util.Locale
 internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
     val state by vm.computerState.collectAsState()
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDisconnect by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshComputer() }
 
     if (confirmDelete) AlertDialog(
@@ -69,6 +70,19 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
             }
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+    )
+
+    if (confirmDisconnect) AlertDialog(
+        onDismissRequest = { confirmDisconnect = false },
+        icon = { Icon(Icons.Default.Key, null) },
+        title = { Text("Disconnect your key?") },
+        text = {
+            Text("EchoFlow pauses the computer and forgets your key, so it stops managing the machine. " +
+                "It stays in your Nirvana account, where its disk still costs about $0.005 an hour until you delete it there. " +
+                "Connect the same key again to pick it back up.")
+        },
+        confirmButton = { TextButton(onClick = { confirmDisconnect = false; vm.disconnect(deleteComputer = false) }) { Text("Pause and disconnect") } },
+        dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
     )
 
     Scaffold(
@@ -86,16 +100,17 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
                 .padding(horizontal = Spacing.base).padding(bottom = Spacing.huge),
         ) {
             AnimatedContent(
-                targetState = state.pageKey(),
+                targetState = state.pageKey(vm.computer.store.isConnected),
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 label = "computer-page",
             ) { key ->
                 when (key) {
-                    "connect" -> ConnectComputer(onConnect = vm::connect)
+                    "connect" -> ConnectComputer(error = (state as? ComputerState.Failed)?.message, onConnect = vm::connect)
                     "working" -> SetupProgress(state as? ComputerState.Working ?: ComputerState.Working("…"))
                     else -> ComputerStatus(
                         state = state, vm = vm,
                         onDelete = { confirmDelete = true },
+                        onDisconnect = { confirmDisconnect = true },
                     )
                 }
             }
@@ -103,17 +118,21 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
     }
 }
 
-private fun ComputerState.pageKey() = when (this) {
+private fun ComputerState.pageKey(connected: Boolean) = when (this) {
     ComputerState.NotConnected -> "connect"
+    // A rejected key was never saved: show the form again (with the reason) rather than a retry
+    // button that has nothing to retry.
+    is ComputerState.Failed -> if (connected) "status" else "connect"
     is ComputerState.Working -> if (pausing) "status" else "working"
     else -> "status"
 }
 
 @Composable
-private fun ConnectComputer(onConnect: (String, String) -> Unit) {
+private fun ConnectComputer(error: String?, onConnect: (String, String) -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var key by rememberSaveable { mutableStateOf("") }
+    // Plain remember: a saveable key would be written into the Activity's saved state unencrypted.
+    var key by remember { mutableStateOf("") }
     var region by rememberSaveable { mutableStateOf(NirvanaApi.REGIONS.first()) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.base)) {
         ComputerHero(Icons.Outlined.Computer, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
@@ -130,6 +149,8 @@ private fun ConnectComputer(onConnect: (String, String) -> Unit) {
         OutlinedTextField(
             value = key, onValueChange = { key = it.trim() },
             label = { Text("Nirvana API key") },
+            isError = error != null,
+            supportingText = error?.let { { Text(it) } },
             leadingIcon = { Icon(Icons.Default.Key, null) },
             trailingIcon = {
                 IconButton(onClick = { clipboard.getText()?.text?.trim()?.let { key = it } }) { Icon(Icons.Default.ContentPaste, "Paste") }
@@ -152,7 +173,7 @@ private fun ConnectComputer(onConnect: (String, String) -> Unit) {
             shape = RoundedCornerShape(20.dp),
         ) { Text("Set up computer") }
         TextButton(
-            onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KEY_HELP_URL))) },
+            onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(KEY_HELP_URL))) } },
             modifier = Modifier.align(Alignment.CenterHorizontally),
         ) {
             Text("How to create a Nirvana key")
@@ -212,7 +233,7 @@ private fun SetupProgress(state: ComputerState.Working) {
 }
 
 @Composable
-private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: () -> Unit) {
+private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: () -> Unit, onDisconnect: () -> Unit) {
     val store = vm.computer.store
     val cs = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.base)) {
@@ -281,7 +302,7 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
         ) {
             Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(Spacing.s)); Text("Delete computer")
         }
-        TextButton(onClick = { vm.disconnect(deleteComputer = false) }) { Text("Disconnect key, keep the computer") }
+        TextButton(onClick = onDisconnect) { Text("Disconnect key, keep the computer") }
     }
 }
 

@@ -38,14 +38,23 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(botId: String) = launch { repository.delete(botId) }
 
-    fun togglePin(bot: Bot) = launch { repository.save(bot.copy(pinned = !bot.pinned)) }
+    fun togglePin(bot: Bot) = launch {
+        repository.save(bot.copy(pinned = !bot.pinned))
+        _message.value = if (bot.pinned) "Unpinned ${bot.name}" else "Pinned ${bot.name} to the top"
+    }
 
     fun connect(apiKey: String, region: String) = launch { computer.connect(apiKey, region) }
     fun pause() = launch { computer.pause() }
     fun resume() = launch { computer.resume() }
     fun disconnect(deleteComputer: Boolean) = launch {
-        computer.disconnect(deleteComputer)
-        _message.value = if (deleteComputer) "Computer deleted. Nirvana no longer bills for it." else "Disconnected."
+        val done = computer.disconnect(deleteComputer)
+        _message.value = when {
+            !done -> (computer.state.value as? com.echoflow.bots.computer.ComputerState.Failed)?.message
+                ?.let { "Couldn't ${if (deleteComputer) "delete" else "pause"} the computer: $it" }
+                ?: "Couldn't disconnect. Try again."
+            deleteComputer -> "Computer deleted. Nirvana no longer bills for it."
+            else -> "Disconnected. Your computer is paused in your Nirvana account."
+        }
     }
     fun setAutoPause(minutes: Int) = computer.setAutoPause(minutes)
 
