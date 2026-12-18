@@ -92,6 +92,8 @@ fun MainNavigationHub(
     LaunchedEffect(pendingScheduleId) {
         val id = pendingScheduleId ?: return@LaunchedEffect
         val task = scheduleManager.taskNow(id)
+        // Bots is drawn above Schedules, so it has to close for the conversation to show.
+        if (task != null || pendingScheduleChatId != null) botRoute = null
         if (task != null) {
             activeTab = "chat"
             scheduleRoute = ScheduleRoute.Conversation(task.id, task.threadId)
