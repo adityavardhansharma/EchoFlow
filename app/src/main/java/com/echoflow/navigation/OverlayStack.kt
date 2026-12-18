@@ -11,6 +11,7 @@ enum class Overlay(val ownsBack: Boolean = false) {
     ArtifactsGallery,
     ProjectsHub(ownsBack = true),
     Schedules(ownsBack = true),
+    Bots(ownsBack = true),
 
     /** Top-most: opening a gallery tile slides it over the still-mounted gallery. */
     ArtifactWorkspace,
@@ -33,6 +34,7 @@ data class OverlayStack(val open: List<Overlay>) {
             artifactsGallery: Boolean = false,
             projectsHub: Boolean = false,
             schedules: Boolean = false,
+            bots: Boolean = false,
             artifactWorkspace: Boolean = false,
         ): OverlayStack = OverlayStack(
             buildList {
@@ -41,6 +43,7 @@ data class OverlayStack(val open: List<Overlay>) {
                 if (artifactsGallery) add(Overlay.ArtifactsGallery)
                 if (projectsHub) add(Overlay.ProjectsHub)
                 if (schedules) add(Overlay.Schedules)
+                if (bots) add(Overlay.Bots)
                 if (artifactWorkspace) add(Overlay.ArtifactWorkspace)
             },
         )

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -77,6 +78,7 @@ fun ChatDrawerContent(
     onProjectsClicked: () -> Unit = {},
     onArtifactsClicked: () -> Unit = {},
     onSchedulesClicked: () -> Unit = {},
+    onBotsClicked: () -> Unit = {},
     onCloseDrawer: (() -> Unit)? = null,
     searchQuery: String = "",
     onSearchQueryChange: ((String) -> Unit)? = null,
@@ -150,7 +152,7 @@ fun ChatDrawerContent(
             )
         }
 
-        // Two standing destinations under the search, sharing the drawer's own surface (no card,
+        // Standing destinations under the search, sharing the drawer's own surface (no card,
         // no accent) and split by a hairline — deliberately quieter than the conversation list so
         // they read as "places", not entries. Hidden while searching, which is a list operation.
         if (searchQuery.isBlank()) {
@@ -176,6 +178,13 @@ fun ChatDrawerContent(
                 },
                 onClick = { onSchedulesClicked(); onCloseDrawer?.invoke() },
                 modifier = Modifier.testTag("drawer_schedules_entry"),
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            DrawerDestinationRow(
+                icon = Icons.Default.SmartToy,
+                label = "Bots",
+                onClick = { onBotsClicked(); onCloseDrawer?.invoke() },
+                modifier = Modifier.testTag("drawer_bots_entry"),
             )
         }
 

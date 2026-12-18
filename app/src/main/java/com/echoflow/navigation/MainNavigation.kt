@@ -52,6 +52,24 @@ private val ScheduleRouteSaver = Saver<ScheduleRoute?, List<Any?>>(
     },
 )
 
+/** Saves the open Bots page; the computer page reopens on top of the hub. */
+private val BotRouteSaver = Saver<com.echoflow.ui.screens.bots.BotRoute?, String>(
+    save = { route ->
+        when (route) {
+            null -> "none"
+            com.echoflow.ui.screens.bots.BotRoute.Home -> "home"
+            com.echoflow.ui.screens.bots.BotRoute.Computer -> "computer"
+        }
+    },
+    restore = { saved ->
+        when (saved) {
+            "home" -> com.echoflow.ui.screens.bots.BotRoute.Home
+            "computer" -> com.echoflow.ui.screens.bots.BotRoute.Computer
+            else -> null
+        }
+    },
+)
+
 @Composable
 fun MainNavigationHub(
     chatViewModel: ChatViewModel,
@@ -66,6 +84,7 @@ fun MainNavigationHub(
     // where they were.
     var activeTab by rememberSaveable { mutableStateOf("chat") }
     var scheduleRoute by rememberSaveable(stateSaver = ScheduleRouteSaver) { mutableStateOf<ScheduleRoute?>(null) }
+    var botRoute by rememberSaveable(stateSaver = BotRouteSaver) { mutableStateOf<com.echoflow.ui.screens.bots.BotRoute?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scheduleManager = remember(context) { ScheduleManager(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -88,6 +107,7 @@ fun MainNavigationHub(
         val shortcut = pendingShortcut ?: return@LaunchedEffect
         activeTab = "chat"
         scheduleRoute = null
+        botRoute = null
         chatViewModel.closeArtifactWorkspace()
         chatViewModel.closeArtifactsGallery()
         chatViewModel.closeProjectsHub()
@@ -114,6 +134,7 @@ fun MainNavigationHub(
     LaunchedEffect(widgetOpen) {
         if (widgetOpen == null) return@LaunchedEffect
         scheduleRoute = null
+        botRoute = null
         chatViewModel.closeArtifactWorkspace()
         chatViewModel.closeArtifactsGallery()
         chatViewModel.closeProjectsHub()
@@ -134,6 +155,7 @@ fun MainNavigationHub(
         artifactsGallery = artifactsGalleryOpen,
         projectsHub = projectsHubOpen,
         schedules = scheduleRoute != null,
+        bots = botRoute != null,
         artifactWorkspace = artifactWorkspaceOpen,
     )
     val closeOverlay: (Overlay) -> Unit = { overlay ->
@@ -143,7 +165,7 @@ fun MainNavigationHub(
             Overlay.ArtifactsGallery -> chatViewModel.closeArtifactsGallery()
             Overlay.ArtifactWorkspace -> chatViewModel.closeArtifactWorkspace()
             // These two step back through their own pages.
-            Overlay.ProjectsHub, Overlay.Schedules -> Unit
+            Overlay.ProjectsHub, Overlay.Schedules, Overlay.Bots -> Unit
         }
     }
 
@@ -160,6 +182,7 @@ fun MainNavigationHub(
             AdaptiveChatWorkspace(
                 chatViewModel, settingsViewModel, { activeTab = "settings" },
                 onSchedulesClicked = { scheduleRoute = ScheduleRoute.Home },
+                onBotsClicked = { botRoute = com.echoflow.ui.screens.bots.BotRoute.Home },
                 onThreadSelected = openThread,
                 onOpenSchedule = { id ->
                     scope.launch {
@@ -216,6 +239,17 @@ fun MainNavigationHub(
                 },
             )
         }
+        botRoute?.let { route ->
+            com.echoflow.ui.screens.bots.BotsScreen(
+                settingsViewModel = settingsViewModel,
+                route = route,
+                onRouteChange = { botRoute = it },
+                onManageModels = {
+                    botRoute = null
+                    activeTab = "settings"
+                },
+            )
+        }
         // The artifact workspace is the top-most overlay: opening a tile from the gallery slides it
         // up *over* the still-mounted gallery (one continuous flow), and closing it reveals the
         // gallery again rather than flashing the chat behind it.
@@ -241,6 +275,7 @@ fun AdaptiveChatWorkspace(
     settingsViewModel: SettingsViewModel,
     onSettingsClicked: () -> Unit,
     onSchedulesClicked: () -> Unit = {},
+    onBotsClicked: () -> Unit = {},
     onThreadSelected: (String) -> Unit = chatViewModel::selectThread,
     onOpenSchedule: (String) -> Unit = {},
     onOpenWebSearchSettings: () -> Unit = {},
@@ -282,6 +317,7 @@ fun AdaptiveChatWorkspace(
                                 onProjectsClicked = chatViewModel::openProjectsHub,
                                 onArtifactsClicked = chatViewModel::openArtifactsGallery,
                                 onSchedulesClicked = onSchedulesClicked,
+                                onBotsClicked = onBotsClicked,
                                         searchQuery = query,
                                 onSearchQueryChange = chatViewModel::setDrawerSearchQuery,
                                 // The docked drawer stays put while typing in the chat, so it ignores the
@@ -330,6 +366,7 @@ fun AdaptiveChatWorkspace(
                         onProjectsClicked = chatViewModel::openProjectsHub,
                         onArtifactsClicked = chatViewModel::openArtifactsGallery,
                         onSchedulesClicked = onSchedulesClicked,
+                        onBotsClicked = onBotsClicked,
                                 onCloseDrawer = { scope.launch { drawerState.close() } },
                         searchQuery = query,
                         onSearchQueryChange = chatViewModel::setDrawerSearchQuery,
