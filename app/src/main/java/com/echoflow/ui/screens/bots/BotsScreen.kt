@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,21 +132,25 @@ private fun BotsHome(
     val computer by vm.computerState.collectAsState()
     val notice by vm.message.collectAsState()
     val snackbar = remember { SnackbarHostState() }
-    var editing by remember { mutableStateOf<Bot?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    // Saveable, so rotating the phone reopens the editor (its fields keep their own saved drafts).
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    val editing = editingId?.let { id -> bots?.firstOrNull { it.id == id } }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
 
     LaunchedEffect(notice) { notice?.let { snackbar.showSnackbar(it); vm.consumeMessage() } }
 
-    if (creating || editing != null) BotEditorSheet(
-        initial = editing, defaultModel = defaultModel,
-        models = models.cloud, localModels = models.local, onManageModels = onManageModels,
-        onSave = { bot -> vm.save(bot); creating = false; editing = null },
-        onDelete = { bot -> vm.delete(bot.id); editing = null },
-        onDismiss = { creating = false; editing = null },
-    )
+    if (creating || editing != null) key(editingId) {
+        BotEditorSheet(
+            initial = editing, defaultModel = defaultModel,
+            models = models.cloud, localModels = models.local, onManageModels = onManageModels,
+            onSave = { bot -> vm.save(bot); creating = false; editingId = null },
+            onDelete = { bot -> vm.delete(bot.id); editingId = null },
+            onDismiss = { creating = false; editingId = null },
+        )
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -201,8 +207,8 @@ private fun BotsHome(
                 items(list, key = { it.id }) { bot ->
                     BotRow(
                         bot = bot,
-                        onOpen = { editing = bot },
-                        onLongPress = { editing = bot },
+                        onOpen = { editingId = bot.id },
+                        onLongPress = { vm.togglePin(bot) },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -286,7 +292,7 @@ internal fun BotRow(
 ) {
     Row(
         modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress, onLongClickLabel = if (bot.pinned) "Unpin" else "Pin to top")
             .padding(horizontal = Spacing.s, vertical = Spacing.m)
             .testTag("bot_row_${bot.name}"),
         verticalAlignment = Alignment.CenterVertically,

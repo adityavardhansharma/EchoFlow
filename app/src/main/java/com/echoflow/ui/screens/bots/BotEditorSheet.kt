@@ -4,6 +4,12 @@ package com.echoflow.ui.screens.bots
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -145,26 +151,34 @@ internal fun BotEditorSheet(
                 )
 
                 Text("Look", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.s),
+                    modifier = Modifier.selectableGroup(),
+                ) {
                     BotShape.entries.forEach { option ->
                         val selected = option.name == shape
                         Box(
                             Modifier.size(44.dp).clip(CircleShape)
-                                .clickable { shape = option.name },
+                                .selectable(selected = selected, role = Role.RadioButton) { shape = option.name }
+                                .semantics { contentDescription = "${option.name} shape" },
                             contentAlignment = Alignment.Center,
                         ) {
                             BotAvatar(name.ifBlank { "?" }, option.name, tone, size = if (selected) 40.dp else 30.dp)
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                    BotTone.entries.forEach { option ->
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s), modifier = Modifier.selectableGroup()) {
+                    BotTone.entries.forEachIndexed { index, option ->
                         val colors = botColors(option.name)
                         val selected = option.name == tone
                         Surface(
-                            onClick = { tone = option.name }, shape = CircleShape, color = colors.container,
+                            selected = selected, onClick = { tone = option.name }, shape = CircleShape, color = colors.container,
                             border = if (selected) BorderStroke(3.dp, colors.solid) else null,
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(36.dp).semantics {
+                                role = Role.RadioButton
+                                contentDescription = "Colour ${index + 1} of ${BotTone.entries.size}"
+                            },
                         ) {}
                     }
                 }
