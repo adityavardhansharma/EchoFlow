@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -116,6 +117,9 @@ internal fun BotChatScreen(
     }
     // The bot driving the browser: whoever asked for help with it, else whoever is working.
     val browserBot = askingBot?.takeIf { it.id in browserAsks } ?: members.firstOrNull { working[it.id] == chatId }
+    // Opening the browser leaves the message box, so the keyboard doesn't pop back up on return.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(browserOpen) { if (browserOpen) focusManager.clearFocus() }
     BrowserLiveHost(
         live = liveBrowser, open = browserOpen,
         botId = browserBot?.id, botName = browserBot?.name, busy = busy,
@@ -203,6 +207,7 @@ internal fun BotChatScreen(
                 liveBrowser?.let { live ->
                     BrowserBar(
                         live = live, driving = busy && browserBot?.useBrowser == true,
+                        waiting = browserBot != null && browserBot.id in browserAsks,
                         onWatch = { browserOpen = true }, onClose = { vm.closeBrowser() },
                     )
                 }
@@ -217,6 +222,15 @@ internal fun BotChatScreen(
                     val info = listState.layoutInfo
                     (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 2
                 }
+            }
+            // Opening a chat starts at its latest message.
+            var opened by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(messages.isNotEmpty()) {
+                if (messages.isNotEmpty() && !opened) { listState.scrollToItem(messages.size - 1); opened = true }
+            }
+            // Back from the browser, show what the bot did meanwhile.
+            LaunchedEffect(browserOpen) {
+                if (!browserOpen && opened && messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
             }
             LaunchedEffect(messages.size, last?.text?.length, last?.stepsJson?.length) {
                 if (messages.isNotEmpty() && (atBottom || last?.role == "user")) listState.animateScrollToItem(messages.size - 1)
