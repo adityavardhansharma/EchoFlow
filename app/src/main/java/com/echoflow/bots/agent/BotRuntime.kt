@@ -292,7 +292,7 @@ class BotRuntime private constructor(context: Context) {
             return mentioned.ifEmpty { members.take(1) }
         }
 
-        /** Index of "@name" in [text] as a whole word (so @Scout doesn't match @Scouty), or null. */
+        /** Index of "@name" in [text] as a whole word (not @Scouty, not me@scout.com), or null. */
         private fun mentionAt(text: String, name: String): Int? {
             if (name.isBlank()) return null
             var from = 0
@@ -300,7 +300,8 @@ class BotRuntime private constructor(context: Context) {
                 val i = text.indexOf("@$name", from)
                 if (i < 0) return null
                 val end = i + name.length + 1
-                if (end >= text.length || !text[end].isLetterOrDigit()) return i
+                val starts = i == 0 || !text[i - 1].isLetterOrDigit()
+                if (starts && (end >= text.length || !text[end].isLetterOrDigit())) return i
                 from = i + 1
             }
         }
