@@ -5,6 +5,8 @@ import com.echoflow.bots.BotApprovalRequest
 import com.echoflow.bots.BotMessage
 import com.echoflow.bots.BotStep
 import com.echoflow.bots.computer.ComputerSession
+import com.echoflow.bots.web.BotBrowser
+import com.echoflow.bots.web.FirecrawlBrowser
 import com.echoflow.bots.web.WebPage
 import com.echoflow.data.ChatMessage
 import com.echoflow.data.ScheduleModelRunner
@@ -40,6 +42,8 @@ class BotAgentTest {
             pageReads += url
             return WebPage(url, "Shoes", (1..4000).joinToString("\n\n") { "Shoe $it costs $${it % 200}" })
         }
+        val browser = FakeBrowser()
+        override fun browser(): BotBrowser = browser
         override suspend fun remember(fact: String) { remembered += fact }
         override suspend fun handOff(botName: String, message: String) = "Sent to $botName."
         override suspend fun approve(request: BotApprovalRequest): ApprovalDecision { approvals += request; return decision }
@@ -48,6 +52,21 @@ class BotAgentTest {
         override fun onSteps(steps: List<BotStep>) { this.steps = steps }
         override fun onScreenshot(file: File) {}
         override fun screenshotFile(): File = File.createTempFile("shot", ".jpg")
+    }
+
+    private class FakeBrowser : BotBrowser {
+        val opened = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        val ran = mutableListOf<List<String>>()
+        private val session = FirecrawlBrowser.Session("s1")
+        override val isOpen get() = opened.isNotEmpty()
+        override suspend fun open(url: String) { opened += url }
+        override suspend fun task(prompt: String) = FirecrawlBrowser.Output("Pegasus 41: \$140", true, session).also { prompts += prompt }
+        override suspend fun commands(commands: List<String>, withElements: Boolean): FirecrawlBrowser.Output {
+            ran += commands
+            return FirecrawlBrowser.Output("$ fill\n✓ Done\n${FirecrawlBrowser.ELEMENTS}\n- searchbox \"Search Products\" [ref=e79]\n- link \"Sign In\" [ref=e62]", true, session)
+        }
+        override suspend fun look() = FirecrawlBrowser.Look("https://www.nike.com/w", "Nike", byteArrayOf(1, 2, 3))
     }
 
     private val user = listOf(ScheduleModelRunner.message("user", "hi"))
@@ -141,5 +160,49 @@ class BotAgentTest {
         assertTrue(host.seen[3].last().content.contains("http"))
         assertEquals(listOf("Read nike.com — Shoes", "Looked for “Shoe 3999” on nike.com"), outcome.steps.take(2).map { it.summary })
         assertFalse(outcome.steps[2].ok)
+    }
+
+    @Test
+    fun browserTasksStayReadOnlyUnlessApprovedAsRisky() = runBlocking {
+        val host = FakeHost(listOf(
+            """<tool name="browser">{"url":"https://www.nike.com","task":"Find the Pegasus 41 price"}</tool>""",
+            """<tool name="browser">{"task":"Add the Pegasus 41 to the cart and checkout"}</tool>""",
+            "It's \$140.",
+        ))
+        val outcome = BotAgent(host, BotToolset(computer = false, webSearch = false, browser = true), "Risky", 1).run(user)
+        assertEquals(listOf("https://www.nike.com"), host.browser.opened)
+        assertTrue(host.browser.prompts[0].contains("Don't buy"))
+        // "checkout" is risky: it was asked about and, once allowed, runs without the read-only guard.
+        assertEquals(1, host.approvals.size)
+        assertFalse(host.browser.prompts[1].contains("Don't buy"))
+        assertTrue(host.seen[1].last().content.contains("Pegasus 41: \$140"))
+        assertTrue(host.seen[1].last().content.contains("Now on: Nike — https://www.nike.com/w"))
+        assertEquals("screen.jpg", host.seen[1].last().localAttachmentName)
+        assertEquals("Opened nike.com", outcome.steps.first().summary)
+    }
+
+    @Test
+    fun browserCommandsAreCheckedQuotedAndNamed() = runBlocking {
+        val host = FakeHost(listOf(
+            """<tool name="browser">{"url":"https://www.nike.com"}</tool>""",
+            """<tool name="browser">{"commands":["fill @e79 \"pegasus 41\"; rm -rf /","click @e62"]}</tool>""",
+            """<tool name="browser">{"commands":["eval document.cookie"]}</tool>""",
+            "Done.",
+        ))
+        val outcome = BotAgent(host, BotToolset(computer = false, webSearch = false, browser = true), "Never", 1).run(user)
+        // The first call just opened the page and listed its elements.
+        assertTrue(host.seen[1].last().content.contains("[ref=e79]"))
+        assertEquals(listOf("'fill' '@e79' 'pegasus 41;' 'rm' '-rf' '/'", "'click' '@e62'"), host.browser.ran[1])
+        assertTrue(outcome.steps.any { it.summary == "Typed “pegasus 41; rm -rf /” into “Search Products” · Clicked “Sign In”" })
+        assertEquals(2, host.browser.ran.size)
+        assertTrue(host.seen[3].last().content.contains("isn't allowed"))
+    }
+
+    @Test
+    fun browserNeedsAPageFirst() = runBlocking {
+        val host = FakeHost(listOf("""<tool name="browser">{"task":"look around"}</tool>""", "Ok."))
+        BotAgent(host, BotToolset(computer = false, webSearch = false, browser = true), "Risky", 1).run(user)
+        assertTrue(host.seen[1].last().content.contains("Give a url"))
+        assertTrue(host.browser.prompts.isEmpty())
     }
 }

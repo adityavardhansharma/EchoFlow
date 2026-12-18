@@ -4,6 +4,10 @@ import com.echoflow.bots.BotApprovalRequest
 import com.echoflow.bots.BotStep
 import com.echoflow.bots.computer.ComputerSession
 import com.echoflow.bots.computer.EchodClient
+import com.echoflow.bots.web.BotBrowser
+import com.echoflow.bots.web.BrowserCommands
+import com.echoflow.bots.web.BrowserSteps
+import com.echoflow.bots.web.FirecrawlBrowser
 import com.echoflow.bots.web.PageText
 import com.echoflow.bots.web.WebPage
 import com.echoflow.data.ChatMessage
@@ -27,6 +31,8 @@ interface BotRunHost {
     suspend fun webSearch(query: String): String
     /** Reads a web page as text, without a browser. */
     suspend fun readPage(url: String): WebPage
+    /** This conversation's cloud browser (Firecrawl), opened on first use. */
+    fun browser(): BotBrowser
     suspend fun remember(fact: String)
     suspend fun handOff(botName: String, message: String): String
     /** Suspends until the person allows or denies [request]. */
@@ -59,6 +65,8 @@ class BotAgent(
     private var allowAll = false
     /** Pages read this run, so reading part 2 (or a find) doesn't fetch and bill the page again. */
     private val pages = mutableMapOf<String, WebPage>()
+    /** Names of the elements in the browser's last element list, so steps read “Clicked “Sign In””. */
+    private var elementNames: Map<String, String> = emptyMap()
 
     suspend fun run(history: List<ChatMessage>): Outcome {
         val working = history.toMutableList()
@@ -122,6 +130,7 @@ class BotAgent(
                     Result(host.webSearch(query))
                 }
                 "read_page" -> if (!tools.readPage) unavailable(call.name) else readPage(args)
+                "browser" -> if (!tools.browser) unavailable(call.name) else browser(args)
                 "remember" -> {
                     val fact = args.optString("fact").trim()
                     if (fact.isBlank()) return fail("remember", "Nothing to remember", "fact is required")
@@ -192,6 +201,55 @@ class BotAgent(
         return Result(PageText.render(page, part, find))
     }
 
+    private suspend fun browser(args: JSONObject): Result {
+        val url = args.optString("url").trim().ifEmpty { null }
+        val task = args.optString("task").trim().ifEmpty { null }
+        val raw = args.optJSONArray("commands")?.let { a -> (0 until a.length()).map { a.optString(it).trim() }.filter { it.isNotEmpty() } }.orEmpty()
+        if (url != null && !PageText.isWebUrl(url)) return fail("browser", "Can't open “${url.take(40)}”", "url must be a full http:// or https:// address.")
+        if (task != null && raw.isNotEmpty()) return fail("browser", "Mixed a task and commands", "Send either a task or commands in one call, not both.")
+        if (raw.size > MAX_BROWSER_COMMANDS) return fail("browser", "Too many steps at once", "At most $MAX_BROWSER_COMMANDS commands per call; look at the result, then continue.")
+        val commands = raw.map { command ->
+            BrowserCommands.prepare(command).getOrElse { return fail("browser", "Couldn't run “${command.take(40)}”", it.message ?: "Invalid command.") }
+        }
+        val browser = host.browser()
+        if (!browser.isOpen && url == null) return fail("browser", "No page open", "Give a url to open the browser first.")
+
+        val risky = args.optBoolean("risky") || task?.let { RISKY_TEXT.containsMatchIn(it) } == true ||
+            raw.any { RISKY_TEXT.containsMatchIn(BrowserCommands.typedText(it)) }
+        if (task != null || commands.isNotEmpty()) {
+            val summary = task?.let { "In the browser: $it" } ?: raw.joinToString(" · ") { BrowserSteps.describe(it, elementNames) }
+            gate("browser", summary.take(160), args, risky)?.let { return it }
+        }
+
+        if (url != null) {
+            browser.open(url)
+            record("browser", "Opened ${PageText.site(url)}")
+        }
+        val text = StringBuilder()
+        when {
+            task != null -> {
+                // A task that wasn't approved as risky stays read-only, whatever the page invites.
+                val prompt = if (risky) task else task + READ_ONLY
+                val out = browser.task(prompt)
+                record("browser", "Asked the browser: ${task.take(90)}", ok = out.ok)
+                text.append("The browser's answer:\n").append(out.text.take(4_000))
+            }
+            else -> {
+                val out = browser.commands(commands, withElements = true)
+                val (log, elements) = out.text.split(FirecrawlBrowser.ELEMENTS, limit = 2).let { it[0].trim() to it.getOrNull(1)?.trim().orEmpty() }
+                if (raw.isNotEmpty()) {
+                    record("browser", raw.joinToString(" · ") { BrowserSteps.describe(it, elementNames) }.take(160), ok = out.ok, detail = if (out.ok) "" else log.takeLast(600))
+                    text.append("Ran:\n").append(log.takeLast(2_000)).append("\n\n")
+                }
+                elementNames = BrowserSteps.elements(elements)
+                text.append("Interactive elements (use the @ref in commands):\n").append(elements.take(6_000).ifBlank { "(none found)" })
+            }
+        }
+        val look = browser.look()
+        if (look.url.isNotBlank()) text.append("\n\nNow on: ").append(look.title.ifBlank { "(untitled)" }).append(" — ").append(look.url)
+        return Result(text.toString(), look.jpeg?.let { saveJpeg(it) })
+    }
+
     private suspend fun shell(args: JSONObject): Result {
         val command = args.optString("command").trim()
         if (command.isBlank()) return fail("shell", "Empty command", "command is required")
@@ -219,8 +277,9 @@ class BotAgent(
         }
     }
 
-    private fun saveShot(screen: EchodClient.Screen): File? {
-        val bytes = screen.jpeg ?: return null
+    private fun saveShot(screen: EchodClient.Screen): File? = screen.jpeg?.let { saveJpeg(it) }
+
+    private fun saveJpeg(bytes: ByteArray): File {
         val file = host.screenshotFile()
         file.parentFile?.mkdirs()
         file.writeBytes(bytes)
@@ -244,6 +303,8 @@ class BotAgent(
 
     companion object {
         const val MAX_CALLS_PER_ROUND = 4
+        const val MAX_BROWSER_COMMANDS = 8
+        private const val READ_ONLY = "\n\nOnly look around and report back. Don't buy, pay, submit forms, send messages, post, or sign in."
         /**
          * Shell commands that only read: one command from this list, with no chaining, redirection,
          * substitution or command-running flags. Under the default "ask when risky" permission
