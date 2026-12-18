@@ -3,6 +3,7 @@ package com.echoflow.bots.computer
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 
 /**
  * Pauses the bot computer after a stretch with no bot activity, so a forgotten computer costs
@@ -11,8 +12,15 @@ import androidx.work.WorkerParameters
  */
 class ComputerIdleWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        runCatching { ComputerManager.get(applicationContext).pauseIfIdle() }
-        return Result.success()
+        return try {
+            ComputerManager.get(applicationContext).pauseIfIdle()
+            Result.success()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline or Nirvana hiccup: try again later rather than leave the computer running.
+            if (runAttemptCount < 5) Result.retry() else Result.failure()
+        }
     }
 
     companion object {
