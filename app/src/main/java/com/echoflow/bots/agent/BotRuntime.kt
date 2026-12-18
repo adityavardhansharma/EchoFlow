@@ -82,6 +82,15 @@ class BotRuntime private constructor(context: Context) {
         jobs.remove(chatId)?.cancelAndJoin()
     }
 
+    /** Stops every active run involving [botId] and waits for them to finish before deleting the bot. */
+    suspend fun stopBotAndJoin(botId: String) {
+        val chatIds = buildSet {
+            repository.chats.all().filter { botId in it.botIds }.forEach { add(it.id) }
+            _working.value[botId]?.let { add(it) }
+        }
+        chatIds.forEach { stopAndJoin(it) }
+    }
+
     fun stop(chatId: String) {
         jobs.remove(chatId)?.cancel()
     }
