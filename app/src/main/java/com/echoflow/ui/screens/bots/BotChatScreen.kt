@@ -21,6 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -64,7 +67,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 
 /**
- * A conversation with a bot (or, from the groups change on, several). The transcript shows the
+ * A conversation with a bot, or a group of them. The transcript shows the
  * work — every click, command and search as a compact step — and the bot's screen docks above
  * the conversation while it uses the computer, one tap from full screen and take-over.
  */
@@ -206,6 +209,7 @@ internal fun BotChatScreen(
                             val bot = members.firstOrNull { it.id == message.botId }
                             when (message.role) {
                                 "user" -> UserLine(message.text)
+                                "event" -> EventLine(message.text, handOff = message.botId != null)
                                 else -> BotReply(
                                     message = message, bot = bot, showName = isGroup,
                                     onCopy = { clipboard.setText(AnnotatedString(it)) },
@@ -219,6 +223,7 @@ internal fun BotChatScreen(
                 }
             }
 
+            if (isGroup) MentionSuggestions(input, members, onPick = { input = it })
             Composer(
                 text = input, onText = { input = it },
                 placeholder = if (isGroup) "Message the group · @name to ask one bot" else "Ask ${members.firstOrNull()?.name ?: "your bot"} to do something…",
@@ -270,6 +275,42 @@ private fun ScreenDock(
                     )
                 }
             }
+        }
+    }
+}
+
+/** A hand-off between bots, or a note from the app, centred between the replies. */
+@Composable
+private fun EventLine(text: String, handOff: Boolean) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = Spacing.l), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            if (handOff) Icons.AutoMirrored.Filled.CallSplit else Icons.Outlined.Info, null,
+            Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(Spacing.xs))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** While the person types "@…" in a group, the matching bots (and @everyone) one tap away. */
+@Composable
+private fun MentionSuggestions(text: String, members: List<Bot>, onPick: (String) -> Unit) {
+    val partial = Regex("(^|\\s)@([\\p{L}\\p{N}_]*)$").find(text)?.groupValues?.get(2) ?: return
+    val options = (members.map { it.name to it } + ("everyone" to null))
+        .filter { (name, _) -> name.startsWith(partial, ignoreCase = true) }
+    if (options.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState())
+            .padding(horizontal = Spacing.base),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        options.forEach { (name, bot) ->
+            SuggestionChip(
+                onClick = { onPick(text.dropLast(partial.length) + name + " ") },
+                label = { Text("@$name") },
+                icon = bot?.let { { BotAvatar(it, size = 18.dp) } },
+            )
         }
     }
 }
