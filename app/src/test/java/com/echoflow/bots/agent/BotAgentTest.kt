@@ -47,7 +47,8 @@ class BotAgentTest {
         override suspend fun remember(fact: String) { remembered += fact }
         override suspend fun handOff(botName: String, message: String) = "Sent to $botName."
         override suspend fun approve(request: BotApprovalRequest): ApprovalDecision { approvals += request; return decision }
-        override suspend fun awaitHuman(reason: String?) {}
+        val humanAsks = mutableListOf<Pair<String?, Boolean>>()
+        override suspend fun awaitHuman(reason: String?, onBrowser: Boolean) { if (reason != null) humanAsks += reason to onBrowser }
         override fun onText(text: String) { this.text = text }
         override fun onSteps(steps: List<BotStep>) { this.steps = steps }
         override fun onScreenshot(file: File) {}
@@ -204,5 +205,20 @@ class BotAgentTest {
         BotAgent(host, BotToolset(computer = false, webSearch = false, browser = true), "Risky", 1).run(user)
         assertTrue(host.seen[1].last().content.contains("Give a url"))
         assertTrue(host.browser.prompts.isEmpty())
+    }
+
+    @Test
+    fun askHumanHandsOverTheOpenBrowserWhenThereIsNoComputer() = runBlocking {
+        val host = FakeHost(listOf(
+            """<tool name="ask_human">{"reason":"Sign in please"}</tool>""",
+            """<tool name="browser">{"url":"https://www.amazon.com"}</tool>""",
+            """<tool name="ask_human">{"reason":"Sign in please"}</tool>""",
+            "Thanks, signed in.",
+        ))
+        BotAgent(host, BotToolset(computer = false, webSearch = false, browser = true), "Risky", 1).run(user)
+        // Before a page is open there's nothing to hand over; after, the browser is handed over.
+        assertTrue(host.seen[1].last().content.contains("Open the page in the browser first"))
+        assertEquals(listOf<Pair<String?, Boolean>>("Sign in please" to true), host.humanAsks)
+        assertTrue(host.seen[3].last().content.contains("handed it back"))
     }
 }

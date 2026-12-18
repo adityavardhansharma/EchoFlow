@@ -69,6 +69,10 @@ class BotRuntime private constructor(context: Context) {
     private val _takeovers = MutableStateFlow<Map<String, String?>>(emptyMap())
     val takeovers: StateFlow<Map<String, String?>> = _takeovers.asStateFlow()
 
+    /** Bots whose request for the person is about the cloud browser rather than the computer. */
+    private val _browserAsks = MutableStateFlow<Set<String>>(emptySet())
+    val browserAsks: StateFlow<Set<String>> = _browserAsks.asStateFlow()
+
     /** The bot chat on screen, so its replies don't raise notifications or unread dots. */
     @Volatile var visibleChatId: String? = null
 
@@ -115,6 +119,7 @@ class BotRuntime private constructor(context: Context) {
     /** The person gives the screen back; a bot waiting on it continues. */
     fun handBack(botId: String) {
         _takeovers.update { it - botId }
+        _browserAsks.update { it - botId }
         handBacks.remove(botId)?.complete(Unit)
     }
 
@@ -238,11 +243,12 @@ class BotRuntime private constructor(context: Context) {
                     return decision
                 }
 
-                override suspend fun awaitHuman(reason: String?) {
+                override suspend fun awaitHuman(reason: String?, onBrowser: Boolean) {
                     if (reason == null && !_takeovers.value.containsKey(bot.id)) return
                     val waiter = handBacks.getOrPut(bot.id) { CompletableDeferred() }
                     if (reason != null) {
                         _takeovers.update { it + (bot.id to reason) }
+                        if (onBrowser) _browserAsks.update { it + bot.id }
                         save({ it.copy(status = "waiting") }, force = true)
                         BotNotifications.needsYou(appContext, chat.id, bot.name, reason, visible = isVisible(chat.id))
                     }
@@ -277,6 +283,7 @@ class BotRuntime private constructor(context: Context) {
                 updates.close()
                 if (started) _working.update { it - bot.id }
                 _takeovers.update { it - bot.id }
+                _browserAsks.update { it - bot.id }
                 handBacks.remove(bot.id)?.cancel()
                 if (counted) computer.runFinished()
                 if (keptAlive) withContext(Dispatchers.Main) { runCatching { KeepAliveService.release(appContext) } }
