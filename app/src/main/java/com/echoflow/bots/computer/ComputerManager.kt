@@ -70,6 +70,17 @@ class ComputerManager private constructor(context: Context) {
             val project = projects.firstOrNull { it.name.equals("Default", ignoreCase = true) } ?: projects.firstOrNull()
                 ?: throw NirvanaApi.ApiException(0, null, "This key can't see any Nirvana project. Give it access to one.")
             if (store.apiKey != apiKey.trim() || store.projectId != project.id) {
+                // A computer made with the old key would keep billing unseen once we forget it,
+                // so pause it on the way out (it stays in that Nirvana account to resume or delete).
+                if (store.apiKey.isNotBlank() && store.vmId.isNotBlank()) {
+                    try {
+                        NirvanaApi(store.apiKey).pause(store.vmId)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Already paused, deleted, or the old key was revoked: nothing to stop.
+                    }
+                }
                 store.clearAll()
             }
             store.apiKey = apiKey.trim()
@@ -223,7 +234,7 @@ class ComputerManager private constructor(context: Context) {
         // 1. The VM: reuse ours, adopt one created earlier (e.g. after a reinstall), or create it.
         var vm = store.vmId.takeIf { it.isNotBlank() }?.let { id ->
             runCatching { api.sandboxVm(id) }.getOrElse { if (it is NirvanaApi.ApiException && it.status == 404) null else throw it }
-        } ?: api.sandboxVms(store.projectId).firstOrNull { it.name == VM_NAME && it.isUsable }
+        } ?: api.sandboxVms(store.projectId, VM_NAME).firstOrNull { it.name == VM_NAME && it.isUsable }
         if (vm == null) {
             _state.value = ComputerState.Working(ComputerSetup.STEPS[1], 1)
             val op = api.createSandboxVm(store.projectId, VM_NAME, store.region, idempotencyKey = "echoflow-${store.projectId}-${newToken().take(12)}")
@@ -260,7 +271,7 @@ class ComputerManager private constructor(context: Context) {
         }
         if (sandbox == null) {
             _state.value = ComputerState.Working(ComputerSetup.STEPS[2], 2)
-            sandbox = api.createSandbox(vm.id)
+            sandbox = api.createSandbox(vm.id, idempotencyKey = "echoflow-${vm.id}-${newToken().take(12)}")
             store.installedVersion = 0
             store.clearEndpoints()
         }
@@ -304,6 +315,8 @@ class ComputerManager private constructor(context: Context) {
     private fun cachedSession(): ComputerSession? {
         val now = System.currentTimeMillis() / 1000
         if (store.execdUrl.isBlank() || store.echodUrl.isBlank() || store.token.isBlank() || store.endpointsExpireAt - now < 600) return null
+        // A setup that failed part-way leaves endpoints and a token but no working desktop.
+        if (store.installedVersion != INSTALL_VERSION) return null
         return ComputerSession(ExecdClient(store.execdUrl), EchodClient(store.echodUrl, store.token))
     }
 
@@ -363,7 +376,7 @@ class ComputerManager private constructor(context: Context) {
     companion object {
         const val VM_NAME = "echoflow-computer"
         /** Bump when echod or the scripts change, so existing computers get the new files. */
-        const val INSTALL_VERSION = 2
+        const val INSTALL_VERSION = 3
 
         @Volatile private var instance: ComputerManager? = null
         fun get(context: Context): ComputerManager = instance ?: synchronized(this) {

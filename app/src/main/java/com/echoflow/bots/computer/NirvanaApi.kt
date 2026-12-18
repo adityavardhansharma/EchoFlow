@@ -58,8 +58,23 @@ class NirvanaApi(
 
     // ---- Agent Sandboxes (the VM) ----
 
-    suspend fun sandboxVms(projectId: String): List<SandboxVm> =
-        get("/v1/sandbox_vms?project_id=$projectId").items().map(::sandboxVm)
+    /** The project's Agent Sandboxes, optionally only those called [name]; follows every page. */
+    suspend fun sandboxVms(projectId: String, name: String? = null): List<SandboxVm> {
+        val out = mutableListOf<SandboxVm>()
+        var cursor: String? = null
+        repeat(MAX_PAGES) {
+            val query = buildString {
+                append("/v1/sandbox_vms?project_id=").append(projectId).append("&limit=100")
+                name?.let { append("&name=").append(java.net.URLEncoder.encode(it, "UTF-8")) }
+                cursor?.let { append("&cursor=").append(java.net.URLEncoder.encode(it, "UTF-8")) }
+            }
+            val page = get(query)
+            out += page.items().map(::sandboxVm)
+            cursor = page.optJSONObject("pagination")?.optString("next_cursor")?.takeIf { it.isNotBlank() && it != "null" }
+                ?: return out
+        }
+        return out
+    }
 
     suspend fun sandboxVm(id: String): SandboxVm = sandboxVm(get("/v1/sandbox_vms/$id"))
 
@@ -109,7 +124,16 @@ class NirvanaApi(
 
     // ---- Sandboxes (the container with the desktop) ----
 
-    suspend fun sandboxes(): List<Sandbox> = get("/v1/sandboxes?pageSize=100").items().map(::sandbox)
+    /** Every OpenSandbox container the key can see, across pages. */
+    suspend fun sandboxes(): List<Sandbox> {
+        val out = mutableListOf<Sandbox>()
+        for (page in 1..MAX_PAGES) {
+            val json = get("/v1/sandboxes?page=$page&pageSize=100")
+            out += json.items().map(::sandbox)
+            if (json.optJSONObject("pagination")?.optBoolean("hasNextPage", false) != true) break
+        }
+        return out
+    }
 
     suspend fun sandbox(id: String): Sandbox = sandbox(get("/v1/sandboxes/$id"))
 
@@ -118,14 +142,18 @@ class NirvanaApi(
      * is a tiny supervisor that (re)starts echod after every resume, since a pause stops all
      * processes but keeps files.
      */
-    suspend fun createSandbox(vmId: String, image: String = IMAGE): Sandbox {
+    /**
+     * Creates the desktop container on [vmId]. [idempotencyKey] must be new for each desktop (and
+     * reused only by retries of the same create): Nirvana replays a key's first result for 24h.
+     */
+    suspend fun createSandbox(vmId: String, idempotencyKey: String, image: String = IMAGE): Sandbox {
         val body = JSONObject()
             .put("image", JSONObject().put("uri", image))
             .put("entrypoint", JSONArray().put("/bin/sh").put("-c").put(SUPERVISOR))
             .put("resourceLimits", JSONObject().put("cpu", "2").put("memory", "3584Mi"))
             .put("metadata", JSONObject().put("echoflow", "computer"))
             .put("extensions", JSONObject().put("nirvana.sandbox_vm_id", vmId))
-        return sandbox(post("/v1/sandboxes", body, idempotencyKey = "echoflow-$vmId"))
+        return sandbox(post("/v1/sandboxes", body, idempotencyKey = idempotencyKey))
     }
 
     suspend fun deleteSandbox(id: String) { send("DELETE", "/v1/sandboxes/$id", null) }
@@ -165,6 +193,8 @@ class NirvanaApi(
 
     companion object {
         const val BASE_URL = "https://api.nirvanalabs.io"
+        /** Lists are capped here; an account with more pages than this is not one EchoFlow made. */
+        private const val MAX_PAGES = 20
         const val IMAGE = "ubuntu:24.04"
         const val USER_AGENT = "EchoFlow-Android/1.0 (bots)"
         const val SUPERVISOR = "while true; do [ -x /opt/echoflow/start.sh ] && /opt/echoflow/start.sh; sleep 20; done"
