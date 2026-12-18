@@ -263,7 +263,7 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
         var autoPause by remember { mutableIntStateOf(store.autoPauseMinutes) }
         ConnectedToggleRow(
-            options = listOf("5" to "5 min", "15" to "15 min", "60" to "1 hour", "0" to "Never"),
+            options = listOf("5" to "5m", "15" to "15m", "60" to "1h", "0" to "Never"),
             selected = autoPause.toString(),
             onSelect = { autoPause = it.toInt(); vm.setAutoPause(autoPause) },
         )

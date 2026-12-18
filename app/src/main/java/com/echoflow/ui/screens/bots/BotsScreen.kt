@@ -264,6 +264,7 @@ private fun ComputerCard(state: ComputerState, vm: BotsViewModel, onOpen: () -> 
                 Text(title, style = MaterialTheme.typography.titleMedium, color = content, fontWeight = FontWeight.SemiBold)
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = content.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            Spacer(Modifier.width(Spacing.s))
             when (state) {
                 ComputerState.Ready -> FilledTonalButton(onClick = vm::pause) { Text("Pause") }
                 is ComputerState.Paused -> FilledTonalButton(onClick = vm::resume) { Text("Start") }
