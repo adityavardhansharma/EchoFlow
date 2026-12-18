@@ -112,6 +112,9 @@ class ComputerManager private constructor(context: Context) {
                         vm.isBusy -> ComputerState.Working("Nirvana is updating your computer…", 2)
                         else -> ComputerState.Failed("Your computer is in state “${vm.status}”.")
                     }
+                    // Nirvana is mid-change: look again until it settles, so the hub doesn't sit
+                    // on the progress page with pause and delete hidden.
+                    if (vm?.isBusy == true) scope.launch { delay(5_000); if (_state.value is ComputerState.Working) refresh() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: NirvanaApi.ApiException) {
