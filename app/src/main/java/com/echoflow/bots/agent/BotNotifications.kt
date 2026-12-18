@@ -32,7 +32,10 @@ object BotNotifications {
     val openRequest: StateFlow<String?> = _openRequest.asStateFlow()
 
     fun readOpen(intent: Intent?) {
-        intent?.getStringExtra(EXTRA_OPEN_BOT_CHAT)?.let { _openRequest.value = it }
+        val chatId = intent?.getStringExtra(EXTRA_OPEN_BOT_CHAT) ?: return
+        // Consumed, so a rotation or process restore doesn't reopen the chat the person left.
+        intent.removeExtra(EXTRA_OPEN_BOT_CHAT)
+        _openRequest.value = chatId
     }
 
     fun consumeOpen() { _openRequest.value = null }

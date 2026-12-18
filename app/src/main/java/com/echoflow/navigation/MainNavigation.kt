@@ -91,6 +91,13 @@ fun MainNavigationHub(
     LaunchedEffect(botOpen) {
         val chatId = botOpen ?: return@LaunchedEffect
         activeTab = "chat"
+        // Workspaces draw above Bots; put them away so the conversation is what shows.
+        scheduleRoute = null
+        chatViewModel.closeArtifactWorkspace()
+        chatViewModel.closeArtifactsGallery()
+        chatViewModel.closeProjectsHub()
+        chatViewModel.closeResearchWorkspace()
+        chatViewModel.closeBrowserWorkspace()
         botRoute = com.echoflow.ui.screens.bots.BotRoute.Chat(chatId)
         com.echoflow.bots.agent.BotNotifications.consumeOpen()
     }

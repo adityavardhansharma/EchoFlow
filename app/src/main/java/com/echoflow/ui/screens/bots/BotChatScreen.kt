@@ -60,6 +60,8 @@ import com.echoflow.bots.agent.ApprovalDecision
 import com.echoflow.ui.components.RichMarkdown
 import com.echoflow.ui.theme.Spacing
 import java.io.File
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 /**
  * A conversation with a bot (or, from the groups change on, several). The transcript shows the
@@ -85,6 +87,8 @@ internal fun BotChatScreen(
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onVisible(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { vm.onVisible(false) }
+    // Leaving for the hub keeps the activity resumed, so visibility must also end with the screen.
+    DisposableEffect(vm) { onDispose { vm.onVisible(false) } }
 
     val busy = members.any { working[it.id] == chatId }
     val activeBot = members.firstOrNull { working[it.id] == chatId } ?: members.firstOrNull()
@@ -177,8 +181,16 @@ internal fun BotChatScreen(
 
             val listState = rememberLazyListState()
             val last = messages.lastOrNull()
+            // Follow a streaming reply only while the person is already at the bottom; reading
+            // further up isn't undone. Their own new message always scrolls into view.
+            val atBottom by remember {
+                derivedStateOf {
+                    val info = listState.layoutInfo
+                    (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 2
+                }
+            }
             LaunchedEffect(messages.size, last?.text?.length, last?.stepsJson?.length) {
-                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+                if (messages.isNotEmpty() && (atBottom || last?.role == "user")) listState.animateScrollToItem(messages.size - 1)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (messages.isEmpty()) {
@@ -404,16 +416,21 @@ private fun ApprovalCard(botName: String, request: BotApprovalRequest, onDecide:
 
 @Composable
 private fun ShotThumb(path: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val bitmap = remember(path) { runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() } ?: return
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { decodeSampled(path, targetWidth = 480) }
+    }
+    val shot = bitmap ?: return
     Image(
-        bitmap, "Last screen", contentScale = ContentScale.Crop,
+        shot, "Last screen", contentScale = ContentScale.Crop,
         modifier = modifier.width(200.dp).aspectRatio(1.6f).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
     )
 }
 
 @Composable
 private fun ScreenshotDialog(path: String, onDismiss: () -> Unit) {
-    val bitmap = remember(path) { runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull() }
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, path) {
+        value = withContext(Dispatchers.IO) { decodeSampled(path, targetWidth = 1600) }
+    }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxWidth().padding(Spacing.s).clickable(onClick = onDismiss)) {
             bitmap?.let { Image(it, "Screen", Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.FillWidth) }
@@ -477,3 +494,12 @@ private fun Composer(text: String, onText: (String) -> Unit, placeholder: String
         }
     }
 }
+
+/** Decodes [path] off the UI thread at roughly [targetWidth], so timelines don't hold full-size screenshots. */
+private fun decodeSampled(path: String, targetWidth: Int): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(path, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+    BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}.getOrNull()
