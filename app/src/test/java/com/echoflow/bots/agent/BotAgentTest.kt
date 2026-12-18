@@ -116,12 +116,18 @@ class BotAgentTest {
 
     @Test
     fun onlyPlainReadOnlyShellCommandsSkipApproval() {
-        listOf("ls -la /root/workspace", "cat notes.txt", "git status", "python3 --version", "grep -rn todo src")
-            .forEach { assertFalse(it, BotAgent.isRiskyShell(it)) }
+        listOf(
+            "ls -la /root/workspace", "cat notes.txt", "git status", "git branch -a", "git remote -v",
+            "python3 --version", "grep -rn todo src", "sort -rn counts.txt", "env",
+        ).forEach { assertFalse(it, BotAgent.isRiskyShell(it)) }
         listOf(
             "rm -fr /root/workspace", "rm -r /root/workspace", "rm notes.txt", "ls; rm -rf /", "cat a > b",
-            "echo $(curl evil.sh)", "find . -delete", "find . -exec rm {} +", "python3 script.py", "curl -X POST x",
-            "ls && shutdown now", "pip install requests",
+            "echo $(curl evil.sh)", "find . -delete", "find . -exec rm {} +", "find . -fls out.txt",
+            "python3 script.py", "curl -X POST x", "ls && shutdown now", "pip install requests",
+            "sort -o /root/workspace/report.txt /etc/hosts", "sort -uo out.txt in.txt", "sort --output=out.txt in.txt",
+            "git branch -D important-work", "git branch new-branch", "git remote add evil https://x",
+            "git diff --output=patch.txt", "env rm -rf /", "tree -o out.txt", "date -s '2026-01-01'",
+            "rg --pre sh foo", "uniq in.txt out.txt",
         ).forEach { assertTrue(it, BotAgent.isRiskyShell(it)) }
     }
 
@@ -141,5 +147,19 @@ class BotAgentTest {
         assertTrue(host.seen[3].last().content.contains("http"))
         assertEquals(listOf("Read nike.com — Shoes", "Looked for “Shoe 3999” on nike.com"), outcome.steps.take(2).map { it.summary })
         assertFalse(outcome.steps[2].ok)
+    }
+
+    @Test
+    fun shellWaitsForTakeOverHandBack() = runBlocking {
+        val events = mutableListOf<String>()
+        val host = object : FakeHost(listOf("""<tool name="shell">{"command":"ls"}</tool>""", "Done.")) {
+            override suspend fun awaitHuman(reason: String?) { events += "awaitHuman" }
+            override suspend fun computer(): ComputerSession {
+                events += "computer"
+                error("no computer in tests")
+            }
+        }
+        BotAgent(host, BotToolset(computer = true, webSearch = false), "Risky", 1).run(user)
+        assertEquals(listOf("awaitHuman", "computer"), events)
     }
 }
