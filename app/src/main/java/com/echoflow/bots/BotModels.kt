@@ -119,7 +119,7 @@ enum class BotShape { Cookie, Clover, Flower, Sunny, Pill, Gem, Burst, Heart, Ar
 enum class BotTone { Primary, Secondary, Tertiary, Error }
 
 enum class BotApproval(val label: String, val description: String) {
-    Always("Ask every time", "Ask before any action on the computer or the shell."),
+    Always("Ask every time", "Ask before any action in the browser, on the computer or in the shell."),
     Risky("Ask for risky actions", "Ask before purchases, sending, posting, deleting or signing in."),
     Never("Work freely", "Never ask. Best for research bots on a disposable computer."),
 }
