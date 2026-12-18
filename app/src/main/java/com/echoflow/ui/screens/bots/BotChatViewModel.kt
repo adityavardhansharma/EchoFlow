@@ -32,6 +32,7 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
         else combine(c.botIds.map { repository.bots.observe(it) }.ifEmpty { listOf(flowOf(null)) }) { it.filterNotNull() }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val working: StateFlow<Map<String, String>> = runtime.working
+    val busyChats: StateFlow<Set<String>> = runtime.busyChats
     val takeovers: StateFlow<Map<String, String?>> = runtime.takeovers
     /** This conversation's cloud browser while it's open. */
     val browser: StateFlow<BotBrowsers.Live?> = runtime.browsers.live.map { it[chatId] }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -42,7 +43,7 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
         if (visible) viewModelScope.launch { repository.chats.markRead(chatId) }
     }
 
-    fun send(text: String) = runtime.send(chatId, text)
+    fun send(text: String): Boolean = runtime.send(chatId, text)
     fun stop() = runtime.stop(chatId)
     fun decide(messageId: String, decision: ApprovalDecision) = runtime.decide(messageId, decision)
     fun takeOver(botId: String) = runtime.takeOver(botId)

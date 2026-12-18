@@ -8,11 +8,17 @@ import org.junit.Test
 class PageTextTest {
     @Test
     fun cleanDropsImagesEmptyLinksAndTrackingQueries() {
-        val md = "![logo](https://x.com/a.png)\n[](https://x.com)\n\n\n\n[Pegasus](https://nike.com/t/pegasus?" +
-            "a=1".repeat(30) + ") [js](javascript:void(0)\n"
+        val sig = "token=" + "a".repeat(80)
+        val md = "![logo](https://x.com/a.png)\n[](https://x.com)\n\n\n\n" +
+            "[Pegasus](https://nike.com/t/pegasus?utm_source=ads&fbclid=123456) " +
+            "[Signed](https://shop.example.com/item?$sig&utm_medium=email#details) " +
+            "[js](javascript:void(0))\n"
         val out = PageText.clean(md)
         assertFalse(out.contains("logo"))
         assertTrue(out, out.contains("[Pegasus](https://nike.com/t/pegasus)"))
+        assertTrue(out, out.contains("[Signed](https://shop.example.com/item?$sig#details)"))
+        assertFalse(out.contains("utm_"))
+        assertFalse(out.contains("fbclid"))
         assertFalse(out.contains("\n\n\n"))
     }
 
@@ -44,6 +50,20 @@ class PageTextTest {
         assertTrue(empty.contains("no readable text"))
         val error = PageText.render(WebPage("https://a.com/x", "Not found", "Sorry", status = 404))
         assertTrue(error.contains("HTTP 404"))
+    }
+
+    @Test
+    fun findPreservesPositionsWithLengthChangingUnicodeAndFlagsTruncatedResults() {
+        val prefix = "İ".repeat(600) + "\n\n"
+        val text = prefix + "Target deal costs \$99"
+        val excerpts = PageText.find(text, "target deal", size = 1_000)
+        assertEquals(1, excerpts.size)
+        assertTrue(excerpts.single(), excerpts.single().contains("Target deal costs \$99"))
+
+        val many = (1..12).joinToString("\n\n") { "Match $it " + "x".repeat(600) }
+        val rendered = PageText.render(WebPage("https://a.com", "Many", many), find = "Match")
+        assertTrue(rendered, rendered.contains("more matches may exist"))
+        assertTrue(rendered, rendered.contains("\"part\""))
     }
 
     @Test

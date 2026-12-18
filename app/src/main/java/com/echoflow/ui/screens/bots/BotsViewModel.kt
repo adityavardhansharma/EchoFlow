@@ -71,7 +71,10 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
 
     fun save(bot: Bot, then: (Bot) -> Unit = {}) = launch { then(repository.save(bot)) }
 
-    fun delete(botId: String) = launch { repository.delete(botId) }
+    fun delete(botId: String) = launch {
+        runtime.stopBotAndJoin(botId)
+        repository.delete(botId)
+    }
 
     /** Opens [bot]'s own conversation, creating it the first time. */
     fun openDirect(bot: Bot, open: (String) -> Unit) = launch { open(repository.directChat(bot.id).id) }

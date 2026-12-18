@@ -86,6 +86,7 @@ internal fun BotChatScreen(
     val messages by vm.messages.collectAsState()
     val members by vm.members.collectAsState()
     val working by vm.working.collectAsState()
+    val busyChats by vm.busyChats.collectAsState()
     val takeovers by vm.takeovers.collectAsState()
     val liveBrowser by vm.browser.collectAsState()
     val browserAsks by vm.browserAsks.collectAsState()
@@ -97,8 +98,9 @@ internal fun BotChatScreen(
     // Leaving for the hub keeps the activity resumed, so visibility must also end with the screen.
     DisposableEffect(vm) { onDispose { vm.onVisible(false) } }
 
-    val busy = members.any { working[it.id] == chatId }
-    val activeBot = members.firstOrNull { working[it.id] == chatId } ?: members.firstOrNull()
+    val workingBot = members.firstOrNull { working[it.id] == chatId }
+    val busy = chatId in busyChats || workingBot != null
+    val activeBot = workingBot ?: members.firstOrNull()
     var screenBotId by rememberSaveable { mutableStateOf<String?>(null) }
     val screenBot = members.firstOrNull { it.id == screenBotId } ?: activeBot
     var screenOpen by rememberSaveable { mutableStateOf(false) }
@@ -109,7 +111,7 @@ internal fun BotChatScreen(
 
     // The screen docks itself while a computer bot works, and on a take-over request.
     val usesScreen = members.any { it.useComputer }
-    LaunchedEffect(busy) { if (busy && activeBot?.useComputer == true) screenOpen = true }
+    LaunchedEffect(workingBot?.id) { if (workingBot?.useComputer == true) screenOpen = true }
     val askingBot = members.firstOrNull { takeovers[it.id] != null }
     LaunchedEffect(askingBot?.id, askingBot?.id in browserAsks) {
         if (askingBot == null) return@LaunchedEffect
@@ -146,7 +148,8 @@ internal fun BotChatScreen(
     val title = if (isGroup) chat?.title.orEmpty() else members.firstOrNull()?.name.orEmpty()
     val subtitle = when {
         askingBot != null -> "${askingBot.name} needs you"
-        busy -> "${activeBot?.name ?: "Bot"} is working…"
+        workingBot != null -> "${workingBot.name} is working…"
+        busy -> "Waiting for ${activeBot?.name ?: "bot"}…"
         isGroup -> members.joinToString { it.name }
         else -> members.firstOrNull()?.let { botTools(it) }.orEmpty()
     }
@@ -268,7 +271,7 @@ internal fun BotChatScreen(
                 text = input, onText = { input = it },
                 placeholder = if (isGroup) "Message the group · @name to ask one bot" else "Ask ${members.firstOrNull()?.name ?: "your bot"} to do something…",
                 busy = busy,
-                onSend = { vm.send(input); input = "" },
+                onSend = { if (vm.send(input)) input = "" },
                 onStop = vm::stop,
             )
         }
