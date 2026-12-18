@@ -9,6 +9,9 @@ import com.echoflow.bots.BotRepository
 import com.echoflow.bots.BotStep
 import com.echoflow.bots.computer.ComputerManager
 import com.echoflow.bots.computer.ComputerSession
+import com.echoflow.bots.web.FirecrawlWeb
+import com.echoflow.bots.web.WebPage
+import com.echoflow.data.SettingsRepository
 import com.echoflow.data.ChatMessage
 import com.echoflow.data.KeepAliveService
 import com.echoflow.data.ScheduleModelRunner
@@ -43,6 +46,9 @@ class BotRuntime private constructor(context: Context) {
     val repository = BotRepository(appContext)
     private val computer = ComputerManager.get(appContext)
     private val runner = ScheduleModelRunner(appContext)
+    private val settings = SettingsRepository(appContext)
+    /** Light web access; uses the Firecrawl key from Settings → Web search when there is one. */
+    private val web = FirecrawlWeb({ settings.getSearchApiKeyDirect("firecrawl") })
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalDecision>>()
@@ -175,17 +181,18 @@ class BotRuntime private constructor(context: Context) {
             started = true
             withContext(Dispatchers.Main) { keptAlive = runCatching { KeepAliveService.acquire(appContext, "${bot.name} is working…") }.isSuccess }
             if (usesComputer) { computer.runStarted(); counted = true }
-            val web = runner.webAccess(bot.modelId)
+            val access = runner.webAccess(bot.modelId)
             val tools = BotToolset(
                 computer = usesComputer,
-                webSearch = bot.useWeb && web is ScheduleWebAccess.Client,
+                webSearch = bot.useWeb && access is ScheduleWebAccess.Client,
+                readPage = bot.useWeb,
                 teammates = if (chat.isGroup) members.filter { it.id != bot.id }.map { it.name } else emptyList(),
             )
             val system = BotPrompts.system(bot, tools, groupTitle = chat.title.takeIf { chat.isGroup })
             val history = history(bot, members, repository.messages.list(chat.id).filter { it.id != messageId })
             val host = object : BotRunHost {
                 override fun complete(history: List<ChatMessage>): Flow<String> =
-                    runner.stream(bot.modelId, history, system, serverWebSearch = bot.useWeb && web is ScheduleWebAccess.Server)
+                    runner.stream(bot.modelId, history, system, serverWebSearch = bot.useWeb && access is ScheduleWebAccess.Server)
 
                 override suspend fun computer(): ComputerSession {
                     if (!usesComputer) error("This bot has no computer.")
@@ -193,11 +200,13 @@ class BotRuntime private constructor(context: Context) {
                 }
 
                 override suspend fun webSearch(query: String): String {
-                    val provider = (web as? ScheduleWebAccess.Client)?.provider ?: return "Web search isn't set up."
+                    val provider = (access as? ScheduleWebAccess.Client)?.provider ?: return "Web search isn't set up."
                     val results = runner.search(provider, query).take(6)
                     if (results.isEmpty()) return "No results."
                     return results.joinToString("\n\n") { "${it.title}\n${it.url}\n${it.snippet.orEmpty().take(400)}" }
                 }
+
+                override suspend fun readPage(url: String): WebPage = web.read(url)
 
                 override suspend fun remember(fact: String) {
                     val current = repository.bots.get(bot.id)?.memory.orEmpty()

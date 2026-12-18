@@ -4,6 +4,8 @@ import com.echoflow.bots.BotApprovalRequest
 import com.echoflow.bots.BotStep
 import com.echoflow.bots.computer.ComputerSession
 import com.echoflow.bots.computer.EchodClient
+import com.echoflow.bots.web.PageText
+import com.echoflow.bots.web.WebPage
 import com.echoflow.data.ChatMessage
 import com.echoflow.data.ScheduleModelRunner
 import com.echoflow.data.ScheduleToolProtocol
@@ -23,6 +25,8 @@ interface BotRunHost {
     fun complete(history: List<ChatMessage>): Flow<String>
     suspend fun computer(): ComputerSession
     suspend fun webSearch(query: String): String
+    /** Reads a web page as text, without a browser. */
+    suspend fun readPage(url: String): WebPage
     suspend fun remember(fact: String)
     suspend fun handOff(botName: String, message: String): String
     /** Suspends until the person allows or denies [request]. */
@@ -53,6 +57,8 @@ class BotAgent(
 
     private val steps = mutableListOf<BotStep>()
     private var allowAll = false
+    /** Pages read this run, so reading part 2 (or a find) doesn't fetch and bill the page again. */
+    private val pages = mutableMapOf<String, WebPage>()
 
     suspend fun run(history: List<ChatMessage>): Outcome {
         val working = history.toMutableList()
@@ -115,6 +121,7 @@ class BotAgent(
                     record("web_search", "Searched “${query.take(60)}”")
                     Result(host.webSearch(query))
                 }
+                "read_page" -> if (!tools.readPage) unavailable(call.name) else readPage(args)
                 "remember" -> {
                     val fact = args.optString("fact").trim()
                     if (fact.isBlank()) return fail("remember", "Nothing to remember", "fact is required")
@@ -168,6 +175,21 @@ class BotAgent(
             if (screen.jpeg == null) append(" No screenshot was captured.")
         }
         return Result(note, saveShot(screen))
+    }
+
+    private suspend fun readPage(args: JSONObject): Result {
+        val url = args.optString("url").trim()
+        if (!PageText.isWebUrl(url)) return fail("read_page", "Can't read “${url.take(40)}”", "url must be a full http:// or https:// address.")
+        val part = args.optInt("part", 1)
+        val find = args.optString("find").trim().ifEmpty { null }
+        val page = pages[url] ?: host.readPage(url).also { pages[url] = it }
+        val site = PageText.site(page.url)
+        record("read_page", when {
+            find != null -> "Looked for “${find.take(40)}” on $site"
+            part > 1 -> "Read more of $site (part $part)"
+            else -> "Read $site" + page.title.takeIf { it.isNotBlank() }?.let { " — ${it.take(60)}" }.orEmpty()
+        }, ok = page.status < 400)
+        return Result(PageText.render(page, part, find))
     }
 
     private suspend fun shell(args: JSONObject): Result {
