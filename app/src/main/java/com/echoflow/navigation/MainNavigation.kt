@@ -59,13 +59,14 @@ private val BotRouteSaver = Saver<com.echoflow.ui.screens.bots.BotRoute?, String
             null -> "none"
             com.echoflow.ui.screens.bots.BotRoute.Home -> "home"
             com.echoflow.ui.screens.bots.BotRoute.Computer -> "computer"
+            is com.echoflow.ui.screens.bots.BotRoute.Chat -> "chat:" + route.chatId
         }
     },
     restore = { saved ->
         when (saved) {
             "home" -> com.echoflow.ui.screens.bots.BotRoute.Home
             "computer" -> com.echoflow.ui.screens.bots.BotRoute.Computer
-            else -> null
+            else -> if (saved.startsWith("chat:")) com.echoflow.ui.screens.bots.BotRoute.Chat(saved.removePrefix("chat:")) else null
         }
     },
 )
@@ -85,6 +86,14 @@ fun MainNavigationHub(
     var activeTab by rememberSaveable { mutableStateOf("chat") }
     var scheduleRoute by rememberSaveable(stateSaver = ScheduleRouteSaver) { mutableStateOf<ScheduleRoute?>(null) }
     var botRoute by rememberSaveable(stateSaver = BotRouteSaver) { mutableStateOf<com.echoflow.ui.screens.bots.BotRoute?>(null) }
+    // A bot notification opens that bot conversation over whatever is showing.
+    val botOpen by com.echoflow.bots.agent.BotNotifications.openRequest.collectAsState()
+    LaunchedEffect(botOpen) {
+        val chatId = botOpen ?: return@LaunchedEffect
+        activeTab = "chat"
+        botRoute = com.echoflow.ui.screens.bots.BotRoute.Chat(chatId)
+        com.echoflow.bots.agent.BotNotifications.consumeOpen()
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scheduleManager = remember(context) { ScheduleManager(context.applicationContext) }
     val scope = rememberCoroutineScope()

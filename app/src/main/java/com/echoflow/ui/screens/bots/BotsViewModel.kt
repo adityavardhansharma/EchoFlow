@@ -24,6 +24,9 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
     val bots: StateFlow<List<Bot>?> = repository.observeBots().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val chats: StateFlow<List<BotChat>> = repository.observeChats().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val computerState: StateFlow<ComputerState> = computer.state
+    private val runtime = com.echoflow.bots.agent.BotRuntime.get(application)
+    val working: StateFlow<Map<String, String>> = runtime.working
+    val takeovers: StateFlow<Map<String, String?>> = runtime.takeovers
 
     private val _message = MutableStateFlow<String?>(null)
     /** A one-off notice for the snackbar (save failed, computer deleted…). */
@@ -37,6 +40,14 @@ class BotsViewModel(application: Application) : AndroidViewModel(application) {
     fun save(bot: Bot, then: (Bot) -> Unit = {}) = launch { then(repository.save(bot)) }
 
     fun delete(botId: String) = launch { repository.delete(botId) }
+
+    /** Opens [bot]'s own conversation, creating it the first time. */
+    fun openDirect(bot: Bot, open: (String) -> Unit) = launch { open(repository.directChat(bot.id).id) }
+
+    fun createAndOpen(bot: Bot, open: (String) -> Unit) = launch {
+        val saved = repository.save(bot)
+        open(repository.directChat(saved.id).id)
+    }
 
     fun togglePin(bot: Bot) = launch {
         repository.save(bot.copy(pinned = !bot.pinned))

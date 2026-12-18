@@ -24,6 +24,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.key
@@ -50,6 +52,7 @@ import java.util.UUID
 sealed interface BotRoute {
     data object Home : BotRoute
     data object Computer : BotRoute
+    data class Chat(val chatId: String) : BotRoute
 }
 
 /**
@@ -69,6 +72,16 @@ fun BotsScreen(
     })
     val models = rememberBotModels(settingsViewModel)
     val selectedModel by settingsViewModel.selectedModel.collectAsState()
+    var editingFromChat by remember { mutableStateOf<Bot?>(null) }
+    editingFromChat?.let { bot ->
+        BotEditorSheet(
+            initial = bot, defaultModel = selectedModel,
+            models = models.cloud, localModels = models.local, onManageModels = onManageModels,
+            onSave = { vm.save(it); editingFromChat = null },
+            onDelete = { vm.delete(it.id); editingFromChat = null; onRouteChange(BotRoute.Home) },
+            onDismiss = { editingFromChat = null },
+        )
+    }
 
     val back = {
         when (route) {
@@ -92,8 +105,10 @@ fun BotsScreen(
                 vm = vm, models = models, defaultModel = selectedModel,
                 onBack = back, onManageModels = onManageModels,
                 onOpenComputer = { onRouteChange(BotRoute.Computer) },
+                onOpenChat = { onRouteChange(BotRoute.Chat(it)) },
             )
             BotRoute.Computer -> ComputerScreen(vm = vm, onBack = back)
+            is BotRoute.Chat -> BotChatScreen(chatId = current.chatId, onBack = back, onEditBot = { editingFromChat = it })
         }
     }
 }
@@ -127,8 +142,12 @@ private fun BotsHome(
     onBack: () -> Unit,
     onManageModels: () -> Unit,
     onOpenComputer: () -> Unit,
+    onOpenChat: (String) -> Unit,
 ) {
     val bots by vm.bots.collectAsState()
+    val chats by vm.chats.collectAsState()
+    val working by vm.working.collectAsState()
+    val takeovers by vm.takeovers.collectAsState()
     val computer by vm.computerState.collectAsState()
     val notice by vm.message.collectAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -136,6 +155,7 @@ private fun BotsHome(
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     val editing = editingId?.let { id -> bots?.firstOrNull { it.id == id } }
+    var menuFor by remember { mutableStateOf<String?>(null) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val listState = rememberLazyListState()
     val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
@@ -146,7 +166,10 @@ private fun BotsHome(
         BotEditorSheet(
             initial = editing, defaultModel = defaultModel,
             models = models.cloud, localModels = models.local, onManageModels = onManageModels,
-            onSave = { bot -> vm.save(bot); creating = false; editingId = null },
+            onSave = { bot ->
+                if (creating) vm.createAndOpen(bot, onOpenChat) else vm.save(bot)
+                creating = false; editingId = null
+            },
             onDelete = { bot -> vm.delete(bot.id); editingId = null },
             onDismiss = { creating = false; editingId = null },
         )
@@ -194,21 +217,45 @@ private fun BotsHome(
             if (list != null && list.isEmpty()) {
                 item(key = "first") {
                     FirstBots(onTemplate = { template ->
-                        vm.save(Bot(
+                        vm.createAndOpen(Bot(
                             id = UUID.randomUUID().toString(), name = template.name, job = template.job,
                             shape = template.shape.name, tone = template.tone.name, modelId = defaultModel,
                             useComputer = template.useComputer, approval = template.approval.name,
-                        ))
+                        ), onOpenChat)
                     }, onBlank = { creating = true })
                 }
             }
             if (!list.isNullOrEmpty()) {
                 item(key = "bots-label") { SectionLabel("Your bots") }
                 items(list, key = { it.id }) { bot ->
+                    val direct = chats.firstOrNull { !it.isGroup && it.botIds == listOf(bot.id) }
+                    val busy = working.containsKey(bot.id)
                     BotRow(
                         bot = bot,
-                        onOpen = { editingId = bot.id },
-                        onLongPress = { vm.togglePin(bot) },
+                        onOpen = { vm.openDirect(bot, onOpenChat) },
+                        onLongPress = { menuFor = bot.id },
+                        subtitle = when {
+                            takeovers[bot.id] != null -> "Needs you"
+                            busy -> "Working…"
+                            direct != null && direct.preview.isNotBlank() -> direct.preview
+                            else -> null
+                        },
+                        working = busy,
+                        attention = takeovers.containsKey(bot.id) || direct?.unread == true,
+                        menu = {
+                            DropdownMenu(expanded = menuFor == bot.id, onDismissRequest = { menuFor = null }) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit bot") },
+                                    leadingIcon = { Icon(Icons.Outlined.Edit, null) },
+                                    onClick = { menuFor = null; editingId = bot.id },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (bot.pinned) "Unpin" else "Pin to top") },
+                                    leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
+                                    onClick = { menuFor = null; vm.togglePin(bot) },
+                                )
+                            }
+                        },
                         modifier = Modifier.animateItem(),
                     )
                 }
@@ -289,10 +336,12 @@ internal fun BotRow(
     subtitle: String? = null,
     working: Boolean = false,
     attention: Boolean = false,
-) {
+    longPressLabel: String = "More options",
+    menu: @Composable () -> Unit = {},
+) = Box(modifier) {
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-            .combinedClickable(onClick = onOpen, onLongClick = onLongPress, onLongClickLabel = if (bot.pinned) "Unpin" else "Pin to top")
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress, onLongClickLabel = longPressLabel)
             .padding(horizontal = Spacing.s, vertical = Spacing.m)
             .testTag("bot_row_${bot.name}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -314,6 +363,7 @@ internal fun BotRow(
             )
         }
     }
+    menu()
 }
 
 @Composable
