@@ -513,8 +513,11 @@ private fun Composer(text: String, onText: (String) -> Unit, placeholder: String
             .padding(horizontal = Spacing.base, vertical = Spacing.m),
         verticalAlignment = Alignment.Bottom,
     ) {
+        // Text set from outside (a suggestion, an @mention) puts the cursor at the end, not where it was.
+        var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))) }
+        if (field.text != text) field = androidx.compose.ui.text.input.TextFieldValue(text, androidx.compose.ui.text.TextRange(text.length))
         TextField(
-            value = text, onValueChange = onText,
+            value = field, onValueChange = { field = it; onText(it.text) },
             placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             maxLines = 6, shape = RoundedCornerShape(28.dp),
             colors = TextFieldDefaults.colors(
