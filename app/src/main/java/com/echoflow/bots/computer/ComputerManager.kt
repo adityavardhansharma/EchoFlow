@@ -22,7 +22,7 @@ import kotlinx.coroutines.sync.withLock
 
 /** What the bot computer is doing, as the Bots hub shows it. */
 sealed interface ComputerState {
-    /** No Nirvana key yet. */
+    /** No computer connected yet. */
     data object NotConnected : ComputerState
     /** Connected, state not read yet (app just started). */
     data object Unknown : ComputerState
@@ -39,13 +39,18 @@ object ComputerSetup {
 }
 
 /** A ready computer: the clients a bot uses, valid until the endpoints expire. */
-data class ComputerSession(val shell: ExecdClient, val desktop: EchodClient)
+data class ComputerSession(val shell: ComputerShell, val desktop: EchodClient) {
+    companion object {
+        /** Where bots work on the computer, whichever cloud it's on. */
+        const val WORKSPACE = "/root/workspace"
+    }
+}
 
 /**
- * Owns the person's bot computer on Nirvana — one Agent Sandbox VM with one desktop container
- * that every bot shares (each on its own display). Process-wide: the Bots hub, every bot run and
- * the idle worker see the same state, and one [mutex] serialises lifecycle changes so a resume
- * and a pause can never race.
+ * Owns the person's bot computer on whichever cloud they connected ([ComputerProvider]): one
+ * machine with one desktop that every bot shares (each on its own display). Process-wide: the Bots
+ * hub, every bot run and the idle worker see the same state, and one [mutex] serialises lifecycle
+ * changes so a resume and a pause can never race.
  */
 class ComputerManager private constructor(context: Context) {
     private val appContext = context.applicationContext
@@ -59,42 +64,61 @@ class ComputerManager private constructor(context: Context) {
     private val runs = AtomicInteger(0)
     val activeRuns: Int get() = runs.get()
 
-    private fun api() = NirvanaApi(store.apiKey)
+    /** The cloud the computer runs on, or null before one is connected. */
+    fun provider(): ComputerProvider? = when (store.kind) {
+        ComputerKind.Nirvana -> NirvanaComputer(store)
+        ComputerKind.Docker -> null
+        null -> null
+    }
 
-    /** Validates [apiKey], remembers it, and sets the computer up end to end. */
-    suspend fun connect(apiKey: String, region: String = NirvanaApi.REGIONS.first()) = mutex.withLock {
+    private fun requireProvider(): ComputerProvider =
+        provider()?.takeIf { store.isConnected } ?: throw IllegalStateException("Connect a computer in Bots → Computer first.")
+
+    /** Validates a Nirvana [apiKey], remembers it, and sets the computer up end to end. */
+    suspend fun connect(apiKey: String, region: String = NirvanaApi.REGIONS.first()) = connectWith(ComputerKind.Nirvana) {
+        val key = apiKey.trim()
+        val project = NirvanaComputer.check(key)
+        val same = store.kind == ComputerKind.Nirvana && store.apiKey == key && store.projectId == project.id
+        if (!same) leaveCurrent()
+        store.kind = ComputerKind.Nirvana
+        store.apiKey = key
+        store.projectId = project.id
+        store.region = region
+        NirvanaApi(key).costQuote(project.id, region)?.let {
+            store.runningPerHour = it.runningPerHour.toFloat(); store.pausedPerHour = it.pausedPerHour.toFloat()
+        }
+    }
+
+    /** Checks and saves a provider's credentials ([save]), then sets the computer up. */
+    private suspend fun connectWith(kind: ComputerKind, save: suspend () -> Unit) = mutex.withLock {
         try {
             _state.value = ComputerState.Working(ComputerSetup.STEPS[0], 0)
-            val api = NirvanaApi(apiKey.trim())
-            val projects = api.projects()
-            val project = projects.firstOrNull { it.name.equals("Default", ignoreCase = true) } ?: projects.firstOrNull()
-                ?: throw NirvanaApi.ApiException(0, null, "This key can't see any Nirvana project. Give it access to one.")
-            if (store.apiKey != apiKey.trim() || store.projectId != project.id) {
-                // A computer made with the old key would keep billing unseen once we forget it,
-                // so pause it on the way out (it stays in that Nirvana account to resume or delete).
-                if (store.apiKey.isNotBlank() && store.vmId.isNotBlank()) {
-                    try {
-                        NirvanaApi(store.apiKey).pause(store.vmId)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // Already paused, deleted, or the old key was revoked: nothing to stop.
-                    }
-                }
-                store.clearAll()
-            }
-            store.apiKey = apiKey.trim()
-            store.projectId = project.id
-            store.region = region
-            api.costQuote(project.id, region)?.let {
-                store.runningPerHour = it.runningPerHour.toFloat(); store.pausedPerHour = it.pausedPerHour.toFloat()
-            }
+            save()
+            check(store.kind == kind)
             provisionLocked()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             fail(e)
         }
+    }
+
+    /**
+     * Forgets the current computer before switching key or cloud. A computer left running would
+     * keep billing unseen once we forget it, so it's asked to pause on the way out (it stays in
+     * that account to resume or delete).
+     */
+    private suspend fun leaveCurrent() {
+        provider()?.takeIf { store.isConnected }?.let { old ->
+            try {
+                old.pause(wait = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Already paused, deleted, or the old key was revoked: nothing to stop.
+            }
+        }
+        store.clearAll()
     }
 
     /** Reads the computer's real state (the Bots hub calls this when it opens). */
@@ -104,28 +128,36 @@ class ComputerManager private constructor(context: Context) {
         scope.launch {
             mutex.withLock {
                 try {
-                    val vm = store.vmId.takeIf { it.isNotBlank() }?.let { api().sandboxVm(it) }
-                    _state.value = when {
-                        vm == null -> ComputerState.Failed("Your computer isn't set up yet.")
-                        vm.isPaused -> ComputerState.Paused(vm.powerState == "powered_off")
-                        vm.isRunning -> ComputerState.Ready
-                        vm.isBusy -> ComputerState.Working("Nirvana is updating your computer…", 2)
-                        else -> ComputerState.Failed("Your computer is in state “${vm.status}”.")
+                    val status = requireProvider().status()
+                    _state.value = when (status) {
+                        MachineStatus.Missing -> missing()
+                        is MachineStatus.Paused -> ComputerState.Paused(status.poweredOff)
+                        MachineStatus.Running -> ComputerState.Ready
+                        is MachineStatus.Busy -> ComputerState.Working(status.label, 2, pausing = status.pausing)
+                        is MachineStatus.Broken -> ComputerState.Failed("Your computer is in state “${status.state}”.")
                     }
-                    // Nirvana is mid-change: look again until it settles, so the hub doesn't sit
-                    // on the progress page with pause and delete hidden.
-                    if (vm?.isBusy == true) scope.launch { delay(5_000); if (_state.value is ComputerState.Working) refresh() }
+                    // Mid-change: look again until it settles, so the hub doesn't sit on the
+                    // progress page with pause and delete hidden.
+                    if (status is MachineStatus.Busy) scope.launch { delay(5_000); if (_state.value is ComputerState.Working) refresh() }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: NirvanaApi.ApiException) {
-                    if (e.status == 404) { store.vmId = ""; store.sandboxId = "" }
-                    fail(e)
                 } catch (e: Exception) {
                     // Offline: keep whatever the hub showed last rather than flashing an error.
-                    if (_state.value is ComputerState.Unknown) fail(e)
+                    if (_state.value is ComputerState.Unknown || e is NirvanaApi.ApiException) fail(e)
                 }
             }
         }
+    }
+
+    /** The machine is gone (deleted in the provider's dashboard, or never finished): say so plainly. */
+    private fun missing(): ComputerState {
+        val hadOne = store.installedVersion > 0
+        provider()?.forgetMachine()
+        store.installedVersion = 0
+        return ComputerState.Failed(
+            if (hadOne) "Your computer was deleted outside EchoFlow. Set it up again to get a fresh one."
+            else "Your computer isn't set up yet.",
+        )
     }
 
     /**
@@ -133,12 +165,12 @@ class ComputerManager private constructor(context: Context) {
      * call this before every task, so a paused computer simply wakes up when there's work.
      */
     suspend fun session(): ComputerSession = mutex.withLock {
-        if (!store.isConnected) throw IllegalStateException("Connect a Nirvana key in Bots → Computer first.")
+        requireProvider()
         val idleMs = System.currentTimeMillis() - store.lastUsedAt
         touch()
         val cached = cachedSession()
-        // The computer may have been paused or deleted outside the app (Nirvana dashboard, another
-        // device), so a session unused for a while is checked before it is handed out.
+        // The computer may have been paused or deleted outside the app (the provider's dashboard,
+        // another device), so a session unused for a while is checked before it is handed out.
         if (_state.value is ComputerState.Ready && cached != null && (idleMs < 120_000 || cached.desktop.healthy())) {
             return@withLock cached
         }
@@ -156,15 +188,15 @@ class ComputerManager private constructor(context: Context) {
     fun peekSession(): ComputerSession? = if (_state.value is ComputerState.Ready) cachedSession() else null
 
     /**
-     * Like [peekSession], but renews the signed endpoints when they're about to expire, so a
-     * live view left open for a day keeps working. Never wakes a paused computer.
+     * Like [peekSession], but renews endpoints that are about to expire, so a live view left open
+     * for a day keeps working. Never wakes a paused computer.
      */
     suspend fun liveSession(): ComputerSession? {
         if (_state.value !is ComputerState.Ready) return null
         cachedSession()?.let { return it }
         return mutex.withLock {
             try {
-                ensureEndpoints(api()); cachedSession()
+                provider()?.ensureEndpoints(); cachedSession()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -189,11 +221,10 @@ class ComputerManager private constructor(context: Context) {
     suspend fun pause() = mutex.withLock { pauseLocked() }
 
     private suspend fun pauseLocked() {
-        val vmId = store.vmId.takeIf { it.isNotBlank() } ?: return
+        val provider = provider() ?: return
         try {
             _state.value = ComputerState.Working("Pausing…", pausing = true)
-            val api = api()
-            api.await(api.pause(vmId))
+            provider.pause(wait = true)
             _state.value = ComputerState.Paused(poweredOff = false)
         } catch (e: CancellationException) {
             throw e
@@ -213,26 +244,21 @@ class ComputerManager private constructor(context: Context) {
     }
 
     /**
-     * Forgets the key. With [deleteComputer] the computer (and its disk) is deleted on Nirvana
-     * first; otherwise it is paused, since nothing here will pause it once the key is gone.
+     * Forgets the key. With [deleteComputer] the computer (and its disk) is deleted first;
+     * otherwise it is paused, since nothing here will pause it once the key is gone.
      * Returns false when that failed — the key is then kept so the person can try again.
      */
     suspend fun disconnect(deleteComputer: Boolean): Boolean = mutex.withLock {
         try {
-            if (!deleteComputer && store.vmId.isNotBlank()) {
-                _state.value = ComputerState.Working("Pausing your computer…", pausing = true)
-                val api = api()
-                runCatching { if (api.sandboxVm(store.vmId).isRunning) api.await(api.pause(store.vmId)) }
-                    .onFailure { if (it is CancellationException || it !is NirvanaApi.ApiException || it.status != 404) throw it }
-            }
-            if (deleteComputer && store.vmId.isNotBlank()) {
-                _state.value = ComputerState.Working("Deleting your computer…", pausing = true)
-                val api = api()
-                runCatching {
-                    val vm = api.sandboxVm(store.vmId)
-                    if (vm.isBusy) delay(5_000)
-                    api.await(api.deleteSandboxVm(store.vmId))
-                }.onFailure { if (it !is NirvanaApi.ApiException || it.status != 404) throw it }
+            val provider = provider()?.takeIf { store.isConnected }
+            if (provider != null) {
+                if (deleteComputer) {
+                    _state.value = ComputerState.Working("Deleting your computer…", pausing = true)
+                    provider.delete()
+                } else {
+                    _state.value = ComputerState.Working("Pausing your computer…", pausing = true)
+                    if (provider.status() == MachineStatus.Running) provider.pause(wait = true)
+                }
             }
             store.clearAll()
             WorkManager.getInstance(appContext).cancelUniqueWork(ComputerIdleWorker.NAME)
@@ -267,11 +293,11 @@ class ComputerManager private constructor(context: Context) {
      */
     suspend fun pauseIfIdle(): Boolean = mutex.withLock {
         val minutes = store.autoPauseMinutes
-        if (minutes <= 0 || activeRuns > 0 || !store.isConnected || store.vmId.isBlank()) return@withLock false
+        val provider = provider()
+        if (minutes <= 0 || activeRuns > 0 || !store.isConnected || provider == null) return@withLock false
         val idleFor = System.currentTimeMillis() - store.lastUsedAt
         if (idleFor < TimeUnit.MINUTES.toMillis(minutes.toLong()) - 30_000) { scheduleIdlePause(); return@withLock false }
-        val vm = api().sandboxVm(store.vmId)
-        if (!vm.isRunning) return@withLock false
+        if (provider.status() != MachineStatus.Running) return@withLock false
         pauseLocked()
         _state.value is ComputerState.Paused
     }
@@ -279,100 +305,31 @@ class ComputerManager private constructor(context: Context) {
     // ---- Provisioning ----
 
     private suspend fun provisionLocked() {
-        val api = api()
-        // 1. The VM: reuse ours, adopt one created earlier (e.g. after a reinstall), or create it.
-        var vm = store.vmId.takeIf { it.isNotBlank() }?.let { id ->
-            runCatching { api.sandboxVm(id) }.getOrElse { if (it is NirvanaApi.ApiException && it.status == 404) null else throw it }
-        } ?: api.sandboxVms(store.projectId, VM_NAME).firstOrNull { it.name == VM_NAME && it.isUsable }
-        if (vm == null) {
-            _state.value = ComputerState.Working(ComputerSetup.STEPS[1], 1)
-            val op = api.createSandboxVm(store.projectId, VM_NAME, store.region, idempotencyKey = "echoflow-${store.projectId}-${newToken().take(12)}")
-            store.vmId = op.resourceId.orEmpty()
-            store.sandboxId = ""; store.installedVersion = 0; store.clearEndpoints()
-            api.await(op)
-            vm = api.sandboxVm(store.vmId)
-        }
-        if (store.vmId != vm.id) {
-            // Adopted another VM: nothing cached for the old one applies.
-            store.sandboxId = ""; store.installedVersion = 0; store.clearEndpoints()
-        }
-        store.vmId = vm.id
-        if (vm.isBusy) {
-            _state.value = ComputerState.Working("Waiting for Nirvana…", 1)
-            vm = waitUntilSettled(api, vm.id)
-        }
-        if (vm.isPaused) {
-            _state.value = ComputerState.Working(if (vm.powerState == "powered_off") "Booting your computer…" else "Waking your computer…", 2)
-            api.await(api.resume(vm.id))
-            store.clearEndpoints()
-        }
-
-        // 2. The desktop container.
-        var sandbox = store.sandboxId.takeIf { it.isNotBlank() }?.let { id ->
-            runCatching { api.sandbox(id) }.getOrElse { if (it is NirvanaApi.ApiException && it.status == 404) null else throw it }
-        }?.takeUnless { it.state.equals("Terminated", true) || it.state.equals("Failed", true) }
-            ?: api.sandboxes().firstOrNull {
-                it.vmId == vm.id && it.metadata["echoflow"] == "computer" &&
-                    !it.state.equals("Terminated", true) && !it.state.equals("Failed", true)
-            }
-        if (sandbox != null && sandbox.id != store.sandboxId) {
-            store.installedVersion = 0; store.clearEndpoints()
-        }
-        if (sandbox == null) {
-            _state.value = ComputerState.Working(ComputerSetup.STEPS[2], 2)
-            sandbox = api.createSandbox(vm.id, idempotencyKey = "echoflow-${vm.id}-${newToken().take(12)}")
-            store.installedVersion = 0
-            store.clearEndpoints()
-        }
-        store.sandboxId = sandbox.id
-        var waits = 0
-        while (!sandbox!!.state.equals("Running", true)) {
-            if (++waits > 60) throw IllegalStateException("The desktop container didn't start (state: ${sandbox!!.state}).")
-            delay(2_000)
-            sandbox = api.sandbox(sandbox!!.id)
-        }
-
-        // 3. Endpoints (signed, ≤24h) and the desktop software.
-        ensureEndpoints(api)
-        val echod = EchodClient(store.echodUrl, store.token)
+        val provider = requireProvider()
+        val changed = provider.ensureRunning { label, step -> _state.value = ComputerState.Working(label, step) }
+        if (changed) store.installedVersion = 0
+        provider.ensureEndpoints()
+        val endpoints = provider.endpoints() ?: throw IllegalStateException("The computer started but its endpoints aren't available.")
+        val echod = EchodClient(endpoints.desktopUrl, store.token)
         if (store.installedVersion != INSTALL_VERSION || store.token.isBlank() || !waitHealthy(echod, quick = store.installedVersion == INSTALL_VERSION)) {
             _state.value = ComputerState.Working(ComputerSetup.STEPS[3], 3)
-            install()
+            install(endpoints)
         }
         _state.value = ComputerState.Ready
         touch()
     }
 
-    private suspend fun waitUntilSettled(api: NirvanaApi, id: String): NirvanaApi.SandboxVm {
-        repeat(120) {
-            val vm = api.sandboxVm(id)
-            if (!vm.isBusy) return vm
-            delay(3_000)
-        }
-        throw IllegalStateException("Nirvana is still busy with your computer. Try again in a minute.")
-    }
-
-    private suspend fun ensureEndpoints(api: NirvanaApi) {
-        val now = System.currentTimeMillis() / 1000
-        if (store.execdUrl.isNotBlank() && store.echodUrl.isNotBlank() && store.endpointsExpireAt - now > 3600) return
-        val expires = now + 23 * 3600
-        store.execdUrl = api.endpoint(store.sandboxId, ExecdClient.PORT, expires)
-        store.echodUrl = api.endpoint(store.sandboxId, EchodClient.PORT, expires)
-        store.endpointsExpireAt = expires
-    }
-
     private fun cachedSession(): ComputerSession? {
-        val now = System.currentTimeMillis() / 1000
-        if (store.execdUrl.isBlank() || store.echodUrl.isBlank() || store.token.isBlank() || store.endpointsExpireAt - now < 600) return null
+        if (store.token.isBlank()) return null
         // A setup that failed part-way leaves endpoints and a token but no working desktop.
         if (store.installedVersion != INSTALL_VERSION) return null
-        return ComputerSession(ExecdClient(store.execdUrl), EchodClient(store.echodUrl, store.token))
+        val endpoints = provider()?.endpoints() ?: return null
+        return ComputerSession(endpoints.shell, EchodClient(endpoints.desktopUrl, store.token))
     }
 
     /** Uploads echod and its scripts, then runs the idempotent setup (apt + Chrome on first run). */
-    private suspend fun install() {
+    private suspend fun install(endpoints: ComputerEndpoints) {
         if (store.token.isBlank()) store.token = newToken()
-        val shell = ExecdClient(store.execdUrl)
         val files = listOf("echod.py", "start.sh", "setup.sh").associateWith { name ->
             appContext.assets.open("computer/$name").use { it.readBytes() }
         }
@@ -384,11 +341,11 @@ class ComputerManager private constructor(context: Context) {
             append("printf %s '").append(store.token).append("' > /opt/echoflow/token; chmod 600 /opt/echoflow/token; ")
             append("chmod +x /opt/echoflow/*.sh; sh /opt/echoflow/setup.sh")
         }
-        val result = shell.run(command, timeoutMs = 15 * 60_000L)
+        val result = endpoints.shell.run(command, timeoutMs = 15 * 60_000L)
         if (!result.stdout.contains("echoflow-setup-ok")) {
             throw IllegalStateException("Setting up the desktop failed: " + (result.stderr.ifBlank { result.stdout }).takeLast(300).trim())
         }
-        if (!waitHealthy(EchodClient(store.echodUrl, store.token), quick = false)) {
+        if (!waitHealthy(EchodClient(endpoints.desktopUrl, store.token), quick = false)) {
             throw IllegalStateException("The desktop was installed but isn't answering yet. Try again in a moment.")
         }
         store.installedVersion = INSTALL_VERSION
@@ -414,7 +371,7 @@ class ComputerManager private constructor(context: Context) {
     }
 
     private fun fail(e: Exception) {
-        _state.value = ComputerState.Failed(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+        _state.value = ComputerState.Failed(friendly(e))
     }
 
     private fun newToken(): String {
@@ -423,9 +380,16 @@ class ComputerManager private constructor(context: Context) {
     }
 
     companion object {
-        const val VM_NAME = "echoflow-computer"
         /** Bump when echod or the scripts change, so existing computers get the new files. */
         const val INSTALL_VERSION = 3
+
+        /** An error as the hub shows it: the provider's raw "resource not found" becomes plain words. */
+        internal fun friendly(e: Exception): String {
+            val message = e.message?.takeIf { it.isNotBlank() } ?: return e.javaClass.simpleName
+            val notFound = (e is NirvanaApi.ApiException && e.status == 404) ||
+                Regex("not found|does not exist|no such", RegexOption.IGNORE_CASE).containsMatchIn(message)
+            return if (notFound) "Your computer was deleted outside EchoFlow. Set it up again to get a fresh one." else message
+        }
 
         @Volatile private var instance: ComputerManager? = null
         fun get(context: Context): ComputerManager = instance ?: synchronized(this) {

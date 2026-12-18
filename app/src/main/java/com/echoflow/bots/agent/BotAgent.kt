@@ -271,7 +271,7 @@ class BotAgent(
         if (command.isBlank()) return fail("shell", "Empty command", "command is required")
         gate("shell", "Run: ${command.take(140)}", args, risky = args.optBoolean("risky") || isRiskyShell(command))?.let { return it }
         val timeout = (args.optLong("timeout", 120).coerceIn(5, 900)) * 1000
-        val result = host.computer().shell.run(command, timeoutMs = timeout, cwd = "/root/workspace")
+        val result = host.computer().shell.run(command, timeoutMs = timeout, cwd = ComputerSession.WORKSPACE)
         record("shell", "$ ${command.lineSequence().first().take(100)}", ok = result.ok, detail = result.forModel(1_500))
         return Result(result.forModel())
     }
