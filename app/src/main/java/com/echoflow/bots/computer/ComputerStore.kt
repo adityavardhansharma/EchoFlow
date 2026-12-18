@@ -11,15 +11,25 @@ import androidx.security.crypto.MasterKey
  * points at one, so it is encrypted at rest (Android Keystore), like EchoFlow's other API keys.
  */
 class ComputerStore(context: Context) {
-    private val prefs: SharedPreferences = runCatching {
+    private val prefs: SharedPreferences = openEncrypted(context.applicationContext)
+        // A Keystore change (restore to a new device, cleared credentials) leaves the old file
+        // unreadable: start over rather than fail, since everything here can be set up again.
+        ?: run { context.applicationContext.deleteSharedPreferences(FILE); openEncrypted(context.applicationContext) }
+        // Never fall back to plaintext: without the Keystore the key only lives until the app closes.
+        ?: InMemoryPreferences()
+
+    /** False when the Keystore is unavailable and nothing will survive a restart. */
+    val persistent: Boolean get() = prefs !is InMemoryPreferences
+
+    private fun openEncrypted(context: Context): SharedPreferences? = runCatching {
         EncryptedSharedPreferences.create(
-            context.applicationContext,
+            context,
             FILE,
-            MasterKey.Builder(context.applicationContext).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+            MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
         )
-    }.getOrElse { context.applicationContext.getSharedPreferences("$FILE-plain", Context.MODE_PRIVATE) }
+    }.getOrNull()
 
     var apiKey: String by string("nirvana_api_key")
     var projectId: String by string("nirvana_project_id")

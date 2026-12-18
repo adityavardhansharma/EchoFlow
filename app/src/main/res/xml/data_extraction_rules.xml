@@ -7,11 +7,13 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="secure_settings_prefs.xml" />
         <exclude domain="sharedpref" path="settings_prefs.xml" />
+        <exclude domain="sharedpref" path="bot_computer_secure.xml" />
         <exclude domain="file" path="models/" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="secure_settings_prefs.xml" />
         <exclude domain="sharedpref" path="settings_prefs.xml" />
+        <exclude domain="sharedpref" path="bot_computer_secure.xml" />
         <exclude domain="file" path="models/" />
     </device-transfer>
 </data-extraction-rules>
