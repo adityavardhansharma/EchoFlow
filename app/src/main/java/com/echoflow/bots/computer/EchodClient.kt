@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -103,7 +104,7 @@ class EchodClient(
                 }
             }
             awaitClose { call.cancel(); job.cancel() }
-        }.flowOn(Dispatchers.IO)
+        }.conflate().flowOn(Dispatchers.IO)
 
     private suspend fun post(path: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         client.newCall(
@@ -174,7 +175,8 @@ class MjpegReader(private val input: InputStream) {
             }
             val colon = line.indexOf(':')
             if (colon > 0 && line.substring(0, colon).trim().equals("Content-Length", ignoreCase = true)) {
-                length = line.substring(colon + 1).trim().toIntOrNull() ?: -1
+                length = line.substring(colon + 1).trim().toIntOrNull()?.takeIf { it in 1..MAX_FRAME_BYTES }
+                    ?: throw IOException("Bad live view frame size: ${line.substring(colon + 1).trim()}")
             }
         }
         val frame = ByteArray(length)
@@ -196,5 +198,9 @@ class MjpegReader(private val input: InputStream) {
             out.append(b.toChar())
             if (out.length > 4096) throw IOException("Malformed live view stream")
         }
+    }
+
+    companion object {
+        const val MAX_FRAME_BYTES = 8 * 1024 * 1024
     }
 }

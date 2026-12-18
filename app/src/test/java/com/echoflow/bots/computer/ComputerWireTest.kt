@@ -3,6 +3,7 @@ package com.echoflow.bots.computer
 import java.io.ByteArrayInputStream
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -48,6 +49,25 @@ class ComputerWireTest {
         assertArrayEquals(a, reader.next())
         assertArrayEquals(b, reader.next())
         assertNull(reader.next())
+    }
+
+    @Test
+    fun mjpegRejectsAbsurdFrameSizes() {
+        for (length in listOf("0", "-5", (MjpegReader.MAX_FRAME_BYTES + 1).toString())) {
+            val stream = "--echoframe\r\nContent-Type: image/jpeg\r\nContent-Length: $length\r\n\r\nxx".toByteArray()
+            assertThrows(java.io.IOException::class.java) { MjpegReader(ByteArrayInputStream(stream)).next() }
+        }
+    }
+
+    @Test
+    fun execdKeepsOnlyTheTailOfHugeOutput() {
+        val frames = ExecdFrames()
+        val chunk = "y\n".repeat(50_000)
+        repeat(10) { frames.feed(JSONObject().put("type", "stdout").put("text", chunk).toString()) }
+        frames.feed("""{"type":"execution_complete"}""")
+        val out = frames.result().stdout
+        assertEquals(ExecdFrames.MAX_OUTPUT, out.length)
+        assertTrue(out.endsWith("y\n"))
     }
 
     @Test

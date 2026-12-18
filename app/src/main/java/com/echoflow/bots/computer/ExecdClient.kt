@@ -4,6 +4,8 @@ import com.echoflow.data.HttpClients
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -42,6 +44,7 @@ class ExecdClient(
         cwd: String? = null,
         onOutput: (String) -> Unit = {},
     ): Result = withContext(Dispatchers.IO) {
+        // withContext's scope lets [watcher] (a sibling on another IO thread) cancel the blocking call.
         val body = JSONObject().put("command", command).put("timeout", timeoutMs)
         cwd?.let { body.put("cwd", it) }
         val call = client.newBuilder().readTimeout(timeoutMs + 30_000, TimeUnit.MILLISECONDS).build()
@@ -49,7 +52,9 @@ class ExecdClient(
                 .header("User-Agent", NirvanaApi.USER_AGENT)
                 .post(body.toString().toRequestBody("application/json".toMediaType())).build())
         val parser = ExecdFrames()
-        call.execute().use { response ->
+        // A cancelled bot run must stop the request, not wait out a long command's read timeout.
+        val watcher = launch { try { awaitCancellation() } finally { call.cancel() } }
+        try { call.execute().use { response ->
             if (!response.isSuccessful) throw NirvanaApi.apiError(response.code, response.body?.string().orEmpty())
             val source = response.body?.source() ?: throw IOException("execd returned no body")
             while (!source.exhausted()) {
@@ -58,7 +63,10 @@ class ExecdClient(
                 parser.feed(line)?.let(onOutput)
                 if (parser.done) break
             }
+        } } finally {
+            watcher.cancel()
         }
+        currentCoroutineContext().ensureActive()
         parser.result()
     }
 
@@ -85,8 +93,8 @@ class ExecdFrames {
         if (line.isEmpty() || !line.startsWith("{")) return null
         val frame = runCatching { JSONObject(line) }.getOrNull() ?: return null
         return when (frame.optString("type")) {
-            "stdout" -> frame.optString("text").also { stdout.append(it) }
-            "stderr" -> frame.optString("text").also { stderr.append(it) }
+            "stdout" -> frame.optString("text").also { stdout.appendBounded(it) }
+            "stderr" -> frame.optString("text").also { stderr.appendBounded(it) }
             "execution_complete" -> {
                 exitCode = frame.optInt("exit_code", 0); done = true; null
             }
@@ -101,11 +109,22 @@ class ExecdFrames {
         }
     }
 
+    /** Keeps only the tail: a chatty command (e.g. `yes`) must not grow memory without bound. */
+    private fun StringBuilder.appendBounded(text: String) {
+        append(text)
+        if (length > MAX_OUTPUT) delete(0, length - MAX_OUTPUT)
+    }
+
     fun result(): ExecdClient.Result {
         val code = exitCode ?: -1
         val err = if (code != 0 && stderr.isBlank() && errorText != null && !errorText!!.startsWith("CommandExecError")) {
             errorText!!
         } else stderr.toString()
         return ExecdClient.Result(stdout.toString(), err, code)
+    }
+
+    companion object {
+        /** Output kept per stream; the bot sees at most a few thousand characters of it anyway. */
+        const val MAX_OUTPUT = 256 * 1024
     }
 }
