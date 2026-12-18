@@ -53,3 +53,7 @@ desktop.ini
 # Local assistant/tooling state
 .claude/
 assets/.aistudio/
+
+# Python bytecode (the bot computer daemon ships as source)
+__pycache__/
+*.pyc
