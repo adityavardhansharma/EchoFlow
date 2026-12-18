@@ -86,6 +86,7 @@ internal fun BotChatScreen(
     val messages by vm.messages.collectAsState()
     val members by vm.members.collectAsState()
     val working by vm.working.collectAsState()
+    val busyChats by vm.busyChats.collectAsState()
     val takeovers by vm.takeovers.collectAsState()
     val liveBrowser by vm.browser.collectAsState()
     val browserAsks by vm.browserAsks.collectAsState()
@@ -97,8 +98,9 @@ internal fun BotChatScreen(
     // Leaving for the hub keeps the activity resumed, so visibility must also end with the screen.
     DisposableEffect(vm) { onDispose { vm.onVisible(false) } }
 
-    val busy = members.any { working[it.id] == chatId }
-    val activeBot = members.firstOrNull { working[it.id] == chatId } ?: members.firstOrNull()
+    val workingBot = members.firstOrNull { working[it.id] == chatId }
+    val busy = chatId in busyChats || workingBot != null
+    val activeBot = workingBot ?: members.firstOrNull()
     var screenBotId by rememberSaveable { mutableStateOf<String?>(null) }
     val screenBot = members.firstOrNull { it.id == screenBotId } ?: activeBot
     var screenOpen by rememberSaveable { mutableStateOf(false) }
@@ -109,14 +111,14 @@ internal fun BotChatScreen(
 
     // The screen docks itself while a computer bot works, and on a take-over request.
     val usesScreen = members.any { it.useComputer }
-    LaunchedEffect(busy) { if (busy && activeBot?.useComputer == true) screenOpen = true }
-    val askingBot = members.firstOrNull { takeovers[it.id] != null }
+    LaunchedEffect(workingBot?.id) { if (workingBot?.useComputer == true) screenOpen = true }
+    val askingBot = members.firstOrNull { working[it.id] == chatId && takeovers[it.id] != null }
     LaunchedEffect(askingBot?.id, askingBot?.id in browserAsks) {
         if (askingBot == null) return@LaunchedEffect
         if (askingBot.id in browserAsks) browserOpen = true else { screenBotId = askingBot.id; fullScreen = true }
     }
-    // The bot driving the browser: whoever asked for help with it, else whoever is working.
-    val browserBot = askingBot?.takeIf { it.id in browserAsks } ?: members.firstOrNull { working[it.id] == chatId }
+    // The bot driving the browser: whoever asked for help with it in this chat, else whoever is working here.
+    val browserBot = askingBot?.takeIf { it.id in browserAsks } ?: workingBot
     // Opening the browser leaves the message box, so the keyboard doesn't pop back up on return.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(browserOpen) { if (browserOpen) focusManager.clearFocus() }
@@ -146,7 +148,8 @@ internal fun BotChatScreen(
     val title = if (isGroup) chat?.title.orEmpty() else members.firstOrNull()?.name.orEmpty()
     val subtitle = when {
         askingBot != null -> "${askingBot.name} needs you"
-        busy -> "${activeBot?.name ?: "Bot"} is working…"
+        workingBot != null -> "${workingBot.name} is working…"
+        busy -> "Waiting for ${activeBot?.name ?: "bot"}…"
         isGroup -> members.joinToString { it.name }
         else -> members.firstOrNull()?.let { botTools(it) }.orEmpty()
     }
@@ -250,13 +253,20 @@ internal fun BotChatScreen(
                             when (message.role) {
                                 "user" -> UserLine(message.text)
                                 "event" -> EventLine(message.text, handOff = message.botId != null)
-                                else -> BotReply(
-                                    message = message, bot = bot, showName = isGroup,
-                                    onCopy = { clipboard.setText(AnnotatedString(it)) },
-                                    onDecide = { decision -> vm.decide(message.id, decision) },
-                                    onOpenScreen = { bot?.let { screenBotId = it.id }; fullScreen = true },
-                                    onViewShot = { viewing = it },
-                                )
+                                else -> {
+                                    val waitingInBrowser = bot != null && working[bot.id] == chatId && bot.id in browserAsks
+                                    BotReply(
+                                        message = message, bot = bot, showName = isGroup,
+                                        waitingInBrowser = waitingInBrowser,
+                                        onCopy = { clipboard.setText(AnnotatedString(it)) },
+                                        onDecide = { decision -> vm.decide(message.id, decision) },
+                                        onOpenScreen = {
+                                            if (waitingInBrowser) browserOpen = true
+                                            else { bot?.let { screenBotId = it.id }; fullScreen = true }
+                                        },
+                                        onViewShot = { viewing = it },
+                                    )
+                                }
                             }
                         }
                     }
@@ -268,7 +278,7 @@ internal fun BotChatScreen(
                 text = input, onText = { input = it },
                 placeholder = if (isGroup) "Message the group · @name to ask one bot" else "Ask ${members.firstOrNull()?.name ?: "your bot"} to do something…",
                 busy = busy,
-                onSend = { vm.send(input); input = "" },
+                onSend = { if (vm.send(input)) input = "" },
                 onStop = vm::stop,
             )
         }
@@ -374,6 +384,7 @@ private fun BotReply(
     message: BotMessage,
     bot: Bot?,
     showName: Boolean,
+    waitingInBrowser: Boolean,
     onCopy: (String) -> Unit,
     onDecide: (ApprovalDecision) -> Unit,
     onOpenScreen: () -> Unit,
@@ -398,8 +409,11 @@ private fun BotReply(
                 Row(Modifier.padding(Spacing.m), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.PanTool, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
                     Spacer(Modifier.width(Spacing.m))
-                    Text("${bot?.name ?: "The bot"} needs you at the screen. Tap to take over.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text(
+                        if (waitingInBrowser) "${bot?.name ?: "The bot"} needs you in the browser. Tap to take over."
+                        else "${bot?.name ?: "The bot"} needs you at the screen. Tap to take over.",
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
                 }
             }
         }

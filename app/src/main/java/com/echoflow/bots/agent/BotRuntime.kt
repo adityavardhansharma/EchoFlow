@@ -25,6 +25,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.withLock
@@ -65,6 +66,10 @@ class BotRuntime private constructor(context: Context) {
     private val _working = MutableStateFlow<Map<String, String>>(emptyMap())
     val working: StateFlow<Map<String, String>> = _working.asStateFlow()
 
+    /** Chat ids with an active or queued run, including while waiting for a busy bot's lock. */
+    private val _busyChats = MutableStateFlow<Set<String>>(emptySet())
+    val busyChats: StateFlow<Set<String>> = _busyChats.asStateFlow()
+
     /** Bot id → why the person has its screen (null reason: they took it themselves). */
     private val _takeovers = MutableStateFlow<Map<String, String?>>(emptyMap())
     val takeovers: StateFlow<Map<String, String?>> = _takeovers.asStateFlow()
@@ -82,29 +87,61 @@ class BotRuntime private constructor(context: Context) {
 
     fun isBusy(chatId: String) = jobs[chatId]?.isActive == true
 
-    /** Posts the person's [text] in [chatId] and has the chat's bot(s) answer. */
-    fun send(chatId: String, text: String) {
-        if (text.isBlank() || isBusy(chatId)) return
-        val job = scope.launch {
+    /** Posts the person's [text] in [chatId] and has the chat's bot(s) answer. Returns false if ignored. */
+    fun send(chatId: String, text: String): Boolean {
+        if (text.isBlank() || isBusy(chatId)) return false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val chat = repository.chats.get(chatId) ?: return@launch
             repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "user", text = text.trim()))
             repository.chats.touch(chatId, "You: ${text.trim().take(80)}", unread = false)
             respond(chat, text)
         }
-        track(chatId, job)
+        if (jobs.putIfAbsent(chatId, job) != null) {
+            job.cancel()
+            return false
+        }
+        _busyChats.update { it + chatId }
+        job.invokeOnCompletion {
+            if (jobs.remove(chatId, job)) _busyChats.update { it - chatId }
+        }
+        job.start()
+        return true
     }
 
-    /** Stops whatever the chat's bots are doing; their replies keep what they had so far. */
     /** Stops the chat's run and waits until its last write (the "Stopped" reply) has landed. */
     suspend fun stopAndJoin(chatId: String) {
-        jobs.remove(chatId)?.cancelAndJoin()
+        jobs[chatId]?.cancelAndJoin()
         browsers.close(chatId)
+    }
+
+    /** Stops every active run involving [botId] and waits for them to finish before deleting the bot. */
+    suspend fun stopBotAndJoin(botId: String) {
+        val chatIds = buildSet {
+            repository.chats.all().filter { botId in it.botIds }.forEach { add(it.id) }
+            _working.value[botId]?.let { add(it) }
+        }
+        chatIds.forEach { stopAndJoin(it) }
     }
 
     /** Stops the chat's bots and closes its browser right away (it bills by the minute). */
     fun stop(chatId: String) {
-        jobs.remove(chatId)?.cancel()
+        jobs[chatId]?.cancel()
         scope.launch { browsers.close(chatId) }
+    }
+
+    /**
+     * Closes [chatId]'s browser. If a bot in this chat is waiting on a browser handover, ends the
+     * handover after closing so the bot sees the page was closed; otherwise stops any active run
+     * in this chat first so unfinished browser calls cannot restore or reopen the session.
+     */
+    suspend fun closeBrowser(chatId: String) {
+        val waitingBots = _working.value.filter { (botId, cid) -> cid == chatId && botId in _browserAsks.value }.keys
+        if (waitingBots.isNotEmpty()) {
+            browsers.close(chatId)
+            waitingBots.forEach { handBack(it) }
+        } else {
+            stopAndJoin(chatId)
+        }
     }
 
     fun decide(messageId: String, decision: ApprovalDecision) {
@@ -121,11 +158,6 @@ class BotRuntime private constructor(context: Context) {
         _takeovers.update { it - botId }
         _browserAsks.update { it - botId }
         handBacks.remove(botId)?.complete(Unit)
-    }
-
-    private fun track(chatId: String, job: Job) {
-        jobs[chatId] = job
-        job.invokeOnCompletion { jobs.remove(chatId, job) }
     }
 
     /**
@@ -323,13 +355,25 @@ class BotRuntime private constructor(context: Context) {
          */
         internal fun planResponders(members: List<Bot>, text: String): List<Bot> {
             if (members.size <= 1) return members
-            if (EVERYONE.containsMatchIn(text)) return members
             val lower = text.lowercase()
+            val isBroadcast = EVERYONE.findAll(lower).any { match ->
+                val atPos = lower.indexOf('@', match.range.first)
+                members.none { matchesMentionAt(lower, atPos, it.name.lowercase()) }
+            }
+            if (isBroadcast) return members
             // At each position the longest name wins, so "@Scout Pro" doesn't also start Scout.
             val mentioned = members.mapNotNull { bot -> mentionAt(lower, bot.name.lowercase())?.let { it to bot } }
                 .groupBy { it.first }.values.map { atPos -> atPos.maxBy { it.second.name.length } }
                 .sortedBy { it.first }.map { it.second }
             return mentioned.ifEmpty { members.take(1) }
+        }
+
+        private fun matchesMentionAt(text: String, atIndex: Int, name: String): Boolean {
+            if (name.isBlank() || atIndex < 0 || atIndex >= text.length || text[atIndex] != '@') return false
+            if (atIndex > 0 && text[atIndex - 1].isLetterOrDigit()) return false
+            val end = atIndex + 1 + name.length
+            return text.regionMatches(atIndex + 1, name, 0, name.length) &&
+                (end >= text.length || !text[end].isLetterOrDigit())
         }
 
         /** Index of "@name" in [text] as a whole word (not @Scouty, not me@scout.com), or null. */
@@ -339,9 +383,7 @@ class BotRuntime private constructor(context: Context) {
             while (true) {
                 val i = text.indexOf("@$name", from)
                 if (i < 0) return null
-                val end = i + name.length + 1
-                val starts = i == 0 || !text[i - 1].isLetterOrDigit()
-                if (starts && (end >= text.length || !text[end].isLetterOrDigit())) return i
+                if (matchesMentionAt(text, i, name)) return i
                 from = i + 1
             }
         }

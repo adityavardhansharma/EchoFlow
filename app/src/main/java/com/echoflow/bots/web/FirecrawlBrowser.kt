@@ -1,6 +1,8 @@
 package com.echoflow.bots.web
 
 import android.util.Base64
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -42,8 +44,14 @@ class FirecrawlBrowser(private val web: FirecrawlWeb) {
             .put("timeout", 45_000), timeoutMs = 75_000)
         val id = scrape.optJSONObject("data")?.optJSONObject("metadata")?.optString("scrapeId")?.takeIf { it.isNotBlank() }
             ?: throw FirecrawlWeb.FirecrawlException(0, "Firecrawl didn't open a browser for that page.")
-        val sized = interact(Session(id), JSONObject().put("code", SIZE).put("language", "node").put("timeout", 30), timeoutMs = 60_000)
-        return sized.session.copy(page = pageArea(sized.text))
+        val session = Session(id)
+        return try {
+            val sized = interact(session, JSONObject().put("code", SIZE).put("language", "node").put("timeout", 30), timeoutMs = 60_000)
+            sized.session.copy(page = pageArea(sized.text))
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { close(session) }
+            throw e
+        }
     }
 
     /** Has Firecrawl's browser model do [prompt] on the open page; returns its answer. */
@@ -55,8 +63,20 @@ class FirecrawlBrowser(private val web: FirecrawlWeb) {
     /** Runs `agent-browser` [commands] in order (already validated and quoted by [BrowserCommands]). */
     suspend fun commands(session: Session, commands: List<String>, withElements: Boolean): Output {
         val script = buildString {
-            commands.forEach { append("echo '$ ").append(it.replace("'", "")).append("'; agent-browser ").append(it).append(" 2>&1 | tail -n 20\n") }
-            if (withElements) append("echo '$ELEMENTS'; agent-browser snapshot -i 2>&1 | head -n 160\n")
+            append("set -o pipefail\n")
+            append("_status=0\n")
+            commands.forEach { cmd ->
+                append("if [ \$_status -eq 0 ]; then\n")
+                append("  echo '$ ").append(cmd.replace("'", "")).append("'\n")
+                append("  agent-browser ").append(cmd).append(" 2>&1 | tail -n 20\n")
+                append("  _status=\$?\n")
+                append("fi\n")
+            }
+            if (withElements) {
+                append("echo '$ELEMENTS'\n")
+                append("agent-browser snapshot -i 2>&1 | head -n 160\n")
+            }
+            append("exit \$_status\n")
         }
         return interact(session, JSONObject().put("code", script).put("language", "bash").put("timeout", 120), timeoutMs = 160_000)
     }
@@ -152,6 +172,28 @@ object BrowserCommands {
             "fill", "type", "keyboard" -> tokens.drop(2).joinToString(" ")
             "find" -> tokens.drop(1).joinToString(" ")
             else -> ""
+        }
+    }
+
+    /**
+     * Whether [command] should ask for approval under "Ask for risky actions": typing risky text,
+     * acting on an element whose known name looks risky, pressing Enter/Return, or clicking/dragging
+     * a target whose effect cannot be checked from [elementNames].
+     */
+    fun isRisky(command: String, elementNames: Map<String, String>, riskyText: Regex): Boolean {
+        val tokens = tokens(command.trim().removePrefix("agent-browser").trim()) ?: return true
+        val verb = tokens.firstOrNull()?.lowercase() ?: return false
+        if (riskyText.containsMatchIn(typedText(command))) return true
+        return when (verb) {
+            "click", "dblclick", "check", "uncheck", "select" -> {
+                val target = tokens.getOrNull(1)?.removePrefix("@").orEmpty()
+                val name = elementNames[target] ?: return true
+                riskyText.containsMatchIn(name) ||
+                    (verb == "select" && riskyText.containsMatchIn(tokens.drop(2).joinToString(" ")))
+            }
+            "press" -> tokens.getOrNull(1)?.lowercase() in setOf("enter", "return")
+            "mouse", "drag" -> true
+            else -> false
         }
     }
 
