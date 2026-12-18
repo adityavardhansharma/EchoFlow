@@ -34,6 +34,14 @@ class BotGroupsTest {
         assertEquals(listOf("Scout"), plan("ask @Shoppers or email me@builder.com"))
 
     @Test
+    fun theLongestNameWinsAtAMention() {
+        val pro = Bot(id = "sp", name = "Scout Pro", job = "", modelId = "m")
+        val names = BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout Pro compare these").map { it.name }
+        assertEquals(listOf("Scout Pro"), names)
+        assertEquals(listOf("Scout"), BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout look").map { it.name })
+    }
+
+    @Test
     fun oneToOneAlwaysTheBot() =
         assertEquals(listOf("Scout"), BotRuntime.planResponders(listOf(scout), "@Builder hi").map { it.name })
 

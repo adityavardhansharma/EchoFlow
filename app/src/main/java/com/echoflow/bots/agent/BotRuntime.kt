@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.SupervisorJob
@@ -137,7 +138,16 @@ class BotRuntime private constructor(context: Context) {
         repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "event", botId = botId, text = text))
     }
 
-    private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) {
+    private val botLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    /**
+     * One bot does one thing at a time: a bot in several chats finishes one reply before starting
+     * the next, so two runs never share its screen, working state or take-over.
+     */
+    private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) =
+        botLocks.getOrPut(bot.id) { kotlinx.coroutines.sync.Mutex() }.withLock { runBotLocked(bot, chat, members) }
+
+    private suspend fun runBotLocked(bot: Bot, chat: BotChat, members: List<Bot>) {
         val messageId = UUID.randomUUID().toString()
         var row = BotMessage(messageId, chat.id, "bot", botId = bot.id, text = "", status = "working")
         val usesComputer = bot.useComputer && computer.store.isConnected
@@ -287,7 +297,9 @@ class BotRuntime private constructor(context: Context) {
             if (members.size <= 1) return members
             if (EVERYONE.containsMatchIn(text)) return members
             val lower = text.lowercase()
+            // At each position the longest name wins, so "@Scout Pro" doesn't also start Scout.
             val mentioned = members.mapNotNull { bot -> mentionAt(lower, bot.name.lowercase())?.let { it to bot } }
+                .groupBy { it.first }.values.map { atPos -> atPos.maxBy { it.second.name.length } }
                 .sortedBy { it.first }.map { it.second }
             return mentioned.ifEmpty { members.take(1) }
         }
