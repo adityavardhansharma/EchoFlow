@@ -1,0 +1,345 @@
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
+
+package com.echoflow.ui.screens.bots
+
+import android.app.Application
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.echoflow.bots.Bot
+import com.echoflow.bots.BotTemplates
+import com.echoflow.bots.computer.ComputerState
+import com.echoflow.data.DefaultChatModels
+import com.echoflow.ui.SettingsViewModel
+import com.echoflow.ui.theme.Spacing
+import java.util.UUID
+
+/** Where the Bots overlay is. Plain values, so the open page survives recreation. */
+sealed interface BotRoute {
+    data object Home : BotRoute
+    data object Computer : BotRoute
+}
+
+/**
+ * Bots: teammates with their own job, memory and screen on a shared cloud computer. This is the
+ * overlay the drawer opens, hosting the hub and the computer page.
+ */
+@Composable
+fun BotsScreen(
+    settingsViewModel: SettingsViewModel,
+    route: BotRoute,
+    onRouteChange: (BotRoute?) -> Unit,
+    onManageModels: () -> Unit,
+) {
+    val application = LocalContext.current.applicationContext as Application
+    val vm: BotsViewModel = viewModel(key = "bots", factory = androidx.lifecycle.viewmodel.viewModelFactory {
+        addInitializer(BotsViewModel::class) { BotsViewModel(application) }
+    })
+    val models = rememberBotModels(settingsViewModel)
+    val selectedModel by settingsViewModel.selectedModel.collectAsState()
+
+    val back = {
+        when (route) {
+            BotRoute.Home -> onRouteChange(null)
+            else -> onRouteChange(BotRoute.Home)
+        }
+    }
+    BackHandler { back() }
+
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            val forward = targetState != BotRoute.Home
+            (slideInHorizontally { if (forward) it / 4 else -it / 4 } + fadeIn()) togetherWith
+                (slideOutHorizontally { if (forward) -it / 4 else it / 4 } + fadeOut())
+        },
+        label = "bots-route",
+    ) { current ->
+        when (current) {
+            BotRoute.Home -> BotsHome(
+                vm = vm, models = models, defaultModel = selectedModel,
+                onBack = back, onManageModels = onManageModels,
+                onOpenComputer = { onRouteChange(BotRoute.Computer) },
+            )
+            BotRoute.Computer -> ComputerScreen(vm = vm, onBack = back)
+        }
+    }
+}
+
+/** Cloud and on-device models in the picker's (id, label) form, the same lists chat offers. */
+data class BotModelLists(val cloud: List<Pair<String, String>>, val local: List<Pair<String, String>>)
+
+@Composable
+internal fun rememberBotModels(settingsViewModel: SettingsViewModel): BotModelLists {
+    val customModels by settingsViewModel.customModels.collectAsState()
+    val customProviderModels by settingsViewModel.customProviderModels.collectAsState()
+    val localModels by settingsViewModel.localModels.collectAsState()
+    val localEnabled by settingsViewModel.localModelsEnabled.collectAsState()
+    return remember(customModels, customProviderModels, localModels, localEnabled) {
+        BotModelLists(
+            cloud = (DefaultChatModels.BUILT_IN + customModels.map { it.id to it.name } +
+                customProviderModels.filterNot { it.isLocalLike }.map { it.id to "${it.group}: ${it.name}" })
+                .distinctBy { it.first },
+            local = ((if (localEnabled) localModels.map { it.id to it.name } else emptyList()) +
+                customProviderModels.filter { it.isLocalLike }.map { it.id to "${it.group}: ${it.name}" })
+                .distinctBy { it.first },
+        )
+    }
+}
+
+@Composable
+private fun BotsHome(
+    vm: BotsViewModel,
+    models: BotModelLists,
+    defaultModel: String,
+    onBack: () -> Unit,
+    onManageModels: () -> Unit,
+    onOpenComputer: () -> Unit,
+) {
+    val bots by vm.bots.collectAsState()
+    val computer by vm.computerState.collectAsState()
+    val notice by vm.message.collectAsState()
+    val snackbar = remember { SnackbarHostState() }
+    var editing by remember { mutableStateOf<Bot?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val listState = rememberLazyListState()
+    val fabExpanded by remember { derivedStateOf { listState.firstVisibleItemIndex == 0 } }
+
+    LaunchedEffect(notice) { notice?.let { snackbar.showSnackbar(it); vm.consumeMessage() } }
+
+    if (creating || editing != null) BotEditorSheet(
+        initial = editing, defaultModel = defaultModel,
+        models = models.cloud, localModels = models.local, onManageModels = onManageModels,
+        onSave = { bot -> vm.save(bot); creating = false; editing = null },
+        onDelete = { bot -> vm.delete(bot.id); editing = null },
+        onDismiss = { creating = false; editing = null },
+    )
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text("Bots") },
+                subtitle = { Text(homeSubtitle(bots, computer)) },
+                navigationIcon = { FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        floatingActionButton = {
+            if (!bots.isNullOrEmpty()) ExtendedFloatingActionButton(
+                onClick = { creating = true },
+                expanded = fabExpanded,
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("New bot") },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.testTag("bots_new"),
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = Spacing.base, end = Spacing.base, top = Spacing.s, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(Spacing.s),
+        ) {
+            item(key = "computer") {
+                ComputerCard(computer, vm, onOpenComputer, Modifier.padding(bottom = Spacing.base).animateItem())
+            }
+            val list = bots
+            if (list != null && list.isEmpty()) {
+                item(key = "first") {
+                    FirstBots(onTemplate = { template ->
+                        vm.save(Bot(
+                            id = UUID.randomUUID().toString(), name = template.name, job = template.job,
+                            shape = template.shape.name, tone = template.tone.name, modelId = defaultModel,
+                            useComputer = template.useComputer, approval = template.approval.name,
+                        ))
+                    }, onBlank = { creating = true })
+                }
+            }
+            if (!list.isNullOrEmpty()) {
+                item(key = "bots-label") { SectionLabel("Your bots") }
+                items(list, key = { it.id }) { bot ->
+                    BotRow(
+                        bot = bot,
+                        onOpen = { editing = bot },
+                        onLongPress = { editing = bot },
+                        modifier = Modifier.animateItem(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun homeSubtitle(bots: List<Bot>?, computer: ComputerState): String {
+    val count = bots?.size ?: return ""
+    val machine = when (computer) {
+        ComputerState.Ready -> "computer running"
+        is ComputerState.Paused -> "computer paused"
+        is ComputerState.Working -> "computer starting"
+        ComputerState.NotConnected -> "no computer yet"
+        else -> ""
+    }
+    val who = if (count == 0) "Teammates that use a computer for you" else "$count bot${if (count == 1) "" else "s"}"
+    return if (count == 0 || machine.isBlank()) who else "$who · $machine"
+}
+
+@Composable
+internal fun SectionLabel(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = Spacing.xs, top = Spacing.s, bottom = Spacing.xs),
+    )
+}
+
+@Composable
+private fun ComputerCard(state: ComputerState, vm: BotsViewModel, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val (title, subtitle) = when (state) {
+        ComputerState.NotConnected -> "Set up a computer" to "Let your bots browse, click and run code. Uses your Nirvana Labs key."
+        ComputerState.Unknown -> "Computer" to "Checking…"
+        ComputerState.Ready -> "Computer running" to "Pauses itself when your bots are idle"
+        is ComputerState.Paused -> "Computer paused" to "Wakes up when a bot needs it"
+        is ComputerState.Working -> "Computer" to state.label
+        is ComputerState.Failed -> "Computer needs attention" to state.message
+    }
+    val container = when (state) {
+        ComputerState.NotConnected -> cs.primaryContainer
+        is ComputerState.Failed -> cs.errorContainer
+        else -> cs.surfaceContainerHigh
+    }
+    val content = when (state) {
+        ComputerState.NotConnected -> cs.onPrimaryContainer
+        is ComputerState.Failed -> cs.onErrorContainer
+        else -> cs.onSurface
+    }
+    Surface(onClick = onOpen, shape = RoundedCornerShape(28.dp), color = container, modifier = modifier.fillMaxWidth().testTag("bots_computer_card")) {
+        Row(Modifier.padding(Spacing.base), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(cs.surface.copy(alpha = 0.35f), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                if (state is ComputerState.Working || state is ComputerState.Unknown) LoadingIndicator(Modifier.size(36.dp), color = content)
+                else Icon(Icons.Outlined.Computer, null, tint = content)
+            }
+            Spacer(Modifier.width(Spacing.base))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, color = content, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = content.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            when (state) {
+                ComputerState.Ready -> FilledTonalButton(onClick = vm::pause) { Text("Pause") }
+                is ComputerState.Paused -> FilledTonalButton(onClick = vm::resume) { Text("Start") }
+                else -> Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = content)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BotRow(
+    bot: Bot,
+    onOpen: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    working: Boolean = false,
+    attention: Boolean = false,
+) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
+            .padding(horizontal = Spacing.s, vertical = Spacing.m)
+            .testTag("bot_row_${bot.name}"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BotAvatar(bot, size = 48.dp, working = working, attention = attention)
+        Spacer(Modifier.width(Spacing.base))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(bot.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (bot.pinned) {
+                    Spacer(Modifier.width(Spacing.xs))
+                    Icon(Icons.Default.PushPin, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Text(
+                subtitle ?: bot.job.lineSequence().firstOrNull().orEmpty().ifBlank { "No job yet" },
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FirstBots(onTemplate: (com.echoflow.bots.BotTemplate) -> Unit, onBlank: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+        Text("Meet your first bot", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+        Text(
+            "A bot is a teammate with a job. It remembers what matters, uses its own screen on your computer, " +
+                "and works with other bots in group chats. Pick one to start; you can change everything later.",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        BotTemplates.all.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                pair.forEach { template ->
+                    Surface(
+                        onClick = { onTemplate(template) },
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.weight(1f).testTag("first_bot_${template.name}"),
+                    ) {
+                        Column(Modifier.padding(Spacing.base)) {
+                            BotAvatar(template.name, template.shape.name, template.tone.name, size = 40.dp)
+                            Spacer(Modifier.height(Spacing.m))
+                            Text(template.name, style = MaterialTheme.typography.titleMedium)
+                            Text(template.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+        OutlinedButton(onClick = onBlank, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Default.Add, null); Spacer(Modifier.width(Spacing.s)); Text("Start from scratch")
+        }
+    }
+}
