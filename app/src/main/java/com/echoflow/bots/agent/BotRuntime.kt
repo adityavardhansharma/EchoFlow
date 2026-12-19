@@ -87,15 +87,20 @@ class BotRuntime private constructor(context: Context) {
     fun send(chatId: String, text: String): Boolean {
         if (text.isBlank() || isBusy(chatId)) return false
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val chat = repository.chats.get(chatId) ?: return@launch
-            repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "user", text = text.trim()))
-            repository.chats.touch(chatId, "You: ${text.trim().take(80)}", unread = false)
-            respond(chat, text)
+            try {
+                val chat = repository.chats.get(chatId) ?: return@launch
+                repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "user", text = text.trim()))
+                repository.chats.touch(chatId, "You: ${text.trim().take(80)}", unread = false)
+                respond(chat, text)
+            } finally {
+                browsers.closeLater(chatId)
+            }
         }
         if (jobs.putIfAbsent(chatId, job) != null) {
             job.cancel()
             return false
         }
+        browsers.keepOpen(chatId)
         _busyChats.update { it + chatId }
         job.invokeOnCompletion {
             if (jobs.remove(chatId, job)) _busyChats.update { it - chatId }
@@ -162,7 +167,6 @@ class BotRuntime private constructor(context: Context) {
             }
         } finally {
             queues.remove(chat.id, queue)
-            browsers.closeLater(chat.id)
         }
     }
 
