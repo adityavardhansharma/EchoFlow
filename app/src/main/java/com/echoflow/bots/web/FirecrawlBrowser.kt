@@ -175,23 +175,33 @@ object BrowserCommands {
         }
     }
 
+    private val SAFE_KEYS = setOf(
+        "tab", "escape", "esc", "arrowup", "arrowdown", "arrowleft", "arrowright",
+        "pageup", "pagedown", "home", "end",
+    )
+
     /**
      * Whether [command] should ask for approval under "Ask for risky actions": typing risky text,
-     * acting on an element whose known name looks risky, pressing Enter/Return, or clicking/dragging
-     * a target whose effect cannot be checked from [elementNames].
+     * acting on or focusing an element whose known name looks risky, pressing keys that can submit
+     * or activate controls (anything beyond plain navigation keys), or targeting an unknown element.
      */
     fun isRisky(command: String, elementNames: Map<String, String>, riskyText: Regex): Boolean {
         val tokens = tokens(command.trim().removePrefix("agent-browser").trim()) ?: return true
         val verb = tokens.firstOrNull()?.lowercase() ?: return false
         if (riskyText.containsMatchIn(typedText(command))) return true
         return when (verb) {
-            "click", "dblclick", "check", "uncheck", "select" -> {
+            "click", "dblclick", "check", "uncheck", "select", "focus" -> {
                 val target = tokens.getOrNull(1)?.removePrefix("@").orEmpty()
                 val name = elementNames[target] ?: return true
                 riskyText.containsMatchIn(name) ||
                     (verb == "select" && riskyText.containsMatchIn(tokens.drop(2).joinToString(" ")))
             }
-            "press" -> tokens.getOrNull(1)?.lowercase() in setOf("enter", "return")
+            "press" -> tokens.getOrNull(1)?.lowercase() !in SAFE_KEYS
+            "keyboard" -> {
+                val sub = tokens.getOrNull(1)?.lowercase()
+                if (sub == "type" || sub == "inserttext") false
+                else tokens.getOrNull(2)?.lowercase() !in SAFE_KEYS
+            }
             "mouse", "drag" -> true
             else -> false
         }
