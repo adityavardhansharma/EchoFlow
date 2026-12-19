@@ -237,8 +237,8 @@ class ComputerManager private constructor(context: Context) {
         val provider = provider() ?: return
         try {
             _state.value = ComputerState.Working("Pausing…", pausing = true)
-            provider.pause(wait = true)
-            _state.value = ComputerState.Paused(poweredOff = false)
+            if (provider.pause(wait = true)) _state.value = ComputerState.Paused(poweredOff = false)
+            else missing(provider)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

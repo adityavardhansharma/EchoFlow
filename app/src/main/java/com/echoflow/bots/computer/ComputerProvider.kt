@@ -72,8 +72,8 @@ interface ComputerProvider {
     /** The endpoints from what's cached, with no network call; null when missing or about to expire. */
     fun endpoints(): ComputerEndpoints?
 
-    /** Pauses the machine. With [wait], returns once it has; otherwise as soon as the pause is asked for. */
-    suspend fun pause(wait: Boolean = true)
+    /** Pauses the machine. Returns false if the machine is already gone; otherwise true once paused (or requested). */
+    suspend fun pause(wait: Boolean = true): Boolean
 
     /** Deletes the machine and its disk. Already gone counts as done. */
     suspend fun delete()

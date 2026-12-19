@@ -113,14 +113,15 @@ class NirvanaComputer(private val store: ComputerStore) : ComputerProvider {
         return ComputerEndpoints(ExecdClient(store.execdUrl), store.echodUrl)
     }
 
-    override suspend fun pause(wait: Boolean) {
-        val vmId = store.vmId.takeIf { it.isNotBlank() } ?: return
+    override suspend fun pause(wait: Boolean): Boolean {
+        val vmId = store.vmId.takeIf { it.isNotBlank() } ?: return false
         val api = api()
-        try {
+        return try {
             val op = api.pause(vmId)
             if (wait) api.await(op)
+            true
         } catch (e: NirvanaApi.ApiException) {
-            if (e.status != 404) throw e
+            if (e.status == 404) false else throw e
         }
     }
 
