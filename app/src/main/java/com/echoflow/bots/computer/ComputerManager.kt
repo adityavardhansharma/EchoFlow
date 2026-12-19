@@ -112,6 +112,9 @@ class ComputerManager private constructor(context: Context) {
                         vm.isBusy -> ComputerState.Working("Nirvana is updating your computer…", 2)
                         else -> ComputerState.Failed("Your computer is in state “${vm.status}”.")
                     }
+                    // Nirvana is mid-change: look again until it settles, so the hub doesn't sit
+                    // on the progress page with pause and delete hidden.
+                    if (vm?.isBusy == true) scope.launch { delay(5_000); if (_state.value is ComputerState.Working) refresh() }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: NirvanaApi.ApiException) {
@@ -175,9 +178,19 @@ class ComputerManager private constructor(context: Context) {
         }
     }
 
-    /** Deletes the computer on Nirvana (its disk too) and forgets the key. */
-    suspend fun disconnect(deleteComputer: Boolean) = mutex.withLock {
+    /**
+     * Forgets the key. With [deleteComputer] the computer (and its disk) is deleted on Nirvana
+     * first; otherwise it is paused, since nothing here will pause it once the key is gone.
+     * Returns false when that failed — the key is then kept so the person can try again.
+     */
+    suspend fun disconnect(deleteComputer: Boolean): Boolean = mutex.withLock {
         try {
+            if (!deleteComputer && store.vmId.isNotBlank()) {
+                _state.value = ComputerState.Working("Pausing your computer…", pausing = true)
+                val api = api()
+                runCatching { if (api.sandboxVm(store.vmId).isRunning) api.await(api.pause(store.vmId)) }
+                    .onFailure { if (it is CancellationException || it !is NirvanaApi.ApiException || it.status != 404) throw it }
+            }
             if (deleteComputer && store.vmId.isNotBlank()) {
                 _state.value = ComputerState.Working("Deleting your computer…", pausing = true)
                 val api = api()
@@ -190,10 +203,12 @@ class ComputerManager private constructor(context: Context) {
             store.clearAll()
             WorkManager.getInstance(appContext).cancelUniqueWork(ComputerIdleWorker.NAME)
             _state.value = ComputerState.NotConnected
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             fail(e)
+            false
         }
     }
 
