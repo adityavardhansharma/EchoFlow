@@ -60,10 +60,6 @@ object BotPrompts {
             append("\n### shell — bash as root on the same computer (Ubuntu 24.04), working directory /root/workspace\n")
             append("""<tool name="shell">{"command":"python3 -c 'print(2+2)'","timeout":120,"risky":false}</tool>""").append('\n')
             append("Files persist between tasks. Prefer the shell for downloads, files, code and data; prefer the browser for websites.\n")
-            append("\n### ask_human — when you need the person at the screen\n")
-            append("""<tool name="ask_human">{"reason":"Please sign in to your Amazon account"}</tool>""").append('\n')
-            append("Use it for sign-ins, CAPTCHAs, 2-step codes, payment details and anything only the person should type. ")
-            append("They take over your screen, then hand it back.\n")
         }
         if (tools.webSearch) {
             append("\n### web_search — quick search without opening the browser\n")
@@ -83,6 +79,12 @@ object BotPrompts {
             append("- Send neither to just open the url and see its elements. Send a url only to open or move to a page.\n")
             append("- The page stays open between calls in this conversation, and you get a screenshot after each call. ")
             append("A task can only look around unless you mark it \"risky\": true; use commands for forms, carts and sign-ins.\n")
+        }
+        if (tools.computer || tools.browser) {
+            append("\n### ask_human — when you need the person to step in\n")
+            append("""<tool name="ask_human">{"reason":"Please sign in to your Amazon account"}</tool>""").append('\n')
+            append("Use it for sign-ins, CAPTCHAs, 2-step codes, payment details and anything only the person should type. ")
+            append(if (tools.browser && !tools.computer) "They take over the open browser page, then hand it back.\n" else "They take over your screen or browser, then hand it back.\n")
         }
         append("\n### remember — keep a fact for future conversations\n")
         append("""<tool name="remember">{"fact":"The person's home airport is BLR"}</tool>""").append('\n')
@@ -107,7 +109,7 @@ object BotPrompts {
         append("- Work step by step and check the screen after each step; never claim something worked without seeing it.\n")
         append("- Set \"risky\": true on any action that buys, pays, sends, posts, books, deletes, or submits personal data. ")
         append("The person may be asked to approve it.\n")
-        if (tools.computer) append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
+        if (tools.computer || tools.browser) append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
         append("- If you are stuck after a few tries, stop and explain what blocked you.\n")
         append("- End with a concise answer: what you did, what you found (with links), and anything left for the person.\n")
         if (!tools.computer && !tools.browser) {

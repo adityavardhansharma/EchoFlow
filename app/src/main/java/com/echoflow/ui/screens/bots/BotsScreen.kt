@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
@@ -102,7 +103,7 @@ fun BotsScreen(
     ) { current ->
         when (current) {
             BotRoute.Home -> BotsHome(
-                vm = vm, models = models, defaultModel = selectedModel,
+                vm = vm, settingsViewModel = settingsViewModel, models = models, defaultModel = selectedModel,
                 onBack = back, onManageModels = onManageModels,
                 onOpenComputer = { onRouteChange(BotRoute.Computer) },
                 onOpenChat = { onRouteChange(BotRoute.Chat(it)) },
@@ -137,6 +138,7 @@ internal fun rememberBotModels(settingsViewModel: SettingsViewModel): BotModelLi
 @Composable
 private fun BotsHome(
     vm: BotsViewModel,
+    settingsViewModel: SettingsViewModel,
     models: BotModelLists,
     defaultModel: String,
     onBack: () -> Unit,
@@ -231,6 +233,9 @@ private fun BotsHome(
             contentPadding = PaddingValues(start = Spacing.base, end = Spacing.base, top = Spacing.s, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
+            item(key = "web") {
+                WebCard(vm, settingsViewModel, Modifier.animateItem())
+            }
             item(key = "computer") {
                 ComputerCard(computer, vm, onOpenComputer, Modifier.padding(bottom = Spacing.base).animateItem())
             }
@@ -327,7 +332,7 @@ internal fun SectionLabel(text: String) {
 private fun ComputerCard(state: ComputerState, vm: BotsViewModel, onOpen: () -> Unit, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val (title, subtitle) = when (state) {
-        ComputerState.NotConnected -> "Set up a computer" to "Let your bots browse, click and run code. Uses your Nirvana Labs key."
+        ComputerState.NotConnected -> "Add a computer" to "For downloads, files and code. Bots already browse the web without one."
         ComputerState.Unknown -> "Computer" to "Checking…"
         ComputerState.Ready -> "Computer running" to "Pauses itself when your bots are idle"
         is ComputerState.Paused -> "Computer paused" to "Wakes up when a bot needs it"
@@ -437,4 +442,82 @@ private fun FirstBots(onTemplate: (com.echoflow.bots.BotTemplate) -> Unit, onBla
             Icon(Icons.Default.Add, null); Spacer(Modifier.width(Spacing.s)); Text("Start from scratch")
         }
     }
+}
+
+/**
+ * Reading and browsing work out of the box on Firecrawl's free allowance; this card says so and
+ * takes a key (the same one as Settings → Web search) when the person wants more.
+ */
+@Composable
+private fun WebCard(vm: BotsViewModel, settingsViewModel: SettingsViewModel, modifier: Modifier = Modifier) {
+    val cs = MaterialTheme.colorScheme
+    val firecrawlKey by settingsViewModel.firecrawlApiKey.collectAsState()
+    val hasKey = firecrawlKey.isNotBlank()
+    var adding by remember { mutableStateOf(false) }
+    if (adding) FirecrawlKeyDialog(
+        vm = vm,
+        onSaveKey = { settingsViewModel.saveSearchApiKey("firecrawl", it) },
+        onDismiss = { adding = false; vm.resetKeyCheck() },
+    )
+    Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().testTag("bots_web_card")) {
+        Row(Modifier.padding(Spacing.base), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).background(cs.secondaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.TravelExplore, null, tint = cs.onSecondaryContainer)
+            }
+            Spacer(Modifier.width(Spacing.base))
+            Column(Modifier.weight(1f)) {
+                Text("Web and browser", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (hasKey) "Your Firecrawl key is set. Bots read and browse at full speed."
+                    else "Bots read pages and browse on Firecrawl's free allowance. Add a key for more.",
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(Spacing.s))
+            if (hasKey) TextButton(onClick = { adding = true }) { Text("Change") }
+            else FilledTonalButton(onClick = { adding = true }, modifier = Modifier.testTag("bots_add_firecrawl")) { Text("Add key") }
+        }
+    }
+}
+
+@Composable
+private fun FirecrawlKeyDialog(vm: BotsViewModel, onSaveKey: (String) -> Unit, onDismiss: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val check by vm.keyCheck.collectAsState()
+    // Plain remember: a saveable key would be written into the Activity's saved state unencrypted.
+    var key by remember { mutableStateOf("") }
+    LaunchedEffect(check) { if (check is BotsViewModel.KeyCheck.Saved) onDismiss() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.TravelExplore, null) },
+        title = { Text("Firecrawl key") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                Text(
+                    "Firecrawl runs your bots' page reading and cloud browser. The free plan includes 1,000 credits a month; " +
+                        "browsing uses about 2 a minute. The key is also used for Web search in Settings.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = key, onValueChange = { key = it.trim() },
+                    label = { Text("API key") }, placeholder = { Text("fc-…") }, singleLine = true,
+                    isError = check is BotsViewModel.KeyCheck.Rejected,
+                    supportingText = (check as? BotsViewModel.KeyCheck.Rejected)?.let { { Text(it.message) } },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth().testTag("bots_firecrawl_key"),
+                )
+                TextButton(onClick = {
+                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.firecrawl.dev/app/api-keys"))) }
+                }) { Text("Get a free key at firecrawl.dev") }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { vm.saveFirecrawlKey(key, onSaveKey) }, enabled = key.length >= 10 && check !is BotsViewModel.KeyCheck.Checking) {
+                if (check is BotsViewModel.KeyCheck.Checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Save")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

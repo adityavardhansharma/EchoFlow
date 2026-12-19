@@ -38,7 +38,7 @@ interface BotRunHost {
     /** Suspends until the person allows or denies [request]. */
     suspend fun approve(request: BotApprovalRequest): ApprovalDecision
     /** Suspends while the person has the screen: until they hand it back after [reason], or after their own take-over. */
-    suspend fun awaitHuman(reason: String?)
+    suspend fun awaitHuman(reason: String?, onBrowser: Boolean = false)
     fun onText(text: String)
     fun onSteps(steps: List<BotStep>)
     fun onScreenshot(file: File)
@@ -67,6 +67,8 @@ class BotAgent(
     private val pages = mutableMapOf<String, WebPage>()
     /** Names of the elements in the browser's last element list, so steps read “Clicked “Sign In””. */
     private var elementNames: Map<String, String> = emptyMap()
+    /** Where the bot last worked ("computer" or "browser"), so ask_human hands over the right one. */
+    private var lastSurface = ""
 
     suspend fun run(history: List<ChatMessage>): Outcome {
         val working = history.toMutableList()
@@ -138,15 +140,7 @@ class BotAgent(
                     record("remember", "Remembered: ${fact.take(80)}")
                     Result("Saved.")
                 }
-                "ask_human" -> {
-                    val reason = args.optString("reason").ifBlank { "Needs you at the screen" }
-                    record("ask_human", reason)
-                    // Wake the computer first: the person can't take over a paused screen.
-                    host.computer()
-                    host.awaitHuman(reason)
-                    val screen = host.computer().desktop.look(display)
-                    Result("The person took over and handed the screen back. Here is the screen now. Window: ${screen.window}", saveShot(screen))
-                }
+                "ask_human" -> askHuman(args)
                 "message_bot" -> if (tools.teammates.isEmpty()) unavailable(call.name) else {
                     val name = args.optString("bot").trim()
                     val message = args.optString("message").trim()
@@ -172,6 +166,7 @@ class BotAgent(
         }
         if (steps.none { it.tool == "computer" || it.tool == "screenshot" }) record("wake", "Opened its screen")
         host.awaitHuman(null) // waits only if the person is holding the screen right now
+        lastSurface = "computer"
         val session = host.computer()
         val typing = actions.any { it.optString("action") in setOf("type", "open_url") }
         val screen = session.desktop.step(display, actions, settleSeconds = if (typing) 1.5 else 0.8)
@@ -184,6 +179,31 @@ class BotAgent(
             if (screen.jpeg == null) append(" No screenshot was captured.")
         }
         return Result(note, saveShot(screen))
+    }
+
+    private suspend fun askHuman(args: JSONObject): Result {
+        val reason = args.optString("reason").ifBlank { "Needs you for a moment" }
+        val requested = args.optString("surface").trim().lowercase()
+        val onBrowser = tools.browser && host.browser().isOpen && when (requested) {
+            "browser" -> true
+            "computer" -> false
+            else -> !tools.computer || lastSurface != "computer"
+        }
+        if (onBrowser) {
+            record("ask_human", reason)
+            host.awaitHuman(reason, onBrowser = true)
+            if (!host.browser().isOpen) return Result("The person closed the browser without handing it back.")
+            val look = host.browser().look()
+            val where = if (look.url.isBlank()) "" else " Now on: ${look.title.ifBlank { "(untitled)" }} — ${look.url}"
+            return Result("The person used the browser and handed it back.$where", look.jpeg?.let { saveJpeg(it) })
+        }
+        if (!tools.computer) return fail("ask_human", "Nothing to hand over", "Open the page in the browser first, then ask the person to take over.")
+        record("ask_human", reason)
+        // Wake the computer first: the person can't take over a paused screen.
+        host.computer()
+        host.awaitHuman(reason)
+        val screen = host.computer().desktop.look(display)
+        return Result("The person took over and handed the screen back. Here is the screen now. Window: ${screen.window}", saveShot(screen))
     }
 
     private suspend fun readPage(args: JSONObject): Result {
@@ -221,10 +241,13 @@ class BotAgent(
             gate("browser", summary.take(160), args, risky)?.let { return it }
         }
 
+        lastSurface = "browser"
+        host.awaitHuman(null) // waits only while the person is using the browser
         if (url != null) {
             browser.open(url)
             record("browser", "Opened ${PageText.site(url)}")
         }
+        host.awaitHuman(null)
         val text = StringBuilder()
         when {
             task != null -> {
@@ -245,6 +268,7 @@ class BotAgent(
                 text.append("Interactive elements (use the @ref in commands):\n").append(elements.take(6_000).ifBlank { "(none found)" })
             }
         }
+        host.awaitHuman(null)
         val look = browser.look()
         if (look.url.isNotBlank()) text.append("\n\nNow on: ").append(look.title.ifBlank { "(untitled)" }).append(" — ").append(look.url)
         return Result(text.toString(), look.jpeg?.let { saveJpeg(it) })
