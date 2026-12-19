@@ -162,7 +162,11 @@ class BotRuntime private constructor(context: Context) {
      * the next, so two runs never share its screen, working state or take-over.
      */
     private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) =
-        botLocks.getOrPut(bot.id) { kotlinx.coroutines.sync.Mutex() }.withLock { runBotLocked(bot, chat, members) }
+        botLocks.getOrPut(bot.id) { kotlinx.coroutines.sync.Mutex() }.withLock {
+            // Reload after waiting for the lock so edits made while queued take effect on this reply.
+            val fresh = repository.bots.get(bot.id) ?: return@withLock
+            runBotLocked(fresh, chat, members.map { if (it.id == fresh.id) fresh else it })
+        }
 
     private suspend fun runBotLocked(bot: Bot, chat: BotChat, members: List<Bot>) {
         val messageId = UUID.randomUUID().toString()
@@ -318,10 +322,18 @@ class BotRuntime private constructor(context: Context) {
                 members.none { matchesMentionAt(lower, atPos, it.name.lowercase()) }
             }
             if (isBroadcast) return members
-            // At each position the longest name wins, so "@Scout Pro" doesn't also start Scout.
-            val mentioned = members.mapNotNull { bot -> mentionAt(lower, bot.name.lowercase())?.let { it to bot } }
-                .groupBy { it.first }.values.map { atPos -> atPos.maxBy { it.second.name.length } }
-                .sortedBy { it.first }.map { it.second }
+            // At each @ occurrence the longest name wins, so "@Scout Pro" doesn't also start Scout,
+            // while a later "@Scout" still matches Scout.
+            val mentioned = buildList {
+                var idx = lower.indexOf('@')
+                while (idx >= 0) {
+                    members
+                        .filter { matchesMentionAt(lower, idx, it.name.lowercase()) }
+                        .maxByOrNull { it.name.length }
+                        ?.let { add(it) }
+                    idx = lower.indexOf('@', idx + 1)
+                }
+            }.distinctBy { it.id }
             return mentioned.ifEmpty { members.take(1) }
         }
 
@@ -331,18 +343,6 @@ class BotRuntime private constructor(context: Context) {
             val end = atIndex + 1 + name.length
             return text.regionMatches(atIndex + 1, name, 0, name.length) &&
                 (end >= text.length || !text[end].isLetterOrDigit())
-        }
-
-        /** Index of "@name" in [text] as a whole word (not @Scouty, not me@scout.com), or null. */
-        private fun mentionAt(text: String, name: String): Int? {
-            if (name.isBlank()) return null
-            var from = 0
-            while (true) {
-                val i = text.indexOf("@$name", from)
-                if (i < 0) return null
-                if (matchesMentionAt(text, i, name)) return i
-                from = i + 1
-            }
         }
 
         /**
