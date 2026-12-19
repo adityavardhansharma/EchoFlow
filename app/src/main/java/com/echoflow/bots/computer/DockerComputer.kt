@@ -3,7 +3,10 @@ package com.echoflow.bots.computer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.coroutineContext
 
 /**
  * The bot computer on Docker: one Cloud sandbox (a Debian VM, root access) running the same
@@ -149,31 +152,47 @@ class DockerComputer(private val store: ComputerStore) : ComputerProvider {
  */
 class DockerShell(private val api: DockerApi, private val sandboxId: String) : ComputerShell {
     override suspend fun run(command: String, timeoutMs: Long, cwd: String?, onOutput: (String) -> Unit): ShellResult {
-        val process = api.startProcess(sandboxId, command, cwd)
         val stdout = StringBuilder()
         val stderr = StringBuilder()
-        val deadline = System.currentTimeMillis() + timeoutMs
+        var process: String? = null
         var cursor: String? = null
         var wait = 300L
         var finished = false
         try {
+            // Keep creation + ID capture cancellation-safe so a stop during startProcess still kills the process.
+            process = withContext(NonCancellable) { api.startProcess(sandboxId, command, cwd) }
+            coroutineContext.ensureActive()
+            val deadline = System.currentTimeMillis() + timeoutMs
             while (true) {
-                val out = api.output(sandboxId, process, cursor)
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0) {
+                    return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
+                }
+                val out = try {
+                    withTimeoutOrNull(remaining) { api.output(sandboxId, process, cursor, timeoutMs = remaining) }
+                } catch (e: java.io.InterruptedIOException) {
+                    if (System.currentTimeMillis() >= deadline) null else throw e
+                }
+                if (out == null) {
+                    return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
+                }
                 cursor = out.next
                 if (out.stdout.isNotEmpty()) { stdout.appendTail(out.stdout); onOutput(out.stdout) }
                 if (out.stderr.isNotEmpty()) { stderr.appendTail(out.stderr); onOutput(out.stderr) }
-                out.exitCode?.let { finished = true; return ShellResult(stdout.toString(), stderr.toString(), it) }
                 if (System.currentTimeMillis() > deadline) {
                     return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
                 }
-                delay(wait)
+                out.exitCode?.let { finished = true; return ShellResult(stdout.toString(), stderr.toString(), it) }
+                val sleepMs = wait.coerceAtMost((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
+                if (sleepMs > 0) delay(sleepMs)
                 wait = (wait * 3 / 2).coerceAtMost(2_000)
                 if (out.stdout.isNotEmpty() || out.stderr.isNotEmpty()) wait = 300L
             }
         } catch (e: CancellationException) {
             throw e
         } finally {
-            if (!finished) withContext(NonCancellable) { api.kill(sandboxId, process) }
+            val id = process
+            if (!finished && id != null) withContext(NonCancellable) { api.kill(sandboxId, id) }
         }
     }
 

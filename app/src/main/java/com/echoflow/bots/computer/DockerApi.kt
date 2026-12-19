@@ -5,7 +5,10 @@ import com.echoflow.data.HttpClients
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -82,8 +85,8 @@ class DockerApi(
         return post("/sandboxes/$id/processes", body).getString("id")
     }
 
-    suspend fun output(id: String, process: String, from: String?): Output {
-        val json = get("/sandboxes/$id/processes/$process/output" + (from?.let { "?resume_from=$it" } ?: ""))
+    suspend fun output(id: String, process: String, from: String?, timeoutMs: Long? = null): Output {
+        val json = get("/sandboxes/$id/processes/$process/output" + (from?.let { "?resume_from=$it" } ?: ""), timeoutMs)
         val out = StringBuilder()
         val err = StringBuilder()
         val chunks = json.optJSONArray("chunks") ?: JSONArray()
@@ -128,10 +131,10 @@ class DockerApi(
         access
     }
 
-    private suspend fun get(path: String): JSONObject = send("GET", path, null)
-    private suspend fun post(path: String, body: JSONObject): JSONObject = send("POST", path, body)
+    private suspend fun get(path: String, timeoutMs: Long? = null): JSONObject = send("GET", path, null, timeoutMs = timeoutMs)
+    private suspend fun post(path: String, body: JSONObject, timeoutMs: Long? = null): JSONObject = send("POST", path, body, timeoutMs = timeoutMs)
 
-    private suspend fun send(method: String, path: String, body: JSONObject?, retried: Boolean = false): JSONObject {
+    private suspend fun send(method: String, path: String, body: JSONObject?, retried: Boolean = false, timeoutMs: Long? = null): JSONObject {
         val bearer = bearer()
         val (code, text) = withContext(Dispatchers.IO) {
             val request = Request.Builder()
@@ -140,11 +143,23 @@ class DockerApi(
                 .header("User-Agent", NirvanaApi.USER_AGENT)
                 .method(method, body?.toString()?.toRequestBody(JSON))
                 .build()
-            client.newCall(request).execute().use { it.code to it.body?.string().orEmpty() }
+            val callClient = if (timeoutMs != null) {
+                val ms = timeoutMs.coerceAtLeast(1L)
+                client.newBuilder().callTimeout(ms, TimeUnit.MILLISECONDS).readTimeout(ms, TimeUnit.MILLISECONDS).build()
+            } else {
+                client
+            }
+            val call = callClient.newCall(request)
+            val watcher = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
+            try {
+                call.execute().use { it.code to it.body?.string().orEmpty() }
+            } finally {
+                watcher.cancel()
+            }
         }
         if (code == 401 && !retried) {
             tokens.remove("$user\u0000$token")
-            return send(method, path, body, retried = true)
+            return send(method, path, body, retried = true, timeoutMs = timeoutMs)
         }
         if (code !in 200..299) throw apiError(code, text)
         return if (text.isBlank()) JSONObject() else runCatching { JSONObject(text) }.getOrElse { JSONObject() }

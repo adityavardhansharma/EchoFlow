@@ -393,9 +393,17 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
             }
         }
 
+        val isDocker = vm.computer.provider()?.kind == ComputerKind.Docker
         Text("Pause when idle", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = Spacing.s))
-        Text("After this long without bot activity, the computer pauses. A paused computer costs far less, and wakes when a bot needs it.",
-            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+        Text(
+            if (isDocker) {
+                "After this long without bot activity, the computer pauses. A paused computer costs far less, and wakes when a bot needs it. " +
+                    "On Docker, even with Never selected, the sandbox still pauses after 2 hours without activity or a renewal as a billing safeguard."
+            } else {
+                "After this long without bot activity, the computer pauses. A paused computer costs far less, and wakes when a bot needs it."
+            },
+            style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+        )
         var autoPause by remember { mutableIntStateOf(store.autoPauseMinutes) }
         ConnectedToggleRow(
             options = listOf("5" to "5m", "15" to "15m", "60" to "1h", "0" to "Never"),
