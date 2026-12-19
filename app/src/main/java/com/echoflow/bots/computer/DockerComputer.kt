@@ -84,13 +84,14 @@ class DockerComputer(private val store: ComputerStore) : ComputerProvider {
 
     private fun renewDue() = System.currentTimeMillis() - store.dockerRenewedAt > RENEW_EVERY_MS
 
-    override suspend fun pause(wait: Boolean) {
-        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return
+    override suspend fun pause(wait: Boolean): Boolean {
+        val id = store.dockerSandboxId.takeIf { it.isNotBlank() } ?: return false
         val api = api()
-        val sandbox = find(api, id) ?: return
+        val sandbox = find(api, id) ?: return false
         if (sandbox.isRunning) api.stop(id)
         // Hibernating takes Docker a minute or two.
         if (wait && !sandbox.isStopped) waitFor(api, id, "stopped", attempts = 120)
+        return true
     }
 
     override suspend fun delete() {
