@@ -44,6 +44,7 @@ class DockerComputer(private val store: ComputerStore) : ComputerProvider {
         if (sandbox.id != store.dockerSandboxId) {
             store.dockerSandboxId = sandbox.id
             store.dockerDesktopUrl = ""
+            store.installedVersion = 0
             changed = true
         }
         if (sandbox.status == "stopping") {
