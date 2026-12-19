@@ -39,6 +39,21 @@ class BotGroupsTest {
         val names = BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout Pro compare these").map { it.name }
         assertEquals(listOf("Scout Pro"), names)
         assertEquals(listOf("Scout"), BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout look").map { it.name })
+        assertEquals(
+            listOf("Scout Pro", "Scout"),
+            BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout Pro compare these, then @Scout summarize").map { it.name },
+        )
+    }
+
+    @Test
+    fun broadcastWordPrefixDoesNotOverrideBotMention() {
+        val allStar = Bot(id = "a", name = "All Star", job = "", modelId = "m")
+        val hereMaps = Bot(id = "h", name = "Here Maps", job = "", modelId = "m")
+        val team = listOf(scout, allStar, hereMaps)
+        assertEquals(listOf("All Star"), BotRuntime.planResponders(team, "@All Star check this").map { it.name })
+        assertEquals(listOf("Here Maps"), BotRuntime.planResponders(team, "@Here Maps route home").map { it.name })
+        assertEquals(listOf("Scout", "All Star", "Here Maps"), BotRuntime.planResponders(team, "@all check this").map { it.name })
+        assertEquals(listOf("Scout", "All Star", "Here Maps"), BotRuntime.planResponders(team, "@All Star and @everyone").map { it.name })
     }
 
     @Test

@@ -187,6 +187,7 @@ class BotAgent(
         if (onBrowser) {
             record("ask_human", reason)
             host.awaitHuman(reason, onBrowser = true)
+            if (!host.browser().isOpen) return Result("The person closed the browser without handing it back.")
             val look = host.browser().look()
             val where = if (look.url.isBlank()) "" else " Now on: ${look.title.ifBlank { "(untitled)" }} — ${look.url}"
             return Result("The person used the browser and handed it back.$where", look.jpeg?.let { saveJpeg(it) })
@@ -229,7 +230,7 @@ class BotAgent(
         if (!browser.isOpen && url == null) return fail("browser", "No page open", "Give a url to open the browser first.")
 
         val risky = args.optBoolean("risky") || task?.let { RISKY_TEXT.containsMatchIn(it) } == true ||
-            raw.any { RISKY_TEXT.containsMatchIn(BrowserCommands.typedText(it)) }
+            raw.any { BrowserCommands.isRisky(it, elementNames, RISKY_TEXT) }
         if (task != null || commands.isNotEmpty()) {
             val summary = task?.let { "In the browser: $it" } ?: raw.joinToString(" · ") { BrowserSteps.describe(it, elementNames) }
             gate("browser", summary.take(160), args, risky)?.let { return it }
@@ -241,6 +242,7 @@ class BotAgent(
             browser.open(url)
             record("browser", "Opened ${PageText.site(url)}")
         }
+        host.awaitHuman(null)
         val text = StringBuilder()
         when {
             task != null -> {
@@ -261,6 +263,7 @@ class BotAgent(
                 text.append("Interactive elements (use the @ref in commands):\n").append(elements.take(6_000).ifBlank { "(none found)" })
             }
         }
+        host.awaitHuman(null)
         val look = browser.look()
         if (look.url.isNotBlank()) text.append("\n\nNow on: ").append(look.title.ifBlank { "(untitled)" }).append(" — ").append(look.url)
         return Result(text.toString(), look.jpeg?.let { saveJpeg(it) })
@@ -270,6 +273,7 @@ class BotAgent(
         val command = args.optString("command").trim()
         if (command.isBlank()) return fail("shell", "Empty command", "command is required")
         gate("shell", "Run: ${command.take(140)}", args, risky = args.optBoolean("risky") || isRiskyShell(command))?.let { return it }
+        host.awaitHuman(null) // waits only if the person is holding the screen right now
         val timeout = (args.optLong("timeout", 120).coerceIn(5, 900)) * 1000
         val result = host.computer().shell.run(command, timeoutMs = timeout, cwd = ComputerSession.WORKSPACE)
         record("shell", "$ ${command.lineSequence().first().take(100)}", ok = result.ok, detail = result.forModel(1_500))
@@ -323,15 +327,40 @@ class BotAgent(
         private const val READ_ONLY = "\n\nOnly look around and report back. Don't buy, pay, submit forms, send messages, post, or sign in."
         /**
          * Shell commands that only read: one command from this list, with no chaining, redirection,
-         * substitution or command-running flags. Under the default "ask when risky" permission
+         * substitution or write/command-running flags. Under the default "ask when risky" permission
          * everything else asks first — the model's own `risky` flag can add caution, never remove it.
          */
-        private val SAFE_SHELL = Regex(
-            """^\s*(ls|ll|cat|head|tail|less|pwd|echo|printf|grep|egrep|rg|find|wc|sort|uniq|cut|tr|diff|file|stat|du|df|free|uptime|uname|whoami|id|date|which|ps|env|printenv|tree|realpath|basename|dirname|jq|nproc|lscpu|python3?\s+--version|node\s+--version|pip3?\s+(list|show|freeze)|git\s+(status|log|diff|show|branch|remote))\b[^;&|`$<>\n\\]*$""",
+        private val SHELL_META = Regex("""[;&|`$<>\n\\]""")
+        private val PURE_READ_SHELL = Regex(
+            """^\s*(ls|ll|cat|head|tail|pwd|echo|printf|grep|egrep|wc|cut|tr|diff|file|stat|du|df|free|uptime|uname|whoami|id|which|ps|printenv|realpath|basename|dirname|jq|nproc|lscpu|pip3?\s+(list|show|freeze))\b.*$""",
         )
-        private val UNSAFE_FLAGS = Regex("""\s-(exec|execdir|ok|okdir|delete|fprint\w*)\b""")
+        private val VERSION_SHELL = Regex("""^\s*(python3?|node)\s+--version\s*$""")
+        private val BARE_ENV = Regex("""^\s*env\s*$""")
+        private val READ_ONLY_GIT_BRANCH = Regex("""^\s*git\s+branch(\s+(-a|--all|-r|--remotes|-v|-vv|--verbose|--list|--show-current))*\s*$""")
+        private val READ_ONLY_GIT_REMOTE = Regex("""^\s*git\s+remote(\s+(-v|--verbose))?\s*$""")
+        private val READ_ONLY_GIT = Regex("""^\s*git\s+(status|log|diff|show)\b.*$""")
+        private val SAFE_WITH_FLAG_CHECK = Regex("""^\s*(find|sort|rg|tree|date)\b.*$""")
+        private val FIND_UNSAFE = Regex("""\s-(exec|execdir|ok|okdir|delete|fprint\w*|fls)\b""")
+        private val WRITE_O_FLAG = Regex("""\s(-[A-Za-z]*o|--output(=|\b)|--compress-program(=|\b))""")
+        private val GIT_OUTPUT_FLAG = Regex("""\s--output(=|\b)""")
+        private val RG_UNSAFE = Regex("""\s--pre(=|\b)""")
+        private val DATE_SET_FLAG = Regex("""\s(-[A-Za-z]*s|--set(=|\b))""")
 
-        fun isRiskyShell(command: String): Boolean = !SAFE_SHELL.matches(command) || UNSAFE_FLAGS.containsMatchIn(command)
+        fun isRiskyShell(command: String): Boolean {
+            val trimmed = command.trim()
+            if (trimmed.isEmpty() || SHELL_META.containsMatchIn(trimmed)) return true
+            if (PURE_READ_SHELL.matches(trimmed) || VERSION_SHELL.matches(trimmed) || BARE_ENV.matches(trimmed)) return false
+            if (READ_ONLY_GIT_BRANCH.matches(trimmed) || READ_ONLY_GIT_REMOTE.matches(trimmed)) return false
+            if (READ_ONLY_GIT.matches(trimmed)) return GIT_OUTPUT_FLAG.containsMatchIn(trimmed)
+            val m = SAFE_WITH_FLAG_CHECK.matchEntire(trimmed) ?: return true
+            return when (m.groupValues[1]) {
+                "find" -> FIND_UNSAFE.containsMatchIn(trimmed)
+                "sort", "tree" -> WRITE_O_FLAG.containsMatchIn(trimmed)
+                "rg" -> RG_UNSAFE.containsMatchIn(trimmed)
+                "date" -> DATE_SET_FLAG.containsMatchIn(trimmed)
+                else -> true
+            }
+        }
 
         private val RISKY_TEXT = Regex("""\b(buy|pay|purchase|checkout|place order|send|post|publish|delete|transfer)\b""", RegexOption.IGNORE_CASE)
 

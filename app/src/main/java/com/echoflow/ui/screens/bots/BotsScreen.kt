@@ -103,7 +103,7 @@ fun BotsScreen(
     ) { current ->
         when (current) {
             BotRoute.Home -> BotsHome(
-                vm = vm, models = models, defaultModel = selectedModel,
+                vm = vm, settingsViewModel = settingsViewModel, models = models, defaultModel = selectedModel,
                 onBack = back, onManageModels = onManageModels,
                 onOpenComputer = { onRouteChange(BotRoute.Computer) },
                 onOpenChat = { onRouteChange(BotRoute.Chat(it)) },
@@ -138,6 +138,7 @@ internal fun rememberBotModels(settingsViewModel: SettingsViewModel): BotModelLi
 @Composable
 private fun BotsHome(
     vm: BotsViewModel,
+    settingsViewModel: SettingsViewModel,
     models: BotModelLists,
     defaultModel: String,
     onBack: () -> Unit,
@@ -233,7 +234,7 @@ private fun BotsHome(
             verticalArrangement = Arrangement.spacedBy(Spacing.s),
         ) {
             item(key = "web") {
-                WebCard(vm, Modifier.animateItem())
+                WebCard(vm, settingsViewModel, Modifier.animateItem())
             }
             item(key = "computer") {
                 ComputerCard(computer, vm, onOpenComputer, Modifier.padding(bottom = Spacing.base).animateItem())
@@ -448,11 +449,16 @@ private fun FirstBots(onTemplate: (com.echoflow.bots.BotTemplate) -> Unit, onBla
  * takes a key (the same one as Settings → Web search) when the person wants more.
  */
 @Composable
-private fun WebCard(vm: BotsViewModel, modifier: Modifier = Modifier) {
+private fun WebCard(vm: BotsViewModel, settingsViewModel: SettingsViewModel, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
-    val hasKey by vm.firecrawlKeySet.collectAsState()
+    val firecrawlKey by settingsViewModel.firecrawlApiKey.collectAsState()
+    val hasKey = firecrawlKey.isNotBlank()
     var adding by remember { mutableStateOf(false) }
-    if (adding) FirecrawlKeyDialog(vm, onDismiss = { adding = false; vm.resetKeyCheck() })
+    if (adding) FirecrawlKeyDialog(
+        vm = vm,
+        onSaveKey = { settingsViewModel.saveSearchApiKey("firecrawl", it) },
+        onDismiss = { adding = false; vm.resetKeyCheck() },
+    )
     Surface(shape = RoundedCornerShape(28.dp), color = cs.surfaceContainerHigh, modifier = modifier.fillMaxWidth().testTag("bots_web_card")) {
         Row(Modifier.padding(Spacing.base), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).background(cs.secondaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
@@ -475,7 +481,7 @@ private fun WebCard(vm: BotsViewModel, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FirecrawlKeyDialog(vm: BotsViewModel, onDismiss: () -> Unit) {
+private fun FirecrawlKeyDialog(vm: BotsViewModel, onSaveKey: (String) -> Unit, onDismiss: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val check by vm.keyCheck.collectAsState()
     // Plain remember: a saveable key would be written into the Activity's saved state unencrypted.
@@ -507,7 +513,7 @@ private fun FirecrawlKeyDialog(vm: BotsViewModel, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            Button(onClick = { vm.saveFirecrawlKey(key) }, enabled = key.length >= 10 && check !is BotsViewModel.KeyCheck.Checking) {
+            Button(onClick = { vm.saveFirecrawlKey(key, onSaveKey) }, enabled = key.length >= 10 && check !is BotsViewModel.KeyCheck.Checking) {
                 if (check is BotsViewModel.KeyCheck.Checking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Text("Save")
             }

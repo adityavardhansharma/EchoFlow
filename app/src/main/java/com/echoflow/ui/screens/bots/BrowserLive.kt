@@ -104,6 +104,7 @@ internal fun BrowserLiveDialog(
     live: BotBrowsers.Live,
     botName: String?,
     controlling: Boolean,
+    botActing: Boolean,
     reason: String?,
     onTakeOver: (() -> Unit)?,
     onHandBack: () -> Unit,
@@ -111,7 +112,8 @@ internal fun BrowserLiveDialog(
     onDismiss: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
-    val interactive = controlling || onTakeOver == null
+    // Wait for any in-flight browser call to finish before handing interactive control to the user.
+    val interactive = (controlling || onTakeOver == null) && !botActing
     val url = (if (interactive) live.session.interactiveLiveViewUrl else live.session.liveViewUrl) ?: live.session.liveViewUrl
     val context = LocalContext.current
     val bot = botName ?: "The bot"
@@ -141,6 +143,7 @@ internal fun BrowserLiveDialog(
                             if (!interactive) { LiveDot(); Spacer(Modifier.width(Spacing.xs)) }
                             Text(
                                 when {
+                                    controlling && botActing -> "Waiting for $bot to pause…"
                                     controlling -> "You're in control"
                                     onTakeOver == null -> PageText.site(live.url).ifBlank { "Cloud browser" }
                                     else -> "Watching $bot live"
@@ -304,6 +307,7 @@ internal fun BrowserLiveHost(
     botId: String?,
     botName: String?,
     busy: Boolean,
+    botActing: Boolean,
     controlling: Boolean,
     reason: String?,
     onTakeOver: (String) -> Unit,
@@ -313,7 +317,7 @@ internal fun BrowserLiveHost(
 ) {
     if (!open || live == null) return
     BrowserLiveDialog(
-        live = live, botName = botName, controlling = controlling, reason = reason,
+        live = live, botName = botName, controlling = controlling, botActing = botActing, reason = reason,
         onTakeOver = if (busy && botId != null) ({ onTakeOver(botId) }) else null,
         onHandBack = { botId?.let(onHandBack); onDismiss() },
         onCloseBrowser = { onCloseBrowser(); onDismiss() },
