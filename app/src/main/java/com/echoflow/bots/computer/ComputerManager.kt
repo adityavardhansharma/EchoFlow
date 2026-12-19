@@ -238,7 +238,7 @@ class ComputerManager private constructor(context: Context) {
         try {
             _state.value = ComputerState.Working("Pausing…", pausing = true)
             if (provider.pause(wait = true)) _state.value = ComputerState.Paused(poweredOff = false)
-            else missing(provider)
+            else _state.value = missing()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
