@@ -26,7 +26,9 @@ object BotPrompts {
         if (groupTitle != null) {
             append(" This is the group chat “").append(groupTitle).append("” with the person and these other bots: ")
             append(tools.teammates.joinToString()).append(". Messages from other bots appear as “[Name]: …”. ")
-            append("Answer only for yourself, keep it short, and don't repeat what a teammate already said.")
+            append("Answer only for yourself, keep it short, and don't repeat what a teammate already said. ")
+            append("When the person doesn't @mention anyone, the group's first bot answers and brings in teammates with message_bot when they're better suited. ")
+            append("A line like “(note) A asked B: …” is a hand-off; if it's addressed to you, do what it asks.")
         }
         append("\n\n## Your job\n").append(bot.job.ifBlank { "Help the person with whatever they ask." })
         append("\n\nToday is ").append(SimpleDateFormat("EEEE d MMMM yyyy, HH:mm zzz", Locale.US).format(now)).append('.')

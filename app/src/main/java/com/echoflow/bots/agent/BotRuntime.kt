@@ -19,8 +19,10 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.SupervisorJob
@@ -46,10 +48,16 @@ class BotRuntime private constructor(context: Context) {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalDecision>>()
     private val handBacks = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    /** Chat id → bots still to answer the current message (hand-offs join the end). */
+    private val queues = ConcurrentHashMap<String, ArrayDeque<Bot>>()
 
     /** Bot id → chat id, for every bot answering right now. */
     private val _working = MutableStateFlow<Map<String, String>>(emptyMap())
     val working: StateFlow<Map<String, String>> = _working.asStateFlow()
+
+    /** Chat ids with an active or queued run, including while waiting for a busy bot's lock. */
+    private val _busyChats = MutableStateFlow<Set<String>>(emptySet())
+    val busyChats: StateFlow<Set<String>> = _busyChats.asStateFlow()
 
     /** Bot id → why the person has its screen (null reason: they took it themselves). */
     private val _takeovers = MutableStateFlow<Map<String, String?>>(emptyMap())
@@ -64,22 +72,30 @@ class BotRuntime private constructor(context: Context) {
 
     fun isBusy(chatId: String) = jobs[chatId]?.isActive == true
 
-    /** Posts the person's [text] in [chatId] and has the chat's bot(s) answer. */
-    fun send(chatId: String, text: String) {
-        if (text.isBlank() || isBusy(chatId)) return
-        val job = scope.launch {
+    /** Posts the person's [text] in [chatId] and has the chat's bot(s) answer. Returns false if ignored. */
+    fun send(chatId: String, text: String): Boolean {
+        if (text.isBlank() || isBusy(chatId)) return false
+        val job = scope.launch(start = CoroutineStart.LAZY) {
             val chat = repository.chats.get(chatId) ?: return@launch
             repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "user", text = text.trim()))
             repository.chats.touch(chatId, "You: ${text.trim().take(80)}", unread = false)
             respond(chat, text)
         }
-        track(chatId, job)
+        if (jobs.putIfAbsent(chatId, job) != null) {
+            job.cancel()
+            return false
+        }
+        _busyChats.update { it + chatId }
+        job.invokeOnCompletion {
+            if (jobs.remove(chatId, job)) _busyChats.update { it - chatId }
+        }
+        job.start()
+        return true
     }
 
-    /** Stops whatever the chat's bots are doing; their replies keep what they had so far. */
     /** Stops the chat's run and waits until its last write (the "Stopped" reply) has landed. */
     suspend fun stopAndJoin(chatId: String) {
-        jobs.remove(chatId)?.cancelAndJoin()
+        jobs[chatId]?.cancelAndJoin()
     }
 
     /** Stops every active run involving [botId] and waits for them to finish before deleting the bot. */
@@ -92,7 +108,7 @@ class BotRuntime private constructor(context: Context) {
     }
 
     fun stop(chatId: String) {
-        jobs.remove(chatId)?.cancel()
+        jobs[chatId]?.cancel()
     }
 
     fun decide(messageId: String, decision: ApprovalDecision) {
@@ -110,23 +126,49 @@ class BotRuntime private constructor(context: Context) {
         handBacks.remove(botId)?.complete(Unit)
     }
 
-    private fun track(chatId: String, job: Job) {
-        jobs[chatId] = job
-        job.invokeOnCompletion { jobs.remove(chatId, job) }
-    }
-
-    /** Who answers a message. One-to-one: the bot. Groups are planned in [planResponders]. */
+    /**
+     * Has the chat's bots answer [text]: whoever [planResponders] picks, then anyone they hand
+     * work to, one at a time so each sees what the last one said — capped at [MAX_TURNS] replies
+     * per message so two bots can't keep handing work back and forth forever.
+     */
     private suspend fun respond(chat: BotChat, text: String) {
         val members = chat.botIds.mapNotNull { repository.bots.get(it) }
         if (members.isEmpty()) return
-        for (bot in planResponders(chat, members, text)) {
-            runBot(bot, chat, members)
+        val queue = ArrayDeque(planResponders(members, text))
+        queues[chat.id] = queue
+        try {
+            var turns = 0
+            while (turns < MAX_TURNS) {
+                val bot = synchronized(queue) { queue.removeFirstOrNull() } ?: break
+                runBot(bot, chat, members)
+                turns++
+            }
+            if (synchronized(queue) { queue.isNotEmpty() }) {
+                note(chat.id, null, "The bots took $MAX_TURNS turns, so they've paused. Reply to keep them going.")
+            }
+        } finally {
+            queues.remove(chat.id, queue)
         }
     }
 
-    internal fun planResponders(chat: BotChat, members: List<Bot>, text: String): List<Bot> = members.take(1)
+    private suspend fun note(chatId: String, botId: String?, text: String) {
+        repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "event", botId = botId, text = text))
+    }
 
-    private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) {
+    private val botLocks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    /**
+     * One bot does one thing at a time: a bot in several chats finishes one reply before starting
+     * the next, so two runs never share its screen, working state or take-over.
+     */
+    private suspend fun runBot(bot: Bot, chat: BotChat, members: List<Bot>) =
+        botLocks.getOrPut(bot.id) { kotlinx.coroutines.sync.Mutex() }.withLock {
+            // Reload after waiting for the lock so edits made while queued take effect on this reply.
+            val fresh = repository.bots.get(bot.id) ?: return@withLock
+            runBotLocked(fresh, chat, members.map { if (it.id == fresh.id) fresh else it })
+        }
+
+    private suspend fun runBotLocked(bot: Bot, chat: BotChat, members: List<Bot>) {
         val messageId = UUID.randomUUID().toString()
         var row = BotMessage(messageId, chat.id, "bot", botId = bot.id, text = "", status = "working")
         val usesComputer = bot.useComputer && computer.store.isConnected
@@ -242,9 +284,16 @@ class BotRuntime private constructor(context: Context) {
         }
     }
 
-    /** Group hand-off; groups arrive in a later change, so one-to-one bots have no teammates. */
-    internal suspend fun handOffTo(chat: BotChat, from: Bot, members: List<Bot>, name: String, message: String): String =
-        "There is no bot called $name here."
+    /** [from] asks a teammate for help: the teammate answers in the group once [from] finishes. */
+    private suspend fun handOffTo(chat: BotChat, from: Bot, members: List<Bot>, name: String, message: String): String {
+        val teammates = members.filter { it.id != from.id }
+        val target = teammates.firstOrNull { it.name.equals(name.trim().removePrefix("@"), ignoreCase = true) }
+            ?: return "There is no teammate called $name here. Your teammates: ${teammates.joinToString { it.name }}."
+        val queue = queues[chat.id] ?: return "Hand-offs only work while answering a message."
+        synchronized(queue) { if (queue.none { it.id == target.id }) queue.addLast(target) }
+        note(chat.id, from.id, "${from.name} asked ${target.name}: ${message.trim()}")
+        return "Sent. ${target.name} answers in the group after you; finish your reply with a short note and don't wait for them."
+    }
 
     private fun isVisible(chatId: String) = visibleChatId == chatId && BotNotifications.appInForeground(appContext)
 
@@ -256,6 +305,45 @@ class BotRuntime private constructor(context: Context) {
     companion object {
         private const val MAX_MEMORY_LINES = 60
         private const val KEEP_SHOTS = 40
+        /** Bot replies per message of the person's, hand-offs included. */
+        const val MAX_TURNS = 6
+
+        private val EVERYONE = Regex("(?i)(^|\\s)@(everyone|all|here)\\b")
+
+        /**
+         * Who answers [text]: everyone for `@everyone`, the bots it @mentions (in the order they're
+         * mentioned), or else the group's first bot — its lead, who can hand work to the others.
+         */
+        internal fun planResponders(members: List<Bot>, text: String): List<Bot> {
+            if (members.size <= 1) return members
+            val lower = text.lowercase()
+            val isBroadcast = EVERYONE.findAll(lower).any { match ->
+                val atPos = lower.indexOf('@', match.range.first)
+                members.none { matchesMentionAt(lower, atPos, it.name.lowercase()) }
+            }
+            if (isBroadcast) return members
+            // At each @ occurrence the longest name wins, so "@Scout Pro" doesn't also start Scout,
+            // while a later "@Scout" still matches Scout.
+            val mentioned = buildList {
+                var idx = lower.indexOf('@')
+                while (idx >= 0) {
+                    members
+                        .filter { matchesMentionAt(lower, idx, it.name.lowercase()) }
+                        .maxByOrNull { it.name.length }
+                        ?.let { add(it) }
+                    idx = lower.indexOf('@', idx + 1)
+                }
+            }.distinctBy { it.id }
+            return mentioned.ifEmpty { members.take(1) }
+        }
+
+        private fun matchesMentionAt(text: String, atIndex: Int, name: String): Boolean {
+            if (name.isBlank() || atIndex < 0 || atIndex >= text.length || text[atIndex] != '@') return false
+            if (atIndex > 0 && text[atIndex - 1].isLetterOrDigit()) return false
+            val end = atIndex + 1 + name.length
+            return text.regionMatches(atIndex + 1, name, 0, name.length) &&
+                (end >= text.length || !text[end].isLetterOrDigit())
+        }
 
         /**
          * The conversation as [bot] sees it: its own replies as the assistant, the person's and
@@ -267,8 +355,11 @@ class BotRuntime private constructor(context: Context) {
             val turns = mutableListOf<Pair<String, String>>()
             messages.takeLast(MAX_HISTORY).forEach { m ->
                 val content = m.text.trim()
-                if (content.isEmpty() || m.role == "event") return@forEach
+                if (content.isEmpty()) return@forEach
+                // Hand-off notes tell the next bot what it was asked; system notes don't matter.
+                if (m.role == "event" && m.botId == null) return@forEach
                 val (role, text) = when {
+                    m.role == "event" -> "user" to "(note) $content"
                     m.role == "user" -> "user" to content
                     m.botId == bot.id -> "assistant" to content
                     else -> "user" to "[${names[m.botId] ?: "Another bot"}]: $content"

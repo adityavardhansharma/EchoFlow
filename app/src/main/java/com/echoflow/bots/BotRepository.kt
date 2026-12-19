@@ -50,6 +50,9 @@ class BotRepository(context: Context) {
     suspend fun createGroup(botIds: List<String>, title: String): BotChat {
         require(botIds.size in 2..MAX_GROUP) { "A group has 2 to $MAX_GROUP bots." }
         require(botIds.distinct().size == botIds.size) { "Each bot can join a group once." }
+        // Bots address each other by name in a group, so names must tell them apart.
+        val names = botIds.mapNotNull { bots.get(it)?.name?.trim()?.lowercase() }
+        require(names.distinct().size == names.size) { "Two of these bots share a name. Rename one so the others can tell them apart." }
         return BotChat(
             id = UUID.randomUUID().toString(),
             botIdsJson = BotChat.ids(botIds),
