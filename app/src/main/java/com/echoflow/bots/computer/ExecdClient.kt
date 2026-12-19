@@ -27,23 +27,13 @@ import org.json.JSONObject
 class ExecdClient(
     private val endpoint: String,
     private val client: OkHttpClient = defaultClient,
-) {
-    data class Result(val stdout: String, val stderr: String, val exitCode: Int) {
-        val ok get() = exitCode == 0
-        /** Output as the bot reads it: stdout, then stderr when there is any, both trimmed to [limit]. */
-        fun forModel(limit: Int = 6_000): String = buildString {
-            append(stdout.takeLast(limit))
-            if (stderr.isNotBlank()) append("\n[stderr]\n").append(stderr.takeLast(limit / 2))
-            append("\n[exit code ").append(exitCode).append(']')
-        }.trim()
-    }
-
-    suspend fun run(
+) : ComputerShell {
+    override suspend fun run(
         command: String,
-        timeoutMs: Long = 120_000,
-        cwd: String? = null,
-        onOutput: (String) -> Unit = {},
-    ): Result = withContext(Dispatchers.IO) {
+        timeoutMs: Long,
+        cwd: String?,
+        onOutput: (String) -> Unit,
+    ): ShellResult = withContext(Dispatchers.IO) {
         // withContext's scope lets [watcher] (a sibling on another IO thread) cancel the blocking call.
         val body = JSONObject().put("command", command).put("timeout", timeoutMs)
         cwd?.let { body.put("cwd", it) }
@@ -115,12 +105,12 @@ class ExecdFrames {
         if (length > MAX_OUTPUT) delete(0, length - MAX_OUTPUT)
     }
 
-    fun result(): ExecdClient.Result {
+    fun result(): ShellResult {
         val code = exitCode ?: -1
         val err = if (code != 0 && stderr.isBlank() && errorText != null && !errorText!!.startsWith("CommandExecError")) {
             errorText!!
         } else stderr.toString()
-        return ExecdClient.Result(stdout.toString(), err, code)
+        return ShellResult(stdout.toString(), err, code)
     }
 
     companion object {

@@ -292,7 +292,7 @@ private fun ComputerStatus(state: ComputerState, vm: BotsViewModel, onDelete: ()
         HorizontalDivider(Modifier.padding(vertical = Spacing.s), color = cs.outlineVariant)
         Text("Machine", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Ubuntu 24.04 · 2 vCPU · 4 GB · 30 GB disk · ${if (store.region == NirvanaApi.REGIONS[1]) "US East" else "US West"}",
+            vm.computer.provider()?.let { "${it.specs} · ${it.kind.label}" }.orEmpty(),
             style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
         )
         OutlinedButton(

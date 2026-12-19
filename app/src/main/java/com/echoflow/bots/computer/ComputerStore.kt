@@ -6,8 +6,8 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
 /**
- * Where the bot computer's settings live: the Nirvana key, the IDs of what EchoFlow created
- * with it, echod's token and the cached signed endpoints. Everything here is a credential or
+ * Where the bot computer's settings live: which cloud runs it, that cloud's key, the IDs of what
+ * EchoFlow created with it, echod's token and the cached endpoints. Everything here is a credential or
  * points at one, so it is encrypted at rest (Android Keystore), like EchoFlow's other API keys.
  */
 class ComputerStore(context: Context) {
@@ -31,6 +31,14 @@ class ComputerStore(context: Context) {
         )
     }.getOrNull()
 
+    /** [ComputerKind.id] of the cloud in use. Blank on installs from before there was a choice. */
+    private var providerId: String by string("provider")
+
+    /** The cloud in use, or null before the person connects one. */
+    var kind: ComputerKind?
+        get() = ComputerKind.of(providerId) ?: ComputerKind.Nirvana.takeIf { apiKey.isNotBlank() }
+        set(value) { providerId = value?.id.orEmpty() }
+
     var apiKey: String by string("nirvana_api_key")
     var projectId: String by string("nirvana_project_id")
     var region: String by string("nirvana_region", NirvanaApi.REGIONS.first())
@@ -40,6 +48,10 @@ class ComputerStore(context: Context) {
     var installedVersion: Int
         get() = prefs.getInt("installed_version", 0)
         set(value) = prefs.edit().putInt("installed_version", value).apply()
+    /** Set when the machine vanished after setup, so the page keeps saying so until the next setup. */
+    var machineGone: Boolean
+        get() = prefs.getBoolean("machine_gone", false)
+        set(value) = prefs.edit().putBoolean("machine_gone", value).apply()
     var execdUrl: String by string("execd_url")
     var echodUrl: String by string("echod_url")
     var endpointsExpireAt: Long
@@ -59,7 +71,20 @@ class ComputerStore(context: Context) {
         get() = prefs.getFloat("paused_per_hour", 0f)
         set(value) = prefs.edit().putFloat("paused_per_hour", value).apply()
 
-    val isConnected get() = apiKey.isNotBlank() && projectId.isNotBlank()
+    val isConnected: Boolean
+        get() = when (kind) {
+            ComputerKind.Nirvana -> apiKey.isNotBlank() && projectId.isNotBlank()
+            ComputerKind.Docker -> dockerUser.isNotBlank() && dockerToken.isNotBlank()
+            null -> false
+        }
+
+    // ---- Docker ----
+    var dockerUser: String by string("docker_user")
+    /** A Docker personal access token. */
+    var dockerToken: String by string("docker_token")
+    var dockerSandboxId: String by string("docker_sandbox_id")
+    /** echod's public address on the sandbox (a published port; echod checks its own token). */
+    var dockerDesktopUrl: String by string("docker_desktop_url")
 
     fun clearEndpoints() {
         execdUrl = ""; echodUrl = ""; endpointsExpireAt = 0
