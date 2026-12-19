@@ -10,6 +10,8 @@ import java.util.Locale
 data class BotToolset(
     val computer: Boolean,
     val webSearch: Boolean,
+    /** read_page: a web page as text, through Firecrawl (works without a key at a low rate). */
+    val readPage: Boolean = false,
     /** Other bots in this conversation the bot can hand work to, by name. */
     val teammates: List<String> = emptyList(),
 )
@@ -65,6 +67,12 @@ object BotPrompts {
             append("\n### web_search — quick search without opening the browser\n")
             append("""<tool name="web_search">{"query":"…"}</tool>""").append('\n')
         }
+        if (tools.readPage) {
+            append("\n### read_page — read a web page as text, in seconds, without a browser\n")
+            append("""<tool name="read_page">{"url":"https://…"}</tool>""").append('\n')
+            append("""Long pages come in parts: add "part": 2 for the next one, or "find": "words" to jump straight to what you need.""").append('\n')
+            append("Use it for articles, docs, listings and prices. It can't click, sign in or fill forms.\n")
+        }
         append("\n### remember — keep a fact for future conversations\n")
         append("""<tool name="remember">{"fact":"The person's home airport is BLR"}</tool>""").append('\n')
         append("Remember stable, useful facts and preferences, not passing details.\n")
@@ -75,12 +83,21 @@ object BotPrompts {
         }
 
         append("\n## How to work\n")
+        if (tools.webSearch || tools.readPage) {
+            append("- Pick the lightest tool that can do the job: ")
+            val ladder = buildList {
+                if (tools.webSearch) add("web_search to find things")
+                if (tools.readPage) add("read_page to read a page")
+                if (tools.computer) add("the computer only when you must click, type, sign in, download or run code")
+            }
+            append(ladder.joinToString(", then ")).append(".\n")
+        }
         append("- Work step by step and check the screen after each step; never claim something worked without seeing it.\n")
         append("- Set \"risky\": true on any action that buys, pays, sends, posts, books, deletes, or submits personal data. ")
         append("The person may be asked to approve it.\n")
         if (tools.computer) append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
         append("- If you are stuck after a few tries, stop and explain what blocked you.\n")
         append("- End with a concise answer: what you did, what you found (with links), and anything left for the person.\n")
-        if (!tools.computer) append("- You have no computer in this conversation; don't pretend to browse or run code.\n")
+        if (!tools.computer) append("- You have no computer in this conversation; don't pretend to click through websites or run code.\n")
     }
 }

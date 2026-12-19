@@ -192,7 +192,7 @@ internal fun BotEditorSheet(
 
                 Text("Tools", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 ToolSwitch(Icons.Outlined.Computer, "Computer", "Browser, desktop and terminal on your cloud computer", useComputer) { useComputer = it }
-                ToolSwitch(Icons.Outlined.Public, "Web search", "Quick searches without opening the browser", useWeb) { useWeb = it }
+                ToolSwitch(Icons.Outlined.Public, "Web", "Search and read pages in seconds, no computer needed", useWeb) { useWeb = it }
 
                 Text("Permission", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
