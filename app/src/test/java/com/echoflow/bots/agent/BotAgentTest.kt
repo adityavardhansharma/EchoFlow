@@ -221,7 +221,11 @@ class BotAgentTest {
         assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e3", elements, risky))
         assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e4", elements, risky))
         assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("click @e99", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("focus @e2", elements, risky))
         assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("press Enter", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("press Space", elements, risky))
+        assertTrue(com.echoflow.bots.web.BrowserCommands.isRisky("press Control+Enter", elements, risky))
+        assertFalse(com.echoflow.bots.web.BrowserCommands.isRisky("press Escape", elements, risky))
         assertFalse(com.echoflow.bots.web.BrowserCommands.isRisky("scroll down 400", elements, risky))
     }
 
