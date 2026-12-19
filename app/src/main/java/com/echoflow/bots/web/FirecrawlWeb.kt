@@ -56,7 +56,7 @@ class FirecrawlWeb(
         }.build()
         val call = client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build().newCall(request)
         // A stopped bot run cancels the request instead of waiting out a slow page.
-        val watcher = launch { try { awaitCancellation() } finally { call.cancel() } }
+        val watcher = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { call.cancel() } }
         try {
             call.execute().use { response ->
                 val text = response.body?.string().orEmpty()

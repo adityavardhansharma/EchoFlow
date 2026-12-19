@@ -101,6 +101,11 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
         }
     }
 
+    /** Cancels any pending idle close for [chatId] (e.g. when a follow-up message is accepted). */
+    fun keepOpen(chatId: String) {
+        closers.remove(chatId)?.cancel()
+    }
+
     /** After a reply: close the chat's browser unless a bot picks it up again soon. */
     fun closeLater(chatId: String, delayMs: Long = LINGER_MS) {
         val sessionId = _live.value[chatId]?.session?.id ?: return
