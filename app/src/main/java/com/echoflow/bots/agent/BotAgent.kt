@@ -183,7 +183,12 @@ class BotAgent(
 
     private suspend fun askHuman(args: JSONObject): Result {
         val reason = args.optString("reason").ifBlank { "Needs you for a moment" }
-        val onBrowser = tools.browser && host.browser().isOpen && (!tools.computer || lastSurface == "browser")
+        val requested = args.optString("surface").trim().lowercase()
+        val onBrowser = tools.browser && host.browser().isOpen && when (requested) {
+            "browser" -> true
+            "computer" -> false
+            else -> !tools.computer || lastSurface != "computer"
+        }
         if (onBrowser) {
             record("ask_human", reason)
             host.awaitHuman(reason, onBrowser = true)
