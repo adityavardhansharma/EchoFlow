@@ -39,6 +39,10 @@ class BotGroupsTest {
         val names = BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout Pro compare these").map { it.name }
         assertEquals(listOf("Scout Pro"), names)
         assertEquals(listOf("Scout"), BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout look").map { it.name })
+        assertEquals(
+            listOf("Scout Pro", "Scout"),
+            BotRuntime.planResponders(listOf(scout, pro, shopper), "@Scout Pro compare these, then @Scout summarize").map { it.name },
+        )
     }
 
     @Test

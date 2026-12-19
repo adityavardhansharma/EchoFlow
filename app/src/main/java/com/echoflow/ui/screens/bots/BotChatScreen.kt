@@ -89,6 +89,7 @@ internal fun BotChatScreen(
     val busyChats by vm.busyChats.collectAsState()
     val takeovers by vm.takeovers.collectAsState()
     val liveBrowser by vm.browser.collectAsState()
+    val browserInFlight by vm.browserInFlight.collectAsState()
     val browserAsks by vm.browserAsks.collectAsState()
     var browserOpen by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
@@ -122,9 +123,15 @@ internal fun BotChatScreen(
     // Opening the browser leaves the message box, so the keyboard doesn't pop back up on return.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(browserOpen) { if (browserOpen) focusManager.clearFocus() }
+    val viewingBrowser = browserOpen && liveBrowser != null
+    DisposableEffect(viewingBrowser) {
+        if (viewingBrowser) vm.onBrowserViewing(true)
+        onDispose { if (viewingBrowser) vm.onBrowserViewing(false) }
+    }
     BrowserLiveHost(
         live = liveBrowser, open = browserOpen,
         botId = browserBot?.id, botName = browserBot?.name, busy = busy,
+        botActing = browserInFlight,
         controlling = browserBot != null && takeovers.containsKey(browserBot.id),
         reason = browserBot?.let { b -> takeovers[b.id]?.takeIf { b.id in browserAsks } },
         onTakeOver = vm::takeOver, onHandBack = vm::handBack,

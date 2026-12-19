@@ -1,6 +1,7 @@
 package com.echoflow.bots.web
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,11 +37,24 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
 
     private val _live = MutableStateFlow<Map<String, Live>>(emptyMap())
     val live: StateFlow<Map<String, Live>> = _live.asStateFlow()
+    /** Chat ids currently executing a browser call (open, task, commands, look). */
+    private val _inFlight = MutableStateFlow<Set<String>>(emptySet())
+    val inFlight: StateFlow<Set<String>> = _inFlight.asStateFlow()
     private val closers = ConcurrentHashMap<String, Job>()
     private val locks = ConcurrentHashMap<String, Mutex>()
     private val generations = ConcurrentHashMap<String, AtomicLong>()
+    private val viewers = ConcurrentHashMap<String, AtomicInteger>()
 
     private fun gen(chatId: String): Long = generations.getOrPut(chatId) { AtomicLong() }.get()
+
+    private suspend inline fun <T> trackFlight(chatId: String, block: () -> T): T {
+        _inFlight.update { it + chatId }
+        return try {
+            block()
+        } finally {
+            _inFlight.update { it - chatId }
+        }
+    }
 
     /** The browser for [chatId]; it opens on the bot's first `open`. Cancels a pending close. */
     fun forChat(chatId: String): BotBrowser {
@@ -51,33 +65,41 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
             override val isOpen get() = _live.value.containsKey(chatId)
 
             override suspend fun open(url: String) = lock.withLock {
-                val startGen = gen(chatId)
-                val current = _live.value[chatId]
-                if (current == null) {
-                    set(chatId, browser.open(url), startGen, url)
-                } else {
-                    val out = again(url, startGen) { browser.commands(it, listOf(BrowserCommands.prepare("open $url").getOrThrow()), withElements = false) }
-                    set(chatId, out.session, startGen, url)
+                trackFlight(chatId) {
+                    val startGen = gen(chatId)
+                    val current = _live.value[chatId]
+                    if (current == null) {
+                        set(chatId, browser.open(url), startGen, url)
+                    } else {
+                        val out = again(url, startGen) { browser.commands(it, listOf(BrowserCommands.prepare("open $url").getOrThrow()), withElements = false) }
+                        set(chatId, out.session, startGen, url)
+                    }
+                    lastUrl = url
                 }
-                lastUrl = url
             }
 
             override suspend fun task(prompt: String) = lock.withLock {
-                val startGen = gen(chatId)
-                again(lastUrl, startGen) { browser.task(it, prompt) }.also { set(chatId, it.session, startGen) }
+                trackFlight(chatId) {
+                    val startGen = gen(chatId)
+                    again(lastUrl, startGen) { browser.task(it, prompt) }.also { set(chatId, it.session, startGen) }
+                }
             }
 
             override suspend fun commands(commands: List<String>, withElements: Boolean) = lock.withLock {
-                val startGen = gen(chatId)
-                again(lastUrl, startGen) { browser.commands(it, commands, withElements) }.also { set(chatId, it.session, startGen) }
+                trackFlight(chatId) {
+                    val startGen = gen(chatId)
+                    again(lastUrl, startGen) { browser.commands(it, commands, withElements) }.also { set(chatId, it.session, startGen) }
+                }
             }
 
             override suspend fun look() = lock.withLock {
-                val startGen = gen(chatId)
-                val session = _live.value[chatId]?.session ?: return@withLock FirecrawlBrowser.Look("", "", null)
-                val look = try { browser.look(session) } catch (_: FirecrawlBrowser.SessionGone) { forget(chatId); return@withLock FirecrawlBrowser.Look("", "", null) }
-                if (look.url.isNotBlank()) { lastUrl = look.url; set(chatId, session, startGen, look.url, look.title) }
-                look
+                trackFlight(chatId) {
+                    val startGen = gen(chatId)
+                    val session = _live.value[chatId]?.session ?: return@trackFlight FirecrawlBrowser.Look("", "", null)
+                    val look = try { browser.look(session) } catch (_: FirecrawlBrowser.SessionGone) { forget(chatId); return@trackFlight FirecrawlBrowser.Look("", "", null) }
+                    if (look.url.isNotBlank()) { lastUrl = look.url; set(chatId, session, startGen, look.url, look.title) }
+                    look
+                }
             }
 
             /** Runs [block]; if the browser closed meanwhile (idle timeout), reopens [url] once and retries. */
@@ -101,8 +123,29 @@ class BotBrowsers(private val browser: FirecrawlBrowser, private val scope: Coro
         }
     }
 
+    /** Cancels any pending idle close for [chatId] (e.g. when a follow-up message is accepted). */
+    fun keepOpen(chatId: String) {
+        closers.remove(chatId)?.cancel()
+    }
+
+    /** Holds [chatId]'s browser open while the person has the live view open. */
+    fun holdOpen(chatId: String) {
+        viewers.getOrPut(chatId) { AtomicInteger() }.incrementAndGet()
+        keepOpen(chatId)
+    }
+
+    /** Releases a live view hold; restarts the idle close timer when no viewer or run remains. */
+    fun releaseOpen(chatId: String, scheduleClose: Boolean) {
+        val count = viewers[chatId]?.decrementAndGet() ?: 0
+        if (count <= 0) {
+            viewers.remove(chatId)
+            if (scheduleClose) closeLater(chatId)
+        }
+    }
+
     /** After a reply: close the chat's browser unless a bot picks it up again soon. */
     fun closeLater(chatId: String, delayMs: Long = LINGER_MS) {
+        if ((viewers[chatId]?.get() ?: 0) > 0) return
         val sessionId = _live.value[chatId]?.session?.id ?: return
         closers.put(chatId, scope.launch {
             delay(delayMs)
