@@ -10,6 +10,7 @@
          restored reliably. Legacy preferences may still contain pre-migration API keys. -->
     <exclude domain="sharedpref" path="secure_settings_prefs.xml" />
     <exclude domain="sharedpref" path="settings_prefs.xml" />
+    <exclude domain="sharedpref" path="bot_computer_secure.xml" />
     <!-- Downloaded models are reproducible and can exceed Android's backup quota. -->
     <exclude domain="file" path="models/" />
 </full-backup-content>
