@@ -94,8 +94,9 @@ internal fun BotChatScreen(
     var browserOpen by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.onVisible(true) }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { vm.onVisible(false) }
+    var screenResumed by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { screenResumed = true; vm.onVisible(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { screenResumed = false; vm.onVisible(false) }
     // Leaving for the hub keeps the activity resumed, so visibility must also end with the screen.
     DisposableEffect(vm) { onDispose { vm.onVisible(false) } }
 
@@ -123,7 +124,7 @@ internal fun BotChatScreen(
     // Opening the browser leaves the message box, so the keyboard doesn't pop back up on return.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(browserOpen) { if (browserOpen) focusManager.clearFocus() }
-    val viewingBrowser = browserOpen && liveBrowser != null
+    val viewingBrowser = browserOpen && liveBrowser != null && screenResumed
     DisposableEffect(viewingBrowser) {
         if (viewingBrowser) vm.onBrowserViewing(true)
         onDispose { if (viewingBrowser) vm.onBrowserViewing(false) }
