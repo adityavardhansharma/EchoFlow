@@ -242,6 +242,7 @@ class BotAgent(
             browser.open(url)
             record("browser", "Opened ${PageText.site(url)}")
         }
+        host.awaitHuman(null)
         val text = StringBuilder()
         when {
             task != null -> {
@@ -262,6 +263,7 @@ class BotAgent(
                 text.append("Interactive elements (use the @ref in commands):\n").append(elements.take(6_000).ifBlank { "(none found)" })
             }
         }
+        host.awaitHuman(null)
         val look = browser.look()
         if (look.url.isNotBlank()) text.append("\n\nNow on: ").append(look.title.ifBlank { "(untitled)" }).append(" — ").append(look.url)
         return Result(text.toString(), look.jpeg?.let { saveJpeg(it) })

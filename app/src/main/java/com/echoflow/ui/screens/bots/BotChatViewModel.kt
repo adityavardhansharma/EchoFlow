@@ -36,6 +36,7 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
     val takeovers: StateFlow<Map<String, String?>> = runtime.takeovers
     /** This conversation's cloud browser while it's open. */
     val browser: StateFlow<BotBrowsers.Live?> = runtime.browsers.live.map { it[chatId] }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val browserInFlight: StateFlow<Boolean> = runtime.browsers.inFlight.map { chatId in it }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val browserAsks: StateFlow<Set<String>> = runtime.browserAsks
 
     fun onVisible(visible: Boolean) {
@@ -50,6 +51,10 @@ class BotChatViewModel(application: Application, val chatId: String) : AndroidVi
     fun handBack(botId: String) = runtime.handBack(botId)
     fun isBusy() = runtime.isBusy(chatId)
     fun closeBrowser() = viewModelScope.launch { runtime.closeBrowser(chatId) }
+    fun onBrowserViewing(viewing: Boolean) {
+        if (viewing) runtime.browsers.holdOpen(chatId)
+        else runtime.browsers.releaseOpen(chatId, scheduleClose = !runtime.isBusy(chatId))
+    }
 
     fun clear() = viewModelScope.launch {
         // Wait for the stopped run's last save, or it would bring the cleared reply back.
