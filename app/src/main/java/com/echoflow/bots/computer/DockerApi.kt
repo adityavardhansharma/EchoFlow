@@ -42,7 +42,7 @@ class DockerApi(
         val isUsable get() = status !in setOf("failed", "deleting")
     }
 
-    data class Output(val stdout: String, val stderr: String, val next: String?, val exitCode: Int?)
+    data class Output(val stdout: ByteArray, val stderr: ByteArray, val next: String?, val exitCode: Int?)
 
     /** Swaps the access token for a bearer token; this is also how a key is checked. */
     suspend fun check() { bearer(force = true) }
@@ -87,16 +87,16 @@ class DockerApi(
 
     suspend fun output(id: String, process: String, from: String?, timeoutMs: Long? = null): Output {
         val json = get("/sandboxes/$id/processes/$process/output" + (from?.let { "?resume_from=$it" } ?: ""), timeoutMs)
-        val out = StringBuilder()
-        val err = StringBuilder()
+        val out = java.io.ByteArrayOutputStream()
+        val err = java.io.ByteArrayOutputStream()
         val chunks = json.optJSONArray("chunks") ?: JSONArray()
         for (i in 0 until chunks.length()) {
             val chunk = chunks.getJSONObject(i)
-            val text = String(Base64.decode(chunk.optString("data"), Base64.DEFAULT))
-            if (chunk.optString("stream") == "stderr") err.append(text) else out.append(text)
+            val bytes = Base64.decode(chunk.optString("data"), Base64.DEFAULT)
+            if (chunk.optString("stream") == "stderr") err.write(bytes) else out.write(bytes)
         }
         val exit = json.optJSONObject("exited")?.optInt("exit_code", -1)
-        return Output(out.toString(), err.toString(), json.optString("next_resume_from").ifBlank { from }, exit)
+        return Output(out.toByteArray(), err.toByteArray(), json.optString("next_resume_from").ifBlank { from }, exit)
     }
 
     suspend fun kill(id: String, process: String) {

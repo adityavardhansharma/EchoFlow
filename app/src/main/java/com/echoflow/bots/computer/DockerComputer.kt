@@ -156,6 +156,14 @@ class DockerShell(private val api: DockerApi, private val sandboxId: String) : C
     override suspend fun run(command: String, timeoutMs: Long, cwd: String?, onOutput: (String) -> Unit): ShellResult {
         val stdout = StringBuilder()
         val stderr = StringBuilder()
+        val stdoutDecoder = Utf8StreamDecoder()
+        val stderrDecoder = Utf8StreamDecoder()
+        fun flushStreams() {
+            val outTail = stdoutDecoder.finish()
+            if (outTail.isNotEmpty()) { stdout.appendTail(outTail); onOutput(outTail) }
+            val errTail = stderrDecoder.finish()
+            if (errTail.isNotEmpty()) { stderr.appendTail(errTail); onOutput(errTail) }
+        }
         var process: String? = null
         var cursor: String? = null
         var wait = 300L
@@ -168,6 +176,7 @@ class DockerShell(private val api: DockerApi, private val sandboxId: String) : C
             while (true) {
                 val remaining = deadline - System.currentTimeMillis()
                 if (remaining <= 0) {
+                    flushStreams()
                     return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
                 }
                 val out = try {
@@ -176,15 +185,23 @@ class DockerShell(private val api: DockerApi, private val sandboxId: String) : C
                     if (System.currentTimeMillis() >= deadline) null else throw e
                 }
                 if (out == null) {
+                    flushStreams()
                     return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
                 }
                 cursor = out.next
-                if (out.stdout.isNotEmpty()) { stdout.appendTail(out.stdout); onOutput(out.stdout) }
-                if (out.stderr.isNotEmpty()) { stderr.appendTail(out.stderr); onOutput(out.stderr) }
+                val outText = stdoutDecoder.decode(out.stdout)
+                val errText = stderrDecoder.decode(out.stderr)
+                if (outText.isNotEmpty()) { stdout.appendTail(outText); onOutput(outText) }
+                if (errText.isNotEmpty()) { stderr.appendTail(errText); onOutput(errText) }
                 if (System.currentTimeMillis() > deadline) {
+                    flushStreams()
                     return ShellResult(stdout.toString(), stderr.toString() + "\n[timed out after ${timeoutMs / 1000}s]", 124)
                 }
-                out.exitCode?.let { finished = true; return ShellResult(stdout.toString(), stderr.toString(), it) }
+                out.exitCode?.let {
+                    finished = true
+                    flushStreams()
+                    return ShellResult(stdout.toString(), stderr.toString(), it)
+                }
                 val sleepMs = wait.coerceAtMost((deadline - System.currentTimeMillis()).coerceAtLeast(0L))
                 if (sleepMs > 0) delay(sleepMs)
                 wait = (wait * 3 / 2).coerceAtMost(2_000)
@@ -201,5 +218,38 @@ class DockerShell(private val api: DockerApi, private val sandboxId: String) : C
     private fun StringBuilder.appendTail(text: String) {
         append(text)
         if (length > ExecdFrames.MAX_OUTPUT) delete(0, length - ExecdFrames.MAX_OUTPUT)
+    }
+}
+
+/** Incrementally decodes UTF-8 byte chunks without corrupting multi-byte characters split across reads. */
+private class Utf8StreamDecoder {
+    private val decoder = Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE)
+    private var pending = ByteArray(0)
+
+    fun decode(chunk: ByteArray): String {
+        if (chunk.isEmpty()) return ""
+        val combined = if (pending.isEmpty()) chunk else pending + chunk
+        val input = java.nio.ByteBuffer.wrap(combined)
+        val output = java.nio.CharBuffer.allocate(combined.size + 4)
+        decoder.decode(input, output, false)
+        pending = if (input.hasRemaining()) {
+            ByteArray(input.remaining()).also { input.get(it) }
+        } else {
+            ByteArray(0)
+        }
+        output.flip()
+        return output.toString()
+    }
+
+    fun finish(): String {
+        val input = java.nio.ByteBuffer.wrap(pending)
+        val output = java.nio.CharBuffer.allocate(pending.size + 4)
+        decoder.decode(input, output, true)
+        decoder.flush(output)
+        pending = ByteArray(0)
+        output.flip()
+        return output.toString()
     }
 }
