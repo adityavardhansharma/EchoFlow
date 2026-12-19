@@ -43,13 +43,13 @@ class NirvanaComputer(private val store: ComputerStore) : ComputerProvider {
             progress(ComputerSetup.STEPS[1], 1)
             val op = api.createSandboxVm(store.projectId, VM_NAME, store.region, idempotencyKey = "echoflow-${store.projectId}-${newToken()}")
             store.vmId = op.resourceId.orEmpty()
-            store.sandboxId = ""; store.clearEndpoints(); changed = true
+            store.sandboxId = ""; store.clearEndpoints(); store.installedVersion = 0; changed = true
             api.await(op)
             vm = api.sandboxVm(store.vmId)
         }
         if (store.vmId != vm.id) {
             // Adopted another VM: nothing cached for the old one applies.
-            store.sandboxId = ""; store.clearEndpoints(); changed = true
+            store.sandboxId = ""; store.clearEndpoints(); store.installedVersion = 0; changed = true
         }
         store.vmId = vm.id
         if (vm.isBusy) {
@@ -71,12 +71,12 @@ class NirvanaComputer(private val store: ComputerStore) : ComputerProvider {
                     !it.state.equals("Terminated", true) && !it.state.equals("Failed", true)
             }
         if (sandbox != null && sandbox.id != store.sandboxId) {
-            store.clearEndpoints(); changed = true
+            store.clearEndpoints(); store.installedVersion = 0; changed = true
         }
         if (sandbox == null) {
             progress(ComputerSetup.STEPS[2], 2)
             sandbox = api.createSandbox(vm.id, idempotencyKey = "echoflow-${vm.id}-${newToken()}")
-            store.clearEndpoints(); changed = true
+            store.clearEndpoints(); store.installedVersion = 0; changed = true
         }
         store.sandboxId = sandbox.id
         var waits = 0
