@@ -65,6 +65,10 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmDisconnect by remember { mutableStateOf(false) }
     val cloud = vm.computer.provider()?.kind ?: ComputerKind.Nirvana
+    // Keep connect form selection above AnimatedContent so rejected credentials return to the same cloud.
+    var selectedKindId by rememberSaveable { mutableStateOf((vm.computer.store.kind ?: ComputerKind.Nirvana).id) }
+    var dockerUser by rememberSaveable { mutableStateOf("") }
+    var region by rememberSaveable { mutableStateOf(NirvanaApi.REGIONS.first()) }
     LaunchedEffect(Unit) { vm.refreshComputer() }
 
     if (confirmDelete) AlertDialog(
@@ -116,7 +120,12 @@ internal fun ComputerScreen(vm: BotsViewModel, onBack: () -> Unit) {
                 when (key) {
                     "connect" -> ConnectComputer(
                         error = (state as? ComputerState.Failed)?.message,
-                        initial = vm.computer.store.kind,
+                        kind = ComputerKind.of(selectedKindId) ?: ComputerKind.Nirvana,
+                        onKindChange = { selectedKindId = it.id },
+                        dockerUser = dockerUser,
+                        onDockerUserChange = { dockerUser = it },
+                        region = region,
+                        onRegionChange = { region = it },
                         onConnectNirvana = vm::connect,
                         onConnectDocker = vm::connectDocker,
                     )
@@ -144,19 +153,20 @@ private fun ComputerState.pageKey(connected: Boolean) = when (this) {
 @Composable
 private fun ConnectComputer(
     error: String?,
-    initial: ComputerKind?,
+    kind: ComputerKind,
+    onKindChange: (ComputerKind) -> Unit,
+    dockerUser: String,
+    onDockerUserChange: (String) -> Unit,
+    region: String,
+    onRegionChange: (String) -> Unit,
     onConnectNirvana: (String, String) -> Unit,
     onConnectDocker: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var kindId by rememberSaveable { mutableStateOf((initial ?: ComputerKind.Nirvana).id) }
-    val kind = ComputerKind.of(kindId) ?: ComputerKind.Nirvana
     // Plain remember: a saveable secret would be written into the Activity's saved state unencrypted.
     var key by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
-    var dockerUser by rememberSaveable { mutableStateOf("") }
-    var region by rememberSaveable { mutableStateOf(NirvanaApi.REGIONS.first()) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.base)) {
         ComputerHero(Icons.Outlined.Computer, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
         Text("Give your bots a computer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
@@ -173,13 +183,13 @@ private fun ConnectComputer(
                 selected = kind == ComputerKind.Nirvana, title = "Nirvana Labs",
                 body = "About $0.09 an hour while working, $0.005 while paused.",
                 tag = "computer_provider_nirvana",
-                onClick = { kindId = ComputerKind.Nirvana.id },
+                onClick = { onKindChange(ComputerKind.Nirvana) },
             )
             ProviderOption(
                 selected = kind == ComputerKind.Docker, title = "Docker", badge = "Beta",
                 body = "Cloud sandboxes on your Docker account. Pausing keeps open apps as they were.",
                 tag = "computer_provider_docker",
-                onClick = { kindId = ComputerKind.Docker.id },
+                onClick = { onKindChange(ComputerKind.Docker) },
             )
         }
 
@@ -195,13 +205,13 @@ private fun ConnectComputer(
                         Text("Region", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         ConnectedToggleRow(
                             options = listOf(NirvanaApi.REGIONS[0] to "US West", NirvanaApi.REGIONS[1] to "US East"),
-                            selected = region, onSelect = { region = it },
+                            selected = region, onSelect = onRegionChange,
                         )
                     }
                     ComputerKind.Docker -> {
                         FactRow(Icons.Outlined.Lock, "Your token stays on this phone, encrypted. A token with Read & Write access is enough.")
                         OutlinedTextField(
-                            value = dockerUser, onValueChange = { dockerUser = it.trim() },
+                            value = dockerUser, onValueChange = { onDockerUserChange(it.trim()) },
                             label = { Text("Docker username") },
                             leadingIcon = { Icon(Icons.Outlined.Person, null) },
                             singleLine = true,
