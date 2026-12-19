@@ -12,6 +12,8 @@ data class BotToolset(
     val webSearch: Boolean,
     /** read_page: a web page as text, through Firecrawl (works without a key at a low rate). */
     val readPage: Boolean = false,
+    /** browser: a cloud Chrome (Firecrawl) for websites that need clicking, without a computer. */
+    val browser: Boolean = false,
     /** Other bots in this conversation the bot can hand work to, by name. */
     val teammates: List<String> = emptyList(),
 )
@@ -73,6 +75,15 @@ object BotPrompts {
             append("""Long pages come in parts: add "part": 2 for the next one, or "find": "words" to jump straight to what you need.""").append('\n')
             append("Use it for articles, docs, listings and prices. It can't click, sign in or fill forms.\n")
         }
+        if (tools.browser) {
+            append("\n### browser — a real Chrome in the cloud for websites you need to click through\n")
+            append("""<tool name="browser">{"url":"https://www.nike.com","task":"Find the Pegasus 41 in men's size 10 and report the price and colours"}</tool>""").append('\n')
+            append("- \"task\": a plain-English job that a fast browser assistant does on the open page, then reports back. Best for finding and checking things.\n")
+            append("""- "commands": exact steps when you need control, e.g. ["click @e12", "fill @e3 \"pegasus 41\"", "press Enter", "scroll down 600", "select @e9 \"10\"", "back", "open https://…"]. The @refs come from the element list in each result.""").append('\n')
+            append("- Send neither to just open the url and see its elements. Send a url only to open or move to a page.\n")
+            append("- The page stays open between calls in this conversation, and you get a screenshot after each call. ")
+            append("A task can only look around unless you mark it \"risky\": true; use commands for forms, carts and sign-ins.\n")
+        }
         append("\n### remember — keep a fact for future conversations\n")
         append("""<tool name="remember">{"fact":"The person's home airport is BLR"}</tool>""").append('\n')
         append("Remember stable, useful facts and preferences, not passing details.\n")
@@ -83,12 +94,13 @@ object BotPrompts {
         }
 
         append("\n## How to work\n")
-        if (tools.webSearch || tools.readPage) {
+        if (tools.webSearch || tools.readPage || tools.browser) {
             append("- Pick the lightest tool that can do the job: ")
             val ladder = buildList {
                 if (tools.webSearch) add("web_search to find things")
                 if (tools.readPage) add("read_page to read a page")
-                if (tools.computer) add("the computer only when you must click, type, sign in, download or run code")
+                if (tools.browser) add("the browser for websites you must click through")
+                if (tools.computer) add(if (tools.browser) "the computer only for downloads, files, code or a full desktop" else "the computer only when you must click, type, sign in, download or run code")
             }
             append(ladder.joinToString(", then ")).append(".\n")
         }
@@ -98,6 +110,10 @@ object BotPrompts {
         if (tools.computer) append("- If a page asks for credentials, a CAPTCHA or payment, use ask_human instead of guessing.\n")
         append("- If you are stuck after a few tries, stop and explain what blocked you.\n")
         append("- End with a concise answer: what you did, what you found (with links), and anything left for the person.\n")
-        if (!tools.computer) append("- You have no computer in this conversation; don't pretend to click through websites or run code.\n")
+        if (!tools.computer && !tools.browser) {
+            append("- You have no computer or browser in this conversation; don't pretend to click through websites or run code.\n")
+        } else if (!tools.computer) {
+            append("- You have no computer in this conversation; use the browser for websites, and don't pretend to run code or shell commands.\n")
+        }
     }
 }

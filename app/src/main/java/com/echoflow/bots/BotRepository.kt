@@ -84,7 +84,9 @@ data class BotTemplate(
     val job: String,
     val shape: BotShape,
     val tone: BotTone,
-    val useComputer: Boolean = true,
+    /** Web bots browse in the cloud browser; only bots that need files, code or a desktop start with the computer. */
+    val useComputer: Boolean = false,
+    val useBrowser: Boolean = true,
     val approval: BotApproval = BotApproval.Risky,
 )
 
@@ -92,7 +94,7 @@ object BotTemplates {
     val all = listOf(
         BotTemplate(
             "Scout", "Researches anything on the web",
-            "You are a meticulous researcher. Dig through the live web with the browser on your computer, " +
+            "You are a meticulous researcher. Dig through the live web: search, read pages, and use the browser when a site needs clicking. " +
                 "open primary sources, compare them, and come back with a short, well-sourced answer. " +
                 "Quote numbers exactly and always list the pages you used.",
             BotShape.Sunny, BotTone.Primary,
@@ -109,7 +111,7 @@ object BotTemplates {
             "You are a pragmatic software engineer with a Linux computer. Use the shell to write, run and test " +
                 "code in /root/workspace, install what you need, and report what you built and how to use it. " +
                 "Prefer small, working steps and show the important output.",
-            BotShape.Gem, BotTone.Secondary, approval = BotApproval.Never,
+            BotShape.Gem, BotTone.Secondary, useComputer = true, approval = BotApproval.Never,
         ),
         BotTemplate(
             "Watcher", "Monitors pages for changes",
@@ -129,7 +131,7 @@ object BotTemplates {
             "Writer", "Drafts and edits text",
             "You are a sharp editor and writer. Draft, tighten and restructure text in the person's voice. " +
                 "Research facts on the web when a claim needs checking.",
-            BotShape.Pill, BotTone.Secondary, useComputer = false,
+            BotShape.Pill, BotTone.Secondary, useBrowser = false,
         ),
     )
 }

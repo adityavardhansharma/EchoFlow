@@ -25,6 +25,8 @@ data class Bot(
     val modelId: String,
     val useComputer: Boolean = true,
     val useWeb: Boolean = true,
+    /** The cloud browser (Firecrawl) for clicking through websites without the computer. */
+    val useBrowser: Boolean = true,
     /** When the bot must ask before acting, a [BotApproval] name. */
     val approval: String = BotApproval.Risky.name,
     /** X display on the shared computer (1…16), so bots don't fight over one mouse. */

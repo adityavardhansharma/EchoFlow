@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,6 +67,7 @@ internal fun BotEditorSheet(
     var modelId by rememberSaveable { mutableStateOf(initial?.modelId ?: defaultModel) }
     var useComputer by rememberSaveable { mutableStateOf(initial?.useComputer ?: true) }
     var useWeb by rememberSaveable { mutableStateOf(initial?.useWeb ?: true) }
+    var useBrowser by rememberSaveable { mutableStateOf(initial?.useBrowser ?: true) }
     var approval by rememberSaveable { mutableStateOf(initial?.approval ?: BotApproval.Risky.name) }
     var pickingModel by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -117,7 +119,7 @@ internal fun BotEditorSheet(
                         Surface(
                             onClick = {
                                 name = template.name; job = template.job; shape = template.shape.name; tone = template.tone.name
-                                useComputer = template.useComputer; approval = template.approval.name
+                                useComputer = template.useComputer; useBrowser = template.useBrowser; approval = template.approval.name
                             },
                             shape = RoundedCornerShape(20.dp),
                             color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -191,8 +193,9 @@ internal fun BotEditorSheet(
                 )
 
                 Text("Tools", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                ToolSwitch(Icons.Outlined.Computer, "Computer", "Browser, desktop and terminal on your cloud computer", useComputer) { useComputer = it }
-                ToolSwitch(Icons.Outlined.Public, "Web", "Search and read pages in seconds, no computer needed", useWeb) { useWeb = it }
+                ToolSwitch(Icons.Outlined.Public, "Web", "Search and read pages in seconds", useWeb) { useWeb = it }
+                ToolSwitch(Icons.Outlined.TravelExplore, "Browser", "Clicks through websites in a cloud Chrome. No computer needed", useBrowser) { useBrowser = it }
+                ToolSwitch(Icons.Outlined.Computer, "Computer", "A full Linux desktop and terminal, for files, downloads and code", useComputer) { useComputer = it }
 
                 Text("Permission", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -225,7 +228,7 @@ internal fun BotEditorSheet(
                             onSave(
                                 (initial ?: Bot(id = seedId, name = "", job = "", modelId = modelId)).copy(
                                     name = name.trim(), job = job.trim(), shape = shape, tone = tone, modelId = modelId,
-                                    useComputer = useComputer, useWeb = useWeb, approval = approval,
+                                    useComputer = useComputer, useWeb = useWeb, useBrowser = useBrowser, approval = approval,
                                 )
                             )
                         },

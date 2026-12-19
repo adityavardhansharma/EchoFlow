@@ -9,6 +9,9 @@ import com.echoflow.bots.BotRepository
 import com.echoflow.bots.BotStep
 import com.echoflow.bots.computer.ComputerManager
 import com.echoflow.bots.computer.ComputerSession
+import com.echoflow.bots.web.BotBrowser
+import com.echoflow.bots.web.BotBrowsers
+import com.echoflow.bots.web.FirecrawlBrowser
 import com.echoflow.bots.web.FirecrawlWeb
 import com.echoflow.bots.web.WebPage
 import com.echoflow.data.SettingsRepository
@@ -51,6 +54,8 @@ class BotRuntime private constructor(context: Context) {
     /** Light web access; uses the Firecrawl key from Settings → Web search when there is one. */
     private val web = FirecrawlWeb({ settings.getSearchApiKeyDirect("firecrawl") })
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Each conversation's cloud browser, kept briefly between replies for follow-ups. */
+    val browsers = BotBrowsers(FirecrawlBrowser(web), scope)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalDecision>>()
     private val handBacks = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
@@ -82,15 +87,20 @@ class BotRuntime private constructor(context: Context) {
     fun send(chatId: String, text: String): Boolean {
         if (text.isBlank() || isBusy(chatId)) return false
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val chat = repository.chats.get(chatId) ?: return@launch
-            repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "user", text = text.trim()))
-            repository.chats.touch(chatId, "You: ${text.trim().take(80)}", unread = false)
-            respond(chat, text)
+            try {
+                val chat = repository.chats.get(chatId) ?: return@launch
+                repository.messages.upsert(BotMessage(UUID.randomUUID().toString(), chatId, "user", text = text.trim()))
+                repository.chats.touch(chatId, "You: ${text.trim().take(80)}", unread = false)
+                respond(chat, text)
+            } finally {
+                browsers.closeLater(chatId)
+            }
         }
         if (jobs.putIfAbsent(chatId, job) != null) {
             job.cancel()
             return false
         }
+        browsers.keepOpen(chatId)
         _busyChats.update { it + chatId }
         job.invokeOnCompletion {
             if (jobs.remove(chatId, job)) _busyChats.update { it - chatId }
@@ -102,6 +112,7 @@ class BotRuntime private constructor(context: Context) {
     /** Stops the chat's run and waits until its last write (the "Stopped" reply) has landed. */
     suspend fun stopAndJoin(chatId: String) {
         jobs[chatId]?.cancelAndJoin()
+        browsers.close(chatId)
     }
 
     /** Stops every active run involving [botId] and waits for them to finish before deleting the bot. */
@@ -113,8 +124,10 @@ class BotRuntime private constructor(context: Context) {
         chatIds.forEach { stopAndJoin(it) }
     }
 
+    /** Stops the chat's bots and closes its browser right away (it bills by the minute). */
     fun stop(chatId: String) {
         jobs[chatId]?.cancel()
+        scope.launch { browsers.close(chatId) }
     }
 
     fun decide(messageId: String, decision: ApprovalDecision) {
@@ -207,6 +220,7 @@ class BotRuntime private constructor(context: Context) {
                 computer = usesComputer,
                 webSearch = bot.useWeb && access is ScheduleWebAccess.Client,
                 readPage = bot.useWeb,
+                browser = bot.useBrowser,
                 teammates = if (chat.isGroup) members.filter { it.id != bot.id }.map { it.name } else emptyList(),
             )
             val system = BotPrompts.system(bot, tools, groupTitle = chat.title.takeIf { chat.isGroup })
@@ -228,6 +242,8 @@ class BotRuntime private constructor(context: Context) {
                 }
 
                 override suspend fun readPage(url: String): WebPage = web.read(url)
+
+                override fun browser(): BotBrowser = browsers.forChat(chat.id)
 
                 override suspend fun remember(fact: String) {
                     val current = repository.bots.get(bot.id)?.memory.orEmpty()
