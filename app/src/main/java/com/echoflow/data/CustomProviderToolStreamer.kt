@@ -127,6 +127,7 @@ internal class CustomProviderToolStreamer(
             if (params.maxTokens > 0) payload["max_tokens"] = params.maxTokens
             CustomProviderCapabilities.putStreamUsage(payload, baseUrl)
             CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
+            CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
             val request = Request.Builder()
                 .url(joinUrl(baseUrl, "chat/completions"))
                 .addHeader("Content-Type", "application/json")

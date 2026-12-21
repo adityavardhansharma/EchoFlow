@@ -60,6 +60,17 @@ internal object ProviderHttpSupport {
         }.distinct()
     }
 
+    /** Ids in Conifer's public catalog whose `output` has no text: embedding and decision models. */
+    fun parseConiferNonChatIds(body: String): Set<String> {
+        val map = runCatching { json.fromJson(body) as? Map<*, *> }.getOrNull() ?: return emptySet()
+        val items = map["models"] as? List<*> ?: return emptySet()
+        return items.mapNotNull { item ->
+            val entry = item as? Map<*, *> ?: return@mapNotNull null
+            val output = entry["output"] as? List<*> ?: return@mapNotNull null
+            if ("text" in output) null else entry["id"] as? String
+        }.toSet()
+    }
+
     /** Together's `/models` is a bare array; keeps the chat, language and code models. */
     fun parseTogetherChatModelIds(body: String): List<String> {
         val items = runCatching { json.fromJson(body) as? List<*> }.getOrNull() ?: return emptyList()

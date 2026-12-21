@@ -98,11 +98,17 @@ data class CustomProviderConfig(
     val enclaveModels: String = "",
     val enclaveSelectedModels: String = "",
     /** Experiential Labs: OpenAI-compatible gateway with failover routes per model slug. */
+    /** Conifer Gateway: OpenAI-compatible gateway to many labs, plus routers such as `auto`. */
     val experientialEnabled: Boolean = false,
+    val coniferEnabled: Boolean = false,
     val experientialApiKey: String = "",
+    val coniferApiKey: String = "",
     val experientialModel: String = "",
+    val coniferModel: String = "",
     val experientialModels: String = "",
+    val coniferModels: String = "",
     val experientialSelectedModels: String = "",
+    val coniferSelectedModels: String = "",
     /** TensorX: EU-hosted, OpenAI-compatible inference for open-weight models. */
     val tensorxEnabled: Boolean = false,
     val tensorxApiKey: String = "",
@@ -203,7 +209,9 @@ data class CustomProviderConfig(
         const val PREFIX_ENCLAVE = "custom/enclave/"
         const val ENCLAVE_BASE_URL = "https://router.enclave.ai/v1"
         const val PREFIX_EXPERIENTIAL = "custom/experiential/"
+        const val PREFIX_CONIFER = "custom/conifer/"
         const val EXPERIENTIAL_BASE_URL = "https://api.experientiallabs.ai/v1"
+        const val CONIFER_BASE_URL = "https://gateway-api.conifer.build/v1"
         const val PREFIX_TENSORX = "custom/tensorx/"
         const val TENSORX_BASE_URL = "https://api.tensorx.ai/v1"
         const val PREFIX_MISTRAL = "custom/mistral/"
@@ -224,7 +232,7 @@ data class CustomProviderModel(
     val isLocalLike: Boolean,
 )
 
-enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
+enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Conifer, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
 
 object CustomProviderCapabilities {
     /**
@@ -249,6 +257,27 @@ object CustomProviderCapabilities {
         payload.remove("temperature")
         payload.remove("top_p")
     }
+
+    /**
+     * Conifer Gateway passes the body to the lab as sent. Newer Claude models and OpenAI's GPT-5
+     * and later reject `temperature` / `top_p`, and those GPT models take the output cap only as
+     * `max_completion_tokens`. A router such as `auto` may pick any of them, so it gets the same
+     * treatment.
+     */
+    fun adaptConiferParams(payload: MutableMap<String, in Any>, baseUrl: String, model: String) {
+        if (baseUrl.toHttpUrlOrNull()?.host != "gateway-api.conifer.build") return
+        val id = model.trim().lowercase().substringAfterLast('/')
+        val router = id == "auto" || id == "beta-auto" || id == "manual-router" || id.startsWith("custom-router-")
+        val newGpt = (GPT_MAJOR.find(id)?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 5
+        val newClaude = id.startsWith("claude") && !claudeSupportsSamplingParams(id)
+        if (router || newGpt || newClaude) {
+            payload.remove("temperature")
+            payload.remove("top_p")
+        }
+        if (router || newGpt) payload.remove("max_tokens")?.let { payload["max_completion_tokens"] = it }
+    }
+
+    private val GPT_MAJOR = Regex("""^gpt-(\d+)""")
 
     fun cerebrasSupportsImages(model: String): Boolean {
         val id = model.trim().lowercase()
@@ -283,6 +312,9 @@ object CustomProviderCapabilities {
 
     /** Experiential Labs is a gateway like Vercel: images go to any model, and a text-only route says so. */
     fun experientialSupportsImages(model: String): Boolean = model.isNotBlank()
+
+    /** Conifer refuses, without charging, an image sent to a model that takes none. */
+    fun coniferSupportsImages(model: String): Boolean = model.isNotBlank()
 
     /**
      * Mistral's model list flags vision per model, and older dated versions of today's vision
@@ -591,6 +623,7 @@ class CustomProviderService(
         if (params.maxTokens > 0) payload["max_tokens"] = params.maxTokens
         CustomProviderCapabilities.putStreamUsage(payload, baseUrl)
         CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
+        CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
         val request = Request.Builder()
             .url(joinUrl(baseUrl, "chat/completions"))
             .addHeader("Content-Type", "application/json")
@@ -709,6 +742,7 @@ class CustomProviderService(
                     .filterNot { id -> listOf("whisper", "tts", "orpheus", "playai").any { it in id.lowercase() } }
                 CustomModelProvider.Together -> fetchTogetherModels(apiKey)
                 CustomModelProvider.Enclave -> fetchOpenAiStyleModels(CustomProviderConfig.ENCLAVE_BASE_URL, apiKey)
+                CustomModelProvider.Conifer -> fetchConiferModels(apiKey)
                 // `/models` has no chat flag and also lists embedding and native-API models.
                 CustomModelProvider.Experiential -> fetchOpenAiStyleModels(CustomProviderConfig.EXPERIENTIAL_BASE_URL, apiKey)
                     .filterNot { id -> listOf("embed", "rerank", "tts", "whisper", "transcribe", "jev").any { it in id.lowercase() } }
@@ -826,6 +860,19 @@ class CustomProviderService(
             .get()
             .build()
         return ProviderHttpSupport.parseLanguageModelIds(client.fetchText(request) { code, body -> customError("Vercel AI Gateway", code, body) })
+    }
+
+    /**
+     * Lists the routers and models the key may call. The list can hold embedding and decision
+     * models too; the public catalog says which those are. Without it, the list is kept whole.
+     */
+    private fun fetchConiferModels(apiKey: String): List<String> {
+        val ids = fetchOpenAiStyleModels(CustomProviderConfig.CONIFER_BASE_URL, apiKey)
+        val nonChat = runCatching {
+            val request = Request.Builder().url("${CustomProviderConfig.CONIFER_BASE_URL}/catalog").get().build()
+            ProviderHttpSupport.parseConiferNonChatIds(client.fetchText(request) { code, body -> customError("Conifer Gateway", code, body) })
+        }.getOrDefault(emptySet())
+        return ids.filterNot { it in nonChat }
     }
 
     /** Mistral flags chat and vision models in `capabilities`; its list also holds OCR, embedding and speech models. */
