@@ -42,7 +42,7 @@ class ChatMessageLayoutTest {
             }
         }
 
-        // A finished reasoning block now shows as the collapsed activity pill.
+        // A finished reasoning block now shows as the settled activity trail.
         val reasoningBounds = composeRule.onNodeWithText("Thought it through")
             .fetchSemanticsNode().boundsInRoot
         val answerBounds = composeRule.onNodeWithText("Visible answer")

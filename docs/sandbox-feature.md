@@ -471,7 +471,7 @@ States, in order, driven by orchestrator events:
 5. `Collecting results…`
 6. terminal: collapses into the file card(s) + reply, or error state with Retry.
 
-Collapsible **"Show code"** section (like `ReasoningSection`): the last executed code, hidden by
+Collapsible **"Show code"** section (like the activity trail): the last executed code, hidden by
 default. Never show raw stderr to the user in the card; stderr is model-facing.
 
 One-line cost/privacy strip on the card while a session is live (Browser Flow pattern):

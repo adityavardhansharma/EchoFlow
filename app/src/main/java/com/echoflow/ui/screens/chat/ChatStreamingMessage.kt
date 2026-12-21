@@ -3,19 +3,9 @@
 
 package com.echoflow.ui.screens.chat
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -24,7 +14,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.echoflow.data.ArtifactVersion
@@ -38,10 +27,13 @@ import com.echoflow.ui.components.AdvisorCard
 import com.echoflow.ui.components.AgentDeployingCard
 import com.echoflow.ui.components.ArtifactCard
 import com.echoflow.ui.components.BrandMark
+import com.echoflow.ui.components.DotLiveRow
+import com.echoflow.ui.components.DotOrb
+import com.echoflow.ui.components.DotState
 import com.echoflow.ui.components.FusionCard
 import com.echoflow.ui.components.MarkdownText
 import com.echoflow.ui.components.RichMarkdown
-import com.echoflow.ui.components.ActivityPill
+import com.echoflow.ui.components.ActivityTrail
 import com.echoflow.ui.components.ActivityStep
 import com.echoflow.ui.components.ProvideCitationTitles
 import com.echoflow.ui.components.SubagentCard
@@ -53,34 +45,15 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 
 /**
- * Shown while an on-device model is loaded into RAM (or a long chat is prefilled) —
- * this can take several seconds to a minute on first use, so it gets a richer
- * animation than the plain "Thinking…" row: breathing brand mark plus an
- * indeterminate expressive wavy progress line.
+ * Shown while an on-device model is loaded into RAM (or a long chat is prefilled). This can take
+ * from several seconds to a minute on first use, so it says why.
  */
 @Composable
 internal fun ModelLoadingRow(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(modifier = Modifier.padding(end = Spacing.m), size = 32.dp, animated = true)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "Loading model…",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    "Getting it into memory — first use takes the longest",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Spacer(Modifier.height(Spacing.m))
-        LinearWavyProgressIndicator(
-            modifier = Modifier.fillMaxWidth().padding(end = Spacing.xl),
-            color = MaterialTheme.colorScheme.primary,
-        )
+        ReplyHeader()
+        Spacer(Modifier.height(Spacing.s))
+        DotLiveRow(DotState.Tool, "Loading model", "First use takes the longest")
     }
 }
 
@@ -109,11 +82,7 @@ internal fun StreamingAssistantBubble(
     val searchSources = remember(segments) { segments.filterIsInstance<StreamSegment.Search>().flatMap { it.sources } }
     ProvideCitationTitles(searchSources) {
         Column(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandMark(size = 26.dp, animated = isStreaming)
-                Spacer(Modifier.width(Spacing.s))
-                Text("EchoFlow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
+            ReplyHeader()
             Spacer(Modifier.height(Spacing.s))
 
             segments.forEachIndexed { index, segment ->
@@ -122,22 +91,28 @@ internal fun StreamingAssistantBubble(
                     when (segment) {
                         is StreamSegment.Memory -> MemoryActivityLine(segment.label, segment.active)
                         is StreamSegment.Reasoning, is StreamSegment.Search -> {
-                            // A run of reasoning and search steps renders once, as one pill, from
+                            // A run of reasoning and search steps renders once, as one trail, from
                             // its first segment; the rest of the run is drawn inside it.
                             if (index == 0 || !segments[index - 1].isActivity()) {
                                 val run = activityRun(segments, index)
                                 val steps = run.mapNotNull { i ->
                                     when (val step = segments[i]) {
-                                        is StreamSegment.Reasoning -> ActivityStep.Thought(step.text, isStreaming && i == segments.lastIndex)
+                                        is StreamSegment.Reasoning -> ActivityStep.Thought(step.text, isStreaming && i == segments.lastIndex, step.timing)
                                             .takeIf { it.active || step.text.isNotBlank() }
-                                        is StreamSegment.Search -> ActivityStep.Search(step.query, step.sources, step.active)
+                                        is StreamSegment.Search -> ActivityStep.Search(step.query, step.sources, step.active, step.timing)
                                         else -> null
                                     }
                                 }
                                 SkipFoldedReasoning(revealState, run.filter { segments[it] is StreamSegment.Reasoning })
                                 if (steps.isNotEmpty()) {
                                     ActivityStart(revealState, index) { startedAt ->
-                                        ActivityPill(steps, startedAt = startedAt)
+                                        ActivityTrail(
+                                            steps,
+                                            // Nothing has followed the last step yet, so the model
+                                            // is still on it even if the step itself has finished.
+                                            working = isStreaming && run.last() == segments.lastIndex,
+                                            startedAt = startedAt,
+                                        )
                                     }
                                     Spacer(Modifier.height(Spacing.s))
                                 }
@@ -236,6 +211,11 @@ internal fun StreamingAssistantBubble(
                 }
             }
 
+            // The answer is still arriving: the dots flatten into a wave under the last line.
+            if (isStreaming && (segments.lastOrNull() as? StreamSegment.Text)?.text?.isNotBlank() == true) {
+                DotOrb(DotState.Write, size = 40.dp)
+            }
+
             terminalText.forEach { text ->
                 if (text.isNotBlank()) {
                     Spacer(Modifier.height(Spacing.s))
@@ -282,7 +262,7 @@ private fun activityRun(segments: List<StreamSegment>, start: Int): List<Int> {
 }
 
 /**
- * The pill never reveals reasoning through [SmoothStreamingText], so each folded reasoning segment
+ * The trail never reveals reasoning through [SmoothStreamingText], so each folded reasoning segment
  * reports itself skipped — otherwise the producer would wait on a reader that never comes.
  */
 @Composable
@@ -373,108 +353,23 @@ internal fun SmoothStreamingText(
     }
 }
 
-/**
- * Collapsible reasoning ("thinking") trace, styled like T3 Chat / Claude. Subtly tinted so it reads
- * as meta-content. Auto-expands and streams while the model is reasoning, then auto-collapses once
- * the answer begins; the user can expand/collapse at any time (collapsed by default once complete).
- */
+/** Shown from sending until the first event, laid out like the reply so nothing jumps when it lands. */
 @Composable
-internal fun ReasoningSection(
-    reasoning: String,
-    active: Boolean,
-    revealState: StreamRevealState? = null,
-    segmentIndex: Int = -1,
-) {
-    var userToggled by remember { mutableStateOf<Boolean?>(null) }
-    val expanded = userToggled ?: active
-    val skipReader = remember { Any() }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(revealState, segmentIndex, lifecycleOwner, expanded, active) {
-        try {
-            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                if (active && !expanded) revealState?.reportSkipped(skipReader, segmentIndex)
-                else revealState?.detach(skipReader)
-            }
-        } finally {
-            revealState?.detach(skipReader)
-        }
-    }
-    val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "reasoning-chevron")
-    val toggleInteraction = remember { MutableInteractionSource() }
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = toggleInteraction,
-                indication = null,
-                onClick = { userToggled = !expanded },
-            ),
-    ) {
-        Column(Modifier.padding(horizontal = Spacing.base, vertical = Spacing.m)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Psychology, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.tertiary)
-                Spacer(Modifier.width(Spacing.s))
-                Text(
-                    if (active) "Reasoning…" else "Reasoning",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (active) {
-                    Spacer(Modifier.width(Spacing.s))
-                    LoadingIndicator(color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.weight(1f))
-                Icon(
-                    Icons.Default.KeyboardArrowDown, if (expanded) "Collapse" else "Expand",
-                    Modifier.size(20.dp).rotate(chevron),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            AnimatedVisibility(visible = expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                if (active) {
-                    // Bounded, internally auto-scrolling panel so a fast reasoning stream can never
-                    // overflow / "break out" of the container — it scrolls within a fixed height.
-                    val sc = rememberScrollState()
-                    LaunchedEffect(sc.maxValue) { sc.scrollTo(sc.maxValue) }
-                    Box(
-                        Modifier
-                            .padding(top = Spacing.s)
-                            .fillMaxWidth()
-                            .heightIn(max = 190.dp)
-                            .verticalScroll(sc),
-                    ) {
-                        SmoothStreamingText(
-                            reasoning, Modifier.fillMaxWidth(),
-                            markdown = true,
-                            revealState = revealState,
-                            segmentIndex = segmentIndex,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    Box(Modifier.padding(top = Spacing.s)) {
-                        MarkdownText(
-                            reasoning, Modifier.fillMaxWidth(),
-                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-            }
-        }
+internal fun ThinkingRow(modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        ReplyHeader()
+        Spacer(Modifier.height(Spacing.s))
+        DotLiveRow(DotState.Wait, "Connecting", detail = null)
     }
 }
 
+/** The name above a reply. It never moves: while EchoFlow works, the orb is the moving part. */
 @Composable
-internal fun ThinkingRow(modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        BrandMark(modifier = Modifier.padding(end = Spacing.m), size = 32.dp, animated = true)
-        LoadingIndicator(color = MaterialTheme.colorScheme.primary)
+internal fun ReplyHeader() {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        BrandMark(size = 26.dp)
         Spacer(Modifier.width(Spacing.s))
-        Text("Thinking…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("EchoFlow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
     }
 }
 
