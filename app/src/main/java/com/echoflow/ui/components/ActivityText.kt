@@ -20,7 +20,9 @@ internal object ActivityText {
         if (first != null && first.range.first == 0) {
             val title = plain(first.headingText())
             val body = source.substring(first.range.last + 1).trim()
-            if (title.isNotBlank()) return Thought(shorten(title), body)
+            val short = shorten(title)
+            // A heading too long for one line stays in the body, so opening the step shows all of it.
+            if (title.isNotBlank()) return Thought(short, if (short == title) body else source)
         }
         val cut = sentenceEnd.find(source)?.range?.first ?: source.length
         val title = plain(source.substring(0, cut)).trimEnd('.', ':')

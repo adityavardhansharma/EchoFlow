@@ -36,6 +36,13 @@ class ActivityClockTest {
     }
 
     @Test
+    fun stoppingDuringAQuietSearchKeepsTheWait() {
+        at(1_000L, StreamChunk.SearchStarted("slow"))
+        clock.stamp(segments, now = 11_000L)
+        assertEquals(StepTiming(0L, 10_000L), (segments.single() as StreamSegment.Search).timing)
+    }
+
+    @Test
     fun timingSurvivesSavingAndIsAbsentOnOldReplies() {
         at(2_000L, StreamChunk.Reasoning("why"))
         at(5_000L, StreamChunk.Content("answer"))

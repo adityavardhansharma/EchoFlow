@@ -2553,7 +2553,11 @@ class ChatViewModel(
                         }
                     }
                 }
-                responseFlow.collect { rawChunk ->
+                responseFlow.onCompletion {
+                    // Also runs on Stop and on errors, so a step that was still waiting keeps the
+                    // time since its last event before any of those paths save the reply.
+                    activityClock.stamp(segments, android.os.SystemClock.elapsedRealtime())
+                }.collect { rawChunk ->
                     // Persist a completed artifact version before reducing, so the card/segment
                     // carry a real artifactId/version to deep-link the workspace.
                     val chunk = when {

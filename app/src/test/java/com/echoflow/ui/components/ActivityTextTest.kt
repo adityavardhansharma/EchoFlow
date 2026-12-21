@@ -31,6 +31,14 @@ class ActivityTextTest {
     }
 
     @Test
+    fun aHeadingTooLongForTheTitleStaysReadableInTheBody() {
+        val heading = "word ".repeat(20).trim()
+        val thought = ActivityText.thought("**$heading**\n\nBody.")
+        assertTrue(thought.title.endsWith("…"))
+        assertEquals("**$heading**\n\nBody.", thought.body)
+    }
+
+    @Test
     fun liveNoteFollowsTheNewestFinishedThought() {
         assertEquals("Second one.", ActivityText.liveNote("First one. Second one. Third is still"))
         assertEquals("Checking rates", ActivityText.liveNote("Intro.\n**Checking rates**\nThe first site"))
