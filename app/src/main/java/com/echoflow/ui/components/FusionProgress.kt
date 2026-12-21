@@ -9,10 +9,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -20,10 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.echoflow.data.FusionAnalysis
 import com.echoflow.ui.theme.JetBrainsMono
@@ -45,7 +40,6 @@ internal fun FusionProcessStep(
     label: String,
     state: FusionStepState,
     meta: String?,
-    reducedMotion: Boolean,
 ) {
     val dimmed = state == FusionStepState.Pending
     Row(
@@ -54,7 +48,7 @@ internal fun FusionProcessStep(
             .heightIn(min = 28.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FusionStepMark(state = state, reducedMotion = reducedMotion)
+        FusionStepMark(state)
         Spacer(Modifier.width(Spacing.s))
         Text(
             label,
@@ -86,70 +80,22 @@ internal fun FusionProcessStep(
     }
 }
 
-/**
- * Active busy mark. [LoadingIndicator] keeps spinning even when animator duration scale is 0,
- * so reduced-motion falls back to a still secondary ring.
- */
+/** Still in every state: the orb above the steps is what shows that work is happening. */
 @Composable
-internal fun FusionBusyIndicator(reducedMotion: Boolean, size: Dp) {
-    if (reducedMotion) {
-        Box(
-            Modifier
-                .size(size)
-                .border(1.5.dp, MaterialTheme.colorScheme.secondary, CircleShape),
-        )
-    } else {
-        LoadingIndicator(
-            color = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.size(size),
-        )
-    }
-}
-
-@Composable
-private fun FusionStepMark(state: FusionStepState, reducedMotion: Boolean) {
+private fun FusionStepMark(state: FusionStepState) {
+    val cs = MaterialTheme.colorScheme
     Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
         when (state) {
-            FusionStepState.Active -> FusionBusyIndicator(reducedMotion = reducedMotion, size = 16.dp)
-            FusionStepState.Done -> Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.secondary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Check,
-                    contentDescription = "Done",
-                    modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.onSecondary,
-                )
-            }
-            FusionStepState.Failed -> Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.error),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Default.Close,
-                    contentDescription = "Failed",
-                    modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.onError,
-                )
-            }
-            FusionStepState.Pending -> Box(
-                Modifier
-                    .size(14.dp)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-            )
+            FusionStepState.Active -> DotMark(DotState.Delegate, size = 16.dp, color = cs.primary)
+            FusionStepState.Done -> Icon(Icons.Default.Check, "Done", Modifier.size(16.dp), tint = cs.onSurfaceVariant)
+            FusionStepState.Failed -> Icon(Icons.Default.Close, "Failed", Modifier.size(16.dp), tint = cs.error)
+            FusionStepState.Pending -> DotMark(DotState.Wait, size = 16.dp, color = cs.outlineVariant)
         }
     }
 }
 
 /**
- * Multi-line tool-call style rows — one spinner (or check/fail) per panel model.
+ * Multi-line tool-call style rows — one mark per panel model.
  * While the panel is out every row is active; after resolve, marks follow real outcomes when known.
  */
 @Composable
@@ -158,7 +104,6 @@ internal fun FusionModelRows(
     analysis: FusionAnalysis?,
     panelActive: Boolean,
     panelFailed: Boolean,
-    reducedMotion: Boolean,
 ) {
     Column(
         Modifier.padding(start = Spacing.base),
@@ -181,7 +126,7 @@ internal fun FusionModelRows(
                     .heightIn(min = 26.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FusionStepMark(state = state, reducedMotion = reducedMotion)
+                FusionStepMark(state)
                 Spacer(Modifier.width(Spacing.s))
                 Text(
                     shortModel(model),
