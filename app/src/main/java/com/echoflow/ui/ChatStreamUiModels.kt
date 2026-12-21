@@ -5,6 +5,7 @@ import com.echoflow.data.BrowserSession
 import com.echoflow.data.ResearchRef
 import com.echoflow.data.ResearchStep
 import com.echoflow.data.SearchSource
+import com.echoflow.data.StepTiming
 
 internal data class ActiveStreamState(
     val messageId: String,
@@ -36,11 +37,12 @@ data class BrowserStartConflict(
 sealed class StreamSegment {
     data class Memory(val id: String, val label: String, val active: Boolean) : StreamSegment()
     data class Text(val text: String) : StreamSegment()
-    data class Reasoning(val text: String) : StreamSegment()
+    data class Reasoning(val text: String, val timing: StepTiming? = null) : StreamSegment()
     data class Search(
         val query: String,
         val sources: List<SearchSource>,
         val active: Boolean,
+        val timing: StepTiming? = null,
     ) : StreamSegment()
 
     /** Echo Adviser consultation: the question asked and the advice (null while pending). */

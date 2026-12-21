@@ -2495,6 +2495,7 @@ class ChatViewModel(
             )
 
             val segments = mutableListOf<StreamSegment>()
+            val activityClock = ActivityClock(android.os.SystemClock.elapsedRealtime())
             var statusNote: String? = null
             var assistantPersisted = false
             // Echo Adviser/Fusion are cost-heavy and can take a while; label the keep-alive
@@ -2580,6 +2581,7 @@ class ChatViewModel(
                         else -> rawChunk
                     }
                     val note = reduceSegments(segments, chunk)
+                    activityClock.stamp(segments, android.os.SystemClock.elapsedRealtime())
                     if (note != null) statusNote = note
                     emitStreamUiState()
                 }
