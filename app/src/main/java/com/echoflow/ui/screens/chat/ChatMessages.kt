@@ -455,12 +455,13 @@ private fun settleStreamPresentation(
                 segment.copy(label = durable.text.orEmpty().ifBlank { segment.label }, active = false)
             }
             is StreamSegment.Text -> take("text")?.let { segment }
-            is StreamSegment.Reasoning -> take("reasoning")?.let { segment }
+            is StreamSegment.Reasoning -> take("reasoning")?.let { durable -> segment.copy(timing = durable.timing) }
             is StreamSegment.Search -> take("search")?.let { durable ->
                 segment.copy(
                     query = durable.query.orEmpty().ifBlank { segment.query },
                     sources = durable.sources.orEmpty(),
                     active = false,
+                    timing = durable.timing,
                 )
             }
             is StreamSegment.Advisor -> take("advisor")?.advisor?.let { durable ->
