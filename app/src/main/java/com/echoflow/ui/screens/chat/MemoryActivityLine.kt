@@ -1,40 +1,33 @@
 package com.echoflow.ui.screens.chat
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.*
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.echoflow.ui.theme.rememberReducedMotion
-import kotlin.math.sin
+import com.echoflow.ui.components.DotLiveRow
+import com.echoflow.ui.components.DotMark
+import com.echoflow.ui.components.DotState
 
-/** A quiet constellation, deliberately not a tool card or search pill. */
+/** Reading or saving a memory: dots drawn inward while it happens, one quiet line after. */
 @Composable
 internal fun MemoryActivityLine(label: String, active: Boolean) {
-    val reduced = rememberReducedMotion()
-    val phase = if (active && !reduced) {
-        val transition = rememberInfiniteTransition(label = "memory constellation")
-        transition.animateFloat(0f, 6.28318f, infiniteRepeatable(tween(1800, easing = LinearEasing)), label = "memory pulse").value
-    } else 0f
-    val color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.padding(vertical = 8.dp).semantics(mergeDescendants = true) {
-        liveRegion = LiveRegionMode.Polite
-    }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Canvas(Modifier.size(22.dp)) {
-            val points = listOf(Offset(size.width * .2f, size.height * .6f), Offset(size.width * .5f, size.height * .25f), Offset(size.width * .8f, size.height * .6f))
-            drawLine(color.copy(alpha = .25f), points[0], points[1], 1.dp.toPx())
-            drawLine(color.copy(alpha = .25f), points[1], points[2], 1.dp.toPx())
-            points.forEachIndexed { index, point ->
-                val pulse = if (active && !reduced) (sin(phase - index) + 1f) / 2f else 1f
-                drawCircle(color.copy(alpha = .4f + .6f * pulse), (2f + pulse * .8f).dp.toPx(), point)
-            }
+    val announced = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+    if (active) {
+        DotLiveRow(DotState.Recall, label, detail = null, modifier = announced)
+    } else {
+        Row(announced.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+            DotMark(DotState.Recall)
+            Spacer(Modifier.width(10.dp))
+            Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = color)
     }
 }

@@ -31,11 +31,10 @@ import com.echoflow.data.SearchSource
 import com.echoflow.data.ToolEventJson
 import com.echoflow.ui.components.AdvisorCard
 import com.echoflow.ui.components.ArtifactCard
-import com.echoflow.ui.components.BrandMark
 import com.echoflow.ui.components.FusionCard
 import com.echoflow.ui.components.ResearchResultCard
 import com.echoflow.ui.components.RichMarkdown
-import com.echoflow.ui.components.ActivityPill
+import com.echoflow.ui.components.ActivityTrail
 import com.echoflow.ui.components.ActivityStep
 import com.echoflow.ui.components.ProvideCitationTitles
 import com.echoflow.ui.components.SubagentCard
@@ -92,11 +91,7 @@ internal fun MessageBubble(
     } else {
         // ChatGPT / Claude style: no bubble, full content width.
         Column(modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                BrandMark(size = 26.dp, animated = streaming)
-                Spacer(Modifier.width(Spacing.s))
-                Text("EchoFlow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-            }
+            ReplyHeader()
             Spacer(Modifier.height(Spacing.s))
 
             AnimatedAnswerVersion(versionIndex = replyVersionIndex) { versionIndex ->
@@ -225,19 +220,19 @@ private fun AssistantAnswerBody(
                     when (segment.type) {
                         "memory" -> MemoryActivityLine(segment.text.orEmpty(), false)
                         "reasoning", "search" -> {
-                            // Same folding as the live reply: one pill per run of steps.
+                            // Same folding as the live reply: one trail per run of steps.
                             if (index == 0 || persistedSegments[index - 1].type !in ACTIVITY_TYPES) {
                                 val steps = persistedSegments.drop(index)
                                     .takeWhile { it.type in ACTIVITY_TYPES }
                                     .mapNotNull { step ->
                                         if (step.type == "search") {
-                                            ActivityStep.Search(step.query.orEmpty(), step.sources.orEmpty(), active = false)
+                                            ActivityStep.Search(step.query.orEmpty(), step.sources.orEmpty(), active = false, timing = step.timing)
                                         } else {
-                                            step.text?.takeIf { it.isNotBlank() }?.let { ActivityStep.Thought(it, active = false) }
+                                            step.text?.takeIf { it.isNotBlank() }?.let { ActivityStep.Thought(it, active = false, timing = step.timing) }
                                         }
                                     }
                                 if (steps.isNotEmpty()) {
-                                    ActivityPill(steps)
+                                    ActivityTrail(steps)
                                     Spacer(Modifier.height(Spacing.s))
                                 }
                             }
