@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,6 +46,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.echoflow.ui.theme.rememberReducedMotion
+
+/** Smaller orb for rows that can appear several at a time. */
+internal val SubagentOrbSize = 44.dp
 
 internal val DotEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
@@ -224,5 +228,24 @@ internal fun Modifier.dottedRail(color: Color, x: Dp, top: Dp, bottomGap: Dp = 0
     while (y <= end) {
         drawCircle(color, radius, Offset(x.toPx(), y))
         y += step
+    }
+}
+
+/** A titled passage inside an opened [DotDisclosure], tied to the next one by the dotted rail. */
+@Composable
+internal fun DotNote(title: String, isLast: Boolean, content: @Composable () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (isLast) Modifier else Modifier.dottedRail(cs.outlineVariant, x = 9.dp, top = 24.dp)),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        DotMark(DotState.Wait, Modifier.padding(top = 1.dp))
+        Column(Modifier.weight(1f).padding(bottom = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = cs.onSurface)
+            Spacer(Modifier.height(2.dp))
+            content()
+        }
     }
 }

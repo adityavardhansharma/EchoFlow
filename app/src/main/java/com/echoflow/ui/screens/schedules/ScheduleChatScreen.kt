@@ -57,6 +57,8 @@ import com.echoflow.data.ScheduleText
 import com.echoflow.data.toDraft
 import com.echoflow.ui.components.BrandMark
 import com.echoflow.ui.components.ContextChipRow
+import com.echoflow.ui.components.DotLiveRow
+import com.echoflow.ui.components.DotState
 import com.echoflow.ui.components.ModelPill
 import com.echoflow.ui.components.RichMarkdown
 import com.echoflow.ui.screens.chat.AssistPill
@@ -399,16 +401,12 @@ private fun EditChip(label: String) {
 private fun RunningReply(onStop: () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(size = 26.dp, animated = true)
+            BrandMark(size = 26.dp)
             Spacer(Modifier.width(Spacing.s))
             Text("EchoFlow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(Spacing.xs))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LoadingIndicator(Modifier.size(28.dp))
-            Spacer(Modifier.width(Spacing.s))
-            Text("Running this schedule…", style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        DotLiveRow(DotState.Think, "Running this schedule", detail = null) {
             TextButton(onClick = onStop) { Text("Stop") }
         }
     }
@@ -418,17 +416,13 @@ private fun RunningReply(onStop: () -> Unit) {
 private fun StreamingReply(text: String) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BrandMark(size = 26.dp, animated = true)
+            BrandMark(size = 26.dp)
             Spacer(Modifier.width(Spacing.s))
             Text("EchoFlow", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         Spacer(Modifier.height(Spacing.s))
         if (text.isBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LoadingIndicator(Modifier.size(28.dp))
-                Spacer(Modifier.width(Spacing.s))
-                Text("Working on your schedule…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            DotLiveRow(DotState.Think, "Working on your schedule", detail = null)
         } else RichMarkdown(text)
     }
 }
