@@ -320,6 +320,19 @@ data class ResearchRef(
 )
 
 /**
+ * When a reasoning or search step ran, in milliseconds from the start of its reply. Kept as a
+ * span rather than a length so overlapping searches aren't counted twice.
+ */
+data class StepTiming(val startMs: Long, val endMs: Long)
+
+/** Wall-clock length of a run of steps, or null when none of them were timed. */
+fun List<StepTiming?>.spanMs(): Long? {
+    val timed = filterNotNull()
+    if (timed.isEmpty()) return null
+    return (timed.maxOf { it.endMs } - timed.minOf { it.startMs }).coerceAtLeast(0L)
+}
+
+/**
  * One block of a finished reply, persisted in arrival order so the rendered timeline
  * (reason → search → reason → search → answer) survives exactly as it streamed instead
  * of being merged into "all reasoning, then all searches, then text".
@@ -335,7 +348,8 @@ data class PersistedSegment(
     val artifact: ArtifactRef? = null, // present when type == "artifact"
     val image: ImageRef? = null, // present when type == "image"
     val video: VideoRef? = null, // present when type == "video"
-    val research: ResearchRef? = null // present when type == "research"
+    val research: ResearchRef? = null, // present when type == "research"
+    val timing: StepTiming? = null, // "reasoning" | "search"; absent on replies saved before it existed
 )
 
 /** One archived assistant answer kept when a prompt is edited and the reply is regenerated. */

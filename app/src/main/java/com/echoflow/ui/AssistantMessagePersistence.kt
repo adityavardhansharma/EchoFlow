@@ -39,8 +39,8 @@ internal object AssistantMessagePersistence {
 
     private fun persistedSegment(segment: StreamSegment): PersistedSegment? = when (segment) {
         is StreamSegment.Memory -> PersistedSegment("memory", text = if (segment.active) "Memory request interrupted" else segment.label)
-        is StreamSegment.Reasoning -> segment.text.trim().takeIf(String::isNotEmpty)?.let { PersistedSegment("reasoning", text = it) }
-        is StreamSegment.Search -> PersistedSegment("search", query = segment.query, sources = segment.sources)
+        is StreamSegment.Reasoning -> segment.text.trim().takeIf(String::isNotEmpty)?.let { PersistedSegment("reasoning", text = it, timing = segment.timing) }
+        is StreamSegment.Search -> PersistedSegment("search", query = segment.query, sources = segment.sources, timing = segment.timing)
         is StreamSegment.Advisor -> PersistedSegment("advisor", advisor = AdvisorAdvice(segment.advisorName, segment.advisorModel, segment.prompt, segment.advice.orEmpty()))
         is StreamSegment.Fusion -> PersistedSegment(
             "fusion",

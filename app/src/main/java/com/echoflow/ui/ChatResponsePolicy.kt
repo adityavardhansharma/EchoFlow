@@ -11,7 +11,7 @@ internal object ChatResponsePolicy {
         val reasoning = normalized[index] as StreamSegment.Reasoning
         val (remainingReasoning, answer) = splitReasoningOnlyAnswer(reasoning.text)
         val replacement = buildList {
-            if (remainingReasoning.isNotBlank()) add(StreamSegment.Reasoning(remainingReasoning))
+            if (remainingReasoning.isNotBlank()) add(reasoning.copy(text = remainingReasoning))
             add(StreamSegment.Text(answer))
         }
         normalized.removeAt(index)
