@@ -14,7 +14,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 object JevRouter {
     /** Direct cloud brands eligible for Jev. Null = OpenRouter cloud. */
     private val cloudProviders = setOf(
-        "openai", "claude", "gemini", "cerebras", "sarvam", "xai", "vercel",
+        "openai", "claude", "gemini", "cerebras", "sarvam", "xai", "vercel", "neon",
         "groq", "together", "enclave", "experiential", "conifer", "tensorx", "mistral", "cloudflare",
     )
 

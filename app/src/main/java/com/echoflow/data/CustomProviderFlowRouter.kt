@@ -14,6 +14,10 @@ internal class CustomProviderFlowRouter(private val service: CustomProviderServi
         "sarvam" -> service.streamOpenAiCompatible(CustomProviderConfig.sarvamBaseUrl(model), config.sarvamApiKey, model, sarvamHistory(model, history), prompt, params)
         "xai" -> service.streamOpenAiCompatible("https://api.x.ai/v1", config.xAiApiKey, model, history, prompt, params)
         "vercel" -> service.streamOpenAiCompatible(CustomProviderConfig.VERCEL_BASE_URL, config.vercelApiKey, model, history, prompt, params)
+        "neon" -> neon(config) { host ->
+            if (NeonGateway.usesResponses(model)) service.streamOpenAi(config.neonApiKey, model, history, prompt, params, NeonGateway.responsesEndpoint(host))
+            else service.streamOpenAiCompatible(NeonGateway.chatBaseUrl(host), config.neonApiKey, model, history, prompt, params)
+        }
         "groq" -> service.streamOpenAiCompatible(CustomProviderConfig.GROQ_BASE_URL, config.groqApiKey, model, history, prompt, params)
         "together" -> service.streamOpenAiCompatible(CustomProviderConfig.TOGETHER_BASE_URL, config.togetherApiKey, model, history, prompt, params)
         "enclave" -> service.streamOpenAiCompatible(CustomProviderConfig.ENCLAVE_BASE_URL, config.enclaveApiKey, model, history, prompt, params)
@@ -37,6 +41,10 @@ internal class CustomProviderFlowRouter(private val service: CustomProviderServi
         "sarvam" -> service.streamOpenAiTools(CustomProviderConfig.sarvamBaseUrl(model), config.sarvamApiKey, model, sarvamHistory(model, history), prompt, params, search)
         "xai" -> service.streamOpenAiTools("https://api.x.ai/v1", config.xAiApiKey, model, history, prompt, params, search)
         "vercel" -> service.streamOpenAiTools(CustomProviderConfig.VERCEL_BASE_URL, config.vercelApiKey, model, history, prompt, params, search)
+        "neon" -> neon(config) { host ->
+            if (NeonGateway.usesResponses(model)) service.streamOpenAiResponsesTools(config.neonApiKey, model, history, prompt, params, search, NeonGateway.responsesEndpoint(host))
+            else service.streamOpenAiTools(NeonGateway.chatBaseUrl(host), config.neonApiKey, model, history, prompt, params, search)
+        }
         "groq" -> service.streamOpenAiTools(CustomProviderConfig.GROQ_BASE_URL, config.groqApiKey, model, history, prompt, params, search)
         "together" -> service.streamOpenAiTools(CustomProviderConfig.TOGETHER_BASE_URL, config.togetherApiKey, model, history, prompt, params, search)
         "experiential" -> service.streamOpenAiTools(CustomProviderConfig.EXPERIENTIAL_BASE_URL, config.experientialApiKey, model, history, prompt, params, search)
@@ -51,6 +59,15 @@ internal class CustomProviderFlowRouter(private val service: CustomProviderServi
         "gemini" -> service.streamGeminiTools(config.geminiApiKey, model, history, prompt, params, search)
         else -> stream(provider, config, model, history, prompt, params)
     }
+
+    /** Neon needs both the token and the branch's own gateway host before anything can be sent. */
+    private fun neon(config: CustomProviderConfig, stream: (host: String) -> Flow<StreamChunk>): Flow<StreamChunk> = flow {
+        if (config.neonApiKey.isBlank()) error("Neon AI Gateway token is missing. Add it under Settings → Custom → Neon AI Gateway.")
+        val host = NeonGateway.host(config.neonGatewayUrl)
+            ?: error("Neon AI Gateway URL is missing or isn't valid. Add it under Settings → Custom → Neon AI Gateway.")
+        emitAll(stream(host))
+    }
+
     /** A turned-off provider never gets the conversation, whoever asks (chat or a schedule). */
     private fun refuseIfDisabled(provider: String?, config: CustomProviderConfig): Flow<StreamChunk>? =
         CustomProviderRouting.disabledMessage(provider, config)?.let { message -> flow { error(message) } }

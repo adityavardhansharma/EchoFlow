@@ -136,6 +136,7 @@ internal fun directProviderBrand(provider: CustomModelProvider): DirectProviderB
     CustomModelProvider.Sarvam -> DirectProviderBrand("Sarvam", "Chat and dictation with Sarvam", "sk_...", "sarvam-105b", R.drawable.logo_compatible, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)
     CustomModelProvider.XAi -> DirectProviderBrand("xAI", "Direct xAI API", "xai-...", "grok-4.5", R.drawable.logo_xai, Color(0xFF151515))
     CustomModelProvider.Vercel -> DirectProviderBrand("Vercel AI Gateway", "Models from many labs with one key", "vck_...", "anthropic/claude-sonnet-4.5", R.drawable.logo_vercel, Color(0xFF000000))
+    CustomModelProvider.Neon -> DirectProviderBrand("Neon AI Gateway", "Models from many labs on your Neon branch", "nt_live_...", "claude-sonnet-5-5", R.drawable.logo_neon, Color(0xFF000000))
     CustomModelProvider.Groq -> DirectProviderBrand("Groq", "Fast open models on Groq", "gsk_...", "llama-3.3-70b-versatile", R.drawable.logo_compatible, Color(0xFFF55036))
     CustomModelProvider.Together -> DirectProviderBrand("Together AI", "Open models on Together AI", "Together API key", "meta-llama/Llama-3.3-70B-Instruct-Turbo", R.drawable.logo_compatible, Color(0xFF0F6FFF))
     CustomModelProvider.Enclave -> DirectProviderBrand("Enclave", "Open-weight models via Enclave's router", "Enclave API key", "auto", R.drawable.logo_compatible, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
@@ -654,6 +655,7 @@ internal fun directProviderEnabled(config: CustomProviderConfig, provider: Custo
     CustomModelProvider.Sarvam -> config.sarvamEnabled
     CustomModelProvider.XAi -> config.xAiEnabled
     CustomModelProvider.Vercel -> config.vercelEnabled
+    CustomModelProvider.Neon -> config.neonEnabled
     CustomModelProvider.Groq -> config.groqEnabled
     CustomModelProvider.Together -> config.togetherEnabled
     CustomModelProvider.Enclave -> config.enclaveEnabled
@@ -675,6 +677,7 @@ internal fun setDirectProviderEnabled(config: CustomProviderConfig, provider: Cu
     CustomModelProvider.Sarvam -> config.copy(sarvamEnabled = enabled)
     CustomModelProvider.XAi -> config.copy(xAiEnabled = enabled)
     CustomModelProvider.Vercel -> config.copy(vercelEnabled = enabled)
+    CustomModelProvider.Neon -> config.copy(neonEnabled = enabled)
     CustomModelProvider.Groq -> config.copy(groqEnabled = enabled)
     CustomModelProvider.Together -> config.copy(togetherEnabled = enabled)
     CustomModelProvider.Enclave -> config.copy(enclaveEnabled = enabled)
@@ -696,6 +699,7 @@ internal fun directProviderApiKey(config: CustomProviderConfig, provider: Custom
     CustomModelProvider.Sarvam -> config.sarvamApiKey
     CustomModelProvider.XAi -> config.xAiApiKey
     CustomModelProvider.Vercel -> config.vercelApiKey
+    CustomModelProvider.Neon -> config.neonApiKey
     CustomModelProvider.Groq -> config.groqApiKey
     CustomModelProvider.Together -> config.togetherApiKey
     CustomModelProvider.Enclave -> config.enclaveApiKey
@@ -717,6 +721,7 @@ internal fun setDirectProviderApiKey(config: CustomProviderConfig, provider: Cus
     CustomModelProvider.Sarvam -> config.copy(sarvamApiKey = value)
     CustomModelProvider.XAi -> config.copy(xAiApiKey = value)
     CustomModelProvider.Vercel -> config.copy(vercelApiKey = value)
+    CustomModelProvider.Neon -> config.copy(neonApiKey = value)
     CustomModelProvider.Groq -> config.copy(groqApiKey = value)
     CustomModelProvider.Together -> config.copy(togetherApiKey = value)
     CustomModelProvider.Enclave -> config.copy(enclaveApiKey = value)
@@ -738,6 +743,7 @@ internal fun directProviderManualModel(config: CustomProviderConfig, provider: C
     CustomModelProvider.Sarvam -> config.sarvamModel
     CustomModelProvider.XAi -> config.xAiModel
     CustomModelProvider.Vercel -> config.vercelModel
+    CustomModelProvider.Neon -> config.neonModel
     CustomModelProvider.Groq -> config.groqModel
     CustomModelProvider.Together -> config.togetherModel
     CustomModelProvider.Enclave -> config.enclaveModel
@@ -757,6 +763,7 @@ internal fun setDirectProviderManualModel(config: CustomProviderConfig, provider
     CustomModelProvider.Sarvam -> config.copy(sarvamModel = value)
     CustomModelProvider.XAi -> config.copy(xAiModel = value)
     CustomModelProvider.Vercel -> config.copy(vercelModel = value)
+    CustomModelProvider.Neon -> config.copy(neonModel = value)
     CustomModelProvider.Groq -> config.copy(groqModel = value)
     CustomModelProvider.Together -> config.copy(togetherModel = value)
     CustomModelProvider.Enclave -> config.copy(enclaveModel = value)
@@ -776,6 +783,7 @@ internal fun directProviderAvailableModels(config: CustomProviderConfig, provide
     CustomModelProvider.Sarvam -> config.sarvamModels
     CustomModelProvider.XAi -> config.xAiModels
     CustomModelProvider.Vercel -> config.vercelModels
+    CustomModelProvider.Neon -> config.neonModels
     CustomModelProvider.Groq -> config.groqModels
     CustomModelProvider.Together -> config.togetherModels
     CustomModelProvider.Enclave -> config.enclaveModels
@@ -795,6 +803,7 @@ internal fun directProviderSelectedModels(config: CustomProviderConfig, provider
     CustomModelProvider.Sarvam -> config.sarvamSelectedModels
     CustomModelProvider.XAi -> config.xAiSelectedModels
     CustomModelProvider.Vercel -> config.vercelSelectedModels
+    CustomModelProvider.Neon -> config.neonSelectedModels
     CustomModelProvider.Groq -> config.groqSelectedModels
     CustomModelProvider.Together -> config.togetherSelectedModels
     CustomModelProvider.Enclave -> config.enclaveSelectedModels
@@ -814,6 +823,7 @@ internal fun setDirectProviderSelectedModels(config: CustomProviderConfig, provi
     CustomModelProvider.Sarvam -> config.copy(sarvamSelectedModels = value)
     CustomModelProvider.XAi -> config.copy(xAiSelectedModels = value)
     CustomModelProvider.Vercel -> config.copy(vercelSelectedModels = value)
+    CustomModelProvider.Neon -> config.copy(neonSelectedModels = value)
     CustomModelProvider.Groq -> config.copy(groqSelectedModels = value)
     CustomModelProvider.Together -> config.copy(togetherSelectedModels = value)
     CustomModelProvider.Enclave -> config.copy(enclaveSelectedModels = value)
@@ -843,6 +853,8 @@ internal fun directProviderAttachmentText(provider: CustomModelProvider): String
     CustomModelProvider.XAi -> "Images are available for Grok 4.3, 4.20, and 4.5 models. PDFs are off."
     CustomModelProvider.Vercel, CustomModelProvider.Conifer, CustomModelProvider.Experiential ->
         "Images are sent to the model you pick; the gateway reports it if that model is text-only. PDFs are off."
+    CustomModelProvider.Neon ->
+        "Images go to the models Neon lists as taking them. Text-only models refuse them; PDFs are off."
     CustomModelProvider.TensorX ->
         "Images are available for vision models (names with \"vision\" or \"-vl\"). Other models are text-only; PDFs are off."
     CustomModelProvider.Mistral ->
@@ -860,6 +872,7 @@ internal fun providerLabel(provider: CustomModelProvider): String = when (provid
     CustomModelProvider.Sarvam -> "Sarvam"
     CustomModelProvider.XAi -> "xAI"
     CustomModelProvider.Vercel -> "Vercel AI Gateway"
+    CustomModelProvider.Neon -> "Neon AI Gateway"
     CustomModelProvider.Groq -> "Groq"
     CustomModelProvider.Together -> "Together AI"
     CustomModelProvider.Enclave -> "Enclave"

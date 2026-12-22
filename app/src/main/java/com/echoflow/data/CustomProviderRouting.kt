@@ -14,6 +14,7 @@ object CustomProviderRouting {
         "sarvam" to CustomProviderConfig.PREFIX_SARVAM,
         "xai" to CustomProviderConfig.PREFIX_XAI,
         "vercel" to CustomProviderConfig.PREFIX_VERCEL,
+        "neon" to CustomProviderConfig.PREFIX_NEON,
         "groq" to CustomProviderConfig.PREFIX_GROQ,
         "together" to CustomProviderConfig.PREFIX_TOGETHER,
         "enclave" to CustomProviderConfig.PREFIX_ENCLAVE,
@@ -43,6 +44,7 @@ object CustomProviderRouting {
         "sarvam" -> model.trim() in CustomProviderConfig.SARVAM_VISION_MODELS
         "xai" -> CustomProviderCapabilities.xAiSupportsImages(model)
         "vercel" -> CustomProviderCapabilities.vercelSupportsImages(model)
+        "neon" -> CustomProviderCapabilities.neonSupportsImages(model, config)
         "experiential" -> CustomProviderCapabilities.experientialSupportsImages(model)
         "conifer" -> CustomProviderCapabilities.coniferSupportsImages(model)
         "mistral" -> CustomProviderCapabilities.mistralSupportsImages(model, config)
@@ -88,6 +90,7 @@ object CustomProviderRouting {
             "cerebras" -> (cloud && config.cerebrasEnabled) to "Cerebras"
             "xai" -> (cloud && config.xAiEnabled) to "xAI"
             "vercel" -> (cloud && config.vercelEnabled) to "Vercel AI Gateway"
+            "neon" -> (cloud && config.neonEnabled) to NeonGateway.LABEL
             "groq" -> (cloud && config.groqEnabled) to "Groq"
             "together" -> (cloud && config.togetherEnabled) to "Together AI"
             "enclave" -> (cloud && config.enclaveEnabled) to "Enclave"
@@ -110,6 +113,7 @@ object CustomProviderRouting {
     fun imageOffMessage(provider: String?, model: String): String = when (provider) {
         "xai" -> "$model does not support image attachments. Choose an xAI vision model such as grok-4.5."
         "mistral" -> "$model does not support image attachments. Choose a Mistral vision model such as mistral-medium-latest, or fetch models again."
+        "neon" -> "$model does not support image attachments. Choose a model that takes images, or fetch models again."
         in openModelHosts -> "$model does not support image attachments. Choose a vision model, such as a Llama 4 model."
         else -> "Images are off for this custom endpoint. Turn them on in ${settingsPath(provider)}."
     }

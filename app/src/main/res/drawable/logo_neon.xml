@@ -1,0 +1,11 @@
+<!-- Neon's logomark. White so it sits on the provider's black brand chip. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M24,0 V24 L14.635,15.955 V24 H0 V0 Z M2.942,21.087 H11.693 V9.563 L21.058,17.767 V2.919 L2.942,2.914 Z" />
+</vector>

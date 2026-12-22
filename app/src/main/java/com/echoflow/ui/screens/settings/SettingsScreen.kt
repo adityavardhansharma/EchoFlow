@@ -179,6 +179,7 @@ internal const val PageCustomProviderCerebras = "custom_provider_cerebras"
 internal const val PageCustomProviderSarvam = "custom_provider_sarvam"
 internal const val PageCustomProviderXAi = "custom_provider_xai"
 internal const val PageCustomProviderVercel = "custom_provider_vercel"
+internal const val PageCustomProviderNeon = "custom_provider_neon"
 internal const val PageCustomProviderGroq = "custom_provider_groq"
 internal const val PageCustomProviderTogether = "custom_provider_together"
 internal const val PageCustomProviderEnclave = "custom_provider_enclave"
@@ -211,7 +212,7 @@ internal fun settingsParentPage(page: String): String? = if (page.startsWith(Pag
     PageCustomProviderOllama, PageCustomProviderCompatible -> PageCustomProvider
     PageWeaveLibrary -> PageIntelligentUi
     PageCustomProviderOpenAi, PageCustomProviderClaude, PageCustomProviderGemini,
-    PageCustomProviderCerebras, PageCustomProviderSarvam, PageCustomProviderXAi, PageCustomProviderVercel,
+    PageCustomProviderCerebras, PageCustomProviderSarvam, PageCustomProviderXAi, PageCustomProviderVercel, PageCustomProviderNeon,
     PageCustomProviderGroq, PageCustomProviderTogether, PageCustomProviderEnclave, PageCustomProviderExperiential, PageCustomProviderConifer, PageCustomProviderTensorX, PageCustomProviderMistral, PageCustomProviderCloudflare,
     PageCustomProviderDeepgram, PageCustomProviderElevenLabs,
     -> PageCustomProviderCloud
@@ -319,6 +320,7 @@ fun SettingsScreen(
             PageCustomProviderSarvam -> DirectCloudBrandPage(viewModel, CustomModelProvider.Sarvam, onBack = navigateBack)
             PageCustomProviderXAi -> DirectCloudBrandPage(viewModel, CustomModelProvider.XAi, onBack = navigateBack)
             PageCustomProviderVercel -> DirectCloudBrandPage(viewModel, CustomModelProvider.Vercel, onBack = navigateBack)
+            PageCustomProviderNeon -> DirectCloudBrandPage(viewModel, CustomModelProvider.Neon, onBack = navigateBack)
             PageCustomProviderGroq -> DirectCloudBrandPage(viewModel, CustomModelProvider.Groq, onBack = navigateBack)
             PageCustomProviderTogether -> DirectCloudBrandPage(viewModel, CustomModelProvider.Together, onBack = navigateBack)
             PageCustomProviderEnclave -> DirectCloudBrandPage(viewModel, CustomModelProvider.Enclave, onBack = navigateBack)

@@ -52,6 +52,13 @@ internal class CustomProviderSettingsStore(private val prefs: SharedPreferences)
             vercelModel = prefs.getString("direct_vercel_model", "").orEmpty(),
             vercelModels = prefs.getString("direct_vercel_models", "").orEmpty(),
             vercelSelectedModels = prefs.getString("direct_vercel_selected_models", "").orEmpty(),
+            neonEnabled = prefs.getBoolean("direct_neon_enabled", false),
+            neonApiKey = prefs.getString("direct_neon_api_key", "").orEmpty(),
+            neonGatewayUrl = prefs.getString("direct_neon_gateway_url", "").orEmpty(),
+            neonModel = prefs.getString("direct_neon_model", "").orEmpty(),
+            neonModels = prefs.getString("direct_neon_models", "").orEmpty(),
+            neonSelectedModels = prefs.getString("direct_neon_selected_models", "").orEmpty(),
+            neonVisionModels = prefs.getString("direct_neon_vision_models", "").orEmpty(),
             groqEnabled = prefs.getBoolean("direct_groq_enabled", false),
             groqApiKey = prefs.getString("direct_groq_api_key", "").orEmpty(),
             groqModel = prefs.getString("direct_groq_model", "").orEmpty(),
@@ -155,6 +162,13 @@ internal class CustomProviderSettingsStore(private val prefs: SharedPreferences)
             .putString("direct_vercel_model", clean.vercelModel)
             .putString("direct_vercel_models", clean.vercelModels)
             .putString("direct_vercel_selected_models", clean.vercelSelectedModels)
+            .putBoolean("direct_neon_enabled", clean.neonEnabled)
+            .putString("direct_neon_api_key", clean.neonApiKey)
+            .putString("direct_neon_gateway_url", clean.neonGatewayUrl)
+            .putString("direct_neon_model", clean.neonModel)
+            .putString("direct_neon_models", clean.neonModels)
+            .putString("direct_neon_selected_models", clean.neonSelectedModels)
+            .putString("direct_neon_vision_models", clean.neonVisionModels)
             .putBoolean("direct_groq_enabled", clean.groqEnabled)
             .putString("direct_groq_api_key", clean.groqApiKey)
             .putString("direct_groq_model", clean.groqModel)
