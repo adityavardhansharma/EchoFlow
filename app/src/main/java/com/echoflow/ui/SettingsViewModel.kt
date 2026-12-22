@@ -425,6 +425,11 @@ class SettingsViewModel(
                     CustomModelProvider.Sarvam -> customProviderService.fetchModels(provider, apiKey = config.sarvamApiKey)
                     CustomModelProvider.XAi -> customProviderService.fetchModels(provider, apiKey = config.xAiApiKey)
                     CustomModelProvider.Vercel -> customProviderService.fetchModels(provider, apiKey = config.vercelApiKey)
+                    CustomModelProvider.Neon -> customProviderService.fetchModels(
+                        provider,
+                        baseUrl = config.neonGatewayUrl,
+                        apiKey = config.neonApiKey,
+                    )
                     CustomModelProvider.Groq -> customProviderService.fetchModels(provider, apiKey = config.groqApiKey)
                     CustomModelProvider.Together -> customProviderService.fetchModels(provider, apiKey = config.togetherApiKey)
                     CustomModelProvider.Enclave -> customProviderService.fetchModels(provider, apiKey = config.enclaveApiKey)
@@ -455,6 +460,10 @@ class SettingsViewModel(
                         CustomModelProvider.Sarvam -> config.copy(sarvamModels = result.message)
                         CustomModelProvider.XAi -> config.copy(xAiModels = result.message)
                         CustomModelProvider.Vercel -> config.copy(vercelModels = result.message)
+                        CustomModelProvider.Neon -> config.copy(
+                            neonModels = result.message,
+                            neonVisionModels = result.visionModels.orEmpty().joinToString("\n"),
+                        )
                         CustomModelProvider.Groq -> config.copy(groqModels = result.message)
                         CustomModelProvider.Together -> config.copy(togetherModels = result.message)
                         CustomModelProvider.Enclave -> config.copy(enclaveModels = result.message)

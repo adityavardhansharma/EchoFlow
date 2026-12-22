@@ -16,6 +16,7 @@ internal object CustomProviderModelCatalog {
         addProvider(config.sarvamAvailable, config.sarvamSelectedModels, config.sarvamModel, CustomProviderConfig.PREFIX_SARVAM, "Sarvam", false)
         addProvider(config.cloudApisEnabled && config.xAiEnabled, config.xAiSelectedModels, config.xAiModel, CustomProviderConfig.PREFIX_XAI, "xAI", false)
         addProvider(config.cloudApisEnabled && config.vercelEnabled, config.vercelSelectedModels, config.vercelModel, CustomProviderConfig.PREFIX_VERCEL, "Vercel AI Gateway", false)
+        addProvider(config.cloudApisEnabled && config.neonEnabled, config.neonSelectedModels, config.neonModel, CustomProviderConfig.PREFIX_NEON, "Neon AI Gateway", false)
         addProvider(config.cloudApisEnabled && config.groqEnabled, config.groqSelectedModels, config.groqModel, CustomProviderConfig.PREFIX_GROQ, "Groq", false)
         addProvider(config.cloudApisEnabled && config.togetherEnabled, config.togetherSelectedModels, config.togetherModel, CustomProviderConfig.PREFIX_TOGETHER, "Together AI", false)
         addProvider(config.cloudApisEnabled && config.enclaveEnabled, config.enclaveSelectedModels, config.enclaveModel, CustomProviderConfig.PREFIX_ENCLAVE, "Enclave", false)

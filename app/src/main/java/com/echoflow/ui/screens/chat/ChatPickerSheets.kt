@@ -500,6 +500,7 @@ internal fun ModelRow(
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_SARVAM) -> "Direct Sarvam API"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_XAI) -> "Direct xAI API"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_VERCEL) -> "Vercel AI Gateway"
+        modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_NEON) -> "Neon AI Gateway"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_GROQ) -> "Groq"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_TOGETHER) -> "Together AI"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_ENCLAVE) -> "Enclave"

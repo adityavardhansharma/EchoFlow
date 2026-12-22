@@ -133,6 +133,7 @@ class ScheduleModelRunner(private val context: Context) {
             CustomProviderConfig.PREFIX_SARVAM to "sarvam",
             CustomProviderConfig.PREFIX_XAI to "xai",
             CustomProviderConfig.PREFIX_VERCEL to "vercel",
+            CustomProviderConfig.PREFIX_NEON to "neon",
             CustomProviderConfig.PREFIX_GROQ to "groq",
             CustomProviderConfig.PREFIX_TOGETHER to "together",
             CustomProviderConfig.PREFIX_ENCLAVE to "enclave",

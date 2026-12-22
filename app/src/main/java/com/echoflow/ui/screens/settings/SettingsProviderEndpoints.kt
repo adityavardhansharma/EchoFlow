@@ -103,6 +103,7 @@ import com.echoflow.data.InferenceLimits
 import com.echoflow.data.InferenceParams
 import com.echoflow.data.LocalModel
 import com.echoflow.data.LocalModelCatalog
+import com.echoflow.data.NeonGateway
 import com.echoflow.data.OpenRouterModelInfo
 import com.echoflow.data.SttCatalog
 import com.echoflow.data.SttMode
@@ -164,6 +165,27 @@ internal fun DirectCloudBrandPage(viewModel: SettingsViewModel, provider: Custom
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (provider == CustomModelProvider.Neon) {
+                        val invalid = draft.neonGatewayUrl.isNotBlank() && NeonGateway.host(draft.neonGatewayUrl) == null
+                        Spacer(Modifier.height(Spacing.m))
+                        OutlinedTextField(
+                            value = draft.neonGatewayUrl,
+                            onValueChange = { draft = draft.copy(neonGatewayUrl = it) },
+                            label = { Text("Gateway URL") },
+                            placeholder = { Text("https://br-...neon.tech") },
+                            supportingText = {
+                                Text(
+                                    if (invalid) NeonGateway.URL_ERROR
+                                    else "In the Neon Console, open Connect → AI Gateway. Each branch has its own URL.",
+                                )
+                            },
+                            isError = invalid,
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            shape = MaterialTheme.shapes.medium,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     if (provider == CustomModelProvider.Cloudflare) {
                         Spacer(Modifier.height(Spacing.m))
                         OutlinedTextField(

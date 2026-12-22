@@ -14,6 +14,16 @@ internal object OpenAiResponses {
     const val DEFAULT_BASE_URL = "https://api.openai.com/v1"
     const val PATH = "responses"
 
+    /**
+     * A server that speaks the Responses API. A [stateless] one keeps no responses, so it refuses
+     * `previous_response_id` and each tool round sends the whole conversation again.
+     */
+    data class Endpoint(val baseUrl: String, val label: String, val stateless: Boolean = false) {
+        companion object {
+            val OpenAi = Endpoint(DEFAULT_BASE_URL, "OpenAI")
+        }
+    }
+
     private val json = Moshi.Builder().add(KotlinJsonAdapterFactory()).build().adapter(Any::class.java)
 
     val webSearchTool: Map<String, Any> = mapOf(
@@ -36,6 +46,7 @@ internal object OpenAiResponses {
         params: InferenceParams,
         tools: List<Map<String, Any>>? = null,
         previousResponseId: String? = null,
+        stateless: Boolean = false,
     ): MutableMap<String, Any> {
         val payload = mutableMapOf<String, Any>(
             "model" to model.trim(),
@@ -48,6 +59,11 @@ internal object OpenAiResponses {
         if (params.maxTokens > 0) payload["max_output_tokens"] = params.maxTokens
         if (!tools.isNullOrEmpty()) payload["tools"] = tools
         previousResponseId?.trim()?.takeIf { it.isNotEmpty() }?.let { payload["previous_response_id"] = it }
+        if (stateless) {
+            payload["store"] = false
+            // With nothing stored, reasoning can only carry over to the next round encrypted.
+            payload["include"] = listOf("reasoning.encrypted_content")
+        }
         return payload
     }
 
@@ -130,9 +146,31 @@ internal object OpenAiResponses {
         }
     }
 
-    suspend fun consumeStream(source: BufferedSource, onEvent: suspend (Event) -> Unit) {
+    /**
+     * A finished output item, ready to send back as input to a [Endpoint.stateless] server. Ids and
+     * statuses describe stored items, so they go; reasoning is only readable there when encrypted.
+     */
+    fun replayItem(data: String): Map<String, Any>? {
+        if ("response.output_item.done" !in data) return null
+        val map = runCatching { json.fromJson(data) as? Map<*, *> }.getOrNull() ?: return null
+        if (map["type"] != "response.output_item.done") return null
+        val item = map["item"] as? Map<*, *> ?: return null
+        if (item["type"] == "reasoning" && (item["encrypted_content"] as? String).isNullOrEmpty()) return null
+        return buildMap {
+            item.forEach { (key, value) ->
+                if (key is String && value != null && key != "id" && key != "status") put(key, value)
+            }
+        }
+    }
+
+    suspend fun consumeStream(
+        source: BufferedSource,
+        onItem: (Map<String, Any>) -> Unit = {},
+        onEvent: suspend (Event) -> Unit,
+    ) {
         val decoder = SseDecoder()
         suspend fun dispatch(frame: SseEvent) {
+            replayItem(frame.data)?.let(onItem)
             when (val event = parseData(frame.data)) {
                 null -> Unit
                 is Event.Failed -> throw Exception(event.message)

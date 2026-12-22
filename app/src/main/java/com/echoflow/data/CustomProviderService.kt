@@ -81,6 +81,15 @@ data class CustomProviderConfig(
     val vercelModel: String = "",
     val vercelModels: String = "",
     val vercelSelectedModels: String = "",
+    /** Neon AI Gateway: one token for many labs, on a host that belongs to the user's Neon branch. */
+    val neonEnabled: Boolean = false,
+    val neonApiKey: String = "",
+    val neonGatewayUrl: String = "",
+    val neonModel: String = "",
+    val neonModels: String = "",
+    val neonSelectedModels: String = "",
+    /** Fetched model ids whose Neon listing takes image input, one per line. */
+    val neonVisionModels: String = "",
     val groqEnabled: Boolean = false,
     val groqApiKey: String = "",
     val groqModel: String = "",
@@ -202,6 +211,7 @@ data class CustomProviderConfig(
         const val PREFIX_XAI = "custom/xai/"
         const val PREFIX_VERCEL = "custom/vercel/"
         const val VERCEL_BASE_URL = "https://ai-gateway.vercel.sh/v1"
+        const val PREFIX_NEON = "custom/neon/"
         const val PREFIX_GROQ = "custom/groq/"
         const val GROQ_BASE_URL = "https://api.groq.com/openai/v1"
         const val PREFIX_TOGETHER = "custom/together/"
@@ -232,7 +242,7 @@ data class CustomProviderModel(
     val isLocalLike: Boolean,
 )
 
-enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Conifer, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
+enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Neon, Conifer, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
 
 object CustomProviderCapabilities {
     /**
@@ -309,6 +319,17 @@ object CustomProviderCapabilities {
     fun vercelSupportsImages(model: String): Boolean = model.isNotBlank()
 
     fun vercelSupportsPdfs(model: String): Boolean = false
+
+    /**
+     * Neon's model list says which models take images. One typed in by hand isn't in the list, so
+     * its images are sent and the gateway answers if it can't take them.
+     */
+    fun neonSupportsImages(model: String, config: CustomProviderConfig): Boolean {
+        val id = model.trim()
+        if (id.isEmpty()) return false
+        val fetched = config.neonModels.lineSequence().any { it.trim() == id }
+        return !fetched || config.neonVisionModels.lineSequence().any { it.trim() == id }
+    }
 
     /** Experiential Labs is a gateway like Vercel: images go to any model, and a text-only route says so. */
     fun experientialSupportsImages(model: String): Boolean = model.isNotBlank()
@@ -394,7 +415,7 @@ object CustomProviderCapabilities {
 data class ProviderValidationResult(
     val ok: Boolean,
     val message: String,
-    /** Fetched ids the provider flags as taking images, where its model list says so (Mistral). */
+    /** Fetched ids the provider flags as taking images, where its model list says so (Mistral, Neon). */
     val visionModels: List<String>? = null,
 )
 
@@ -438,13 +459,14 @@ class CustomProviderService(
 
     @JsonClass(generateAdapter = true)
     data class OpenAiDelta(
-        val content: String? = null,
+        /** A string, or typed blocks from some gateways; read it through [ChatContent]. */
+        val content: Any? = null,
         val reasoning: String? = null,
         val reasoning_content: String? = null,
     )
 
     @JsonClass(generateAdapter = true)
-    data class OpenAiMessage(val content: String? = null)
+    data class OpenAiMessage(val content: Any? = null)
 
     @JsonClass(generateAdapter = true)
     data class OllamaStreamEvent(
@@ -469,28 +491,31 @@ class CustomProviderService(
     @JsonClass(generateAdapter = true)
     data class GeminiPart(val text: String? = null)
 
-    fun streamOpenAi(
+    internal fun streamOpenAi(
         apiKey: String,
         model: String,
         history: List<ChatMessage>,
         systemPrompt: String,
         params: InferenceParams,
+        endpoint: OpenAiResponses.Endpoint = OpenAiResponses.Endpoint.OpenAi,
     ): Flow<StreamChunk> = flow {
-        if (apiKey.isBlank()) throw Exception("OpenAI API key is missing.")
+        if (apiKey.isBlank()) throw Exception("${endpoint.label} API key is missing.")
         if (model.isBlank()) throw Exception("Enter an OpenAI model name.")
         val payload = OpenAiResponses.request(
             model = model,
             input = OpenAiResponses.inputItems(history, ::getBase64FromUri),
             instructions = systemPrompt,
             params = params,
+            stateless = endpoint.stateless,
         )
+        NeonGateway.adaptParams(payload, endpoint.baseUrl, model)
         val request = Request.Builder()
-            .url(joinUrl(OpenAiResponses.DEFAULT_BASE_URL, OpenAiResponses.PATH))
+            .url(joinUrl(endpoint.baseUrl, OpenAiResponses.PATH))
             .addHeader("Content-Type", "application/json")
             .addHeader("Authorization", "Bearer ${apiKey.trim()}")
             .post(dynamicAdapter.toJson(payload).toRequestBody("application/json".toMediaType()))
             .build()
-        client.readStream(request, { code, body -> customError("OpenAI", code, body) }) { source ->
+        client.readStream(request, { code, body -> customError(endpoint.label, code, body) }) { source ->
             OpenAiResponses.consumeStream(source) { event ->
                 when (event) {
                     is OpenAiResponses.Event.Content -> emit(StreamChunk.Content(event.text))
@@ -624,6 +649,8 @@ class CustomProviderService(
         CustomProviderCapabilities.putStreamUsage(payload, baseUrl)
         CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
         CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
+        NeonGateway.adaptParams(payload, baseUrl, model)
+        val label = if (NeonGateway.isGateway(baseUrl)) NeonGateway.LABEL else "OpenAI-compatible provider"
         val request = Request.Builder()
             .url(joinUrl(baseUrl, "chat/completions"))
             .addHeader("Content-Type", "application/json")
@@ -631,13 +658,14 @@ class CustomProviderService(
             .post(dynamicAdapter.toJson(payload).toRequestBody("application/json".toMediaType()))
             .build()
 
-        client.readStream(request, { code, body -> customError("OpenAI-compatible provider", code, body) }) { source ->
+        client.readStream(request, { code, body -> customError(label, code, body) }) { source ->
             source.forEachSseData { data ->
                 val event = runCatching { openAiStreamAdapter.fromJson(data) }.getOrNull() ?: return@forEachSseData
                 event.choices?.forEach { choice ->
                     choice.delta?.reasoning?.takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Reasoning(it)) }
                     choice.delta?.reasoning_content?.takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Reasoning(it)) }
-                    choice.delta?.content?.takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Content(it)) }
+                    ChatContent.reasoning(choice.delta?.content).takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Reasoning(it)) }
+                    ChatContent.text(choice.delta?.content).takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Content(it)) }
                 }
             }
         }
@@ -692,8 +720,8 @@ class CustomProviderService(
     fun streamOpenAiTools(baseUrl: String, apiKey: String, model: String, history: List<ChatMessage>, systemPrompt: String, params: InferenceParams, search: suspend (String) -> List<SearchSource>): Flow<StreamChunk> =
         toolStreamer.streamOpenAiTools(baseUrl, apiKey, model, history, systemPrompt, params, search)
 
-    fun streamOpenAiResponsesTools(apiKey: String, model: String, history: List<ChatMessage>, systemPrompt: String, params: InferenceParams, search: suspend (String) -> List<SearchSource>): Flow<StreamChunk> =
-        toolStreamer.streamOpenAiResponsesTools(apiKey, model, history, systemPrompt, params, search)
+    internal fun streamOpenAiResponsesTools(apiKey: String, model: String, history: List<ChatMessage>, systemPrompt: String, params: InferenceParams, search: suspend (String) -> List<SearchSource>, endpoint: OpenAiResponses.Endpoint = OpenAiResponses.Endpoint.OpenAi): Flow<StreamChunk> =
+        toolStreamer.streamOpenAiResponsesTools(apiKey, model, history, systemPrompt, params, search, endpoint)
 
     fun streamOllamaTools(baseUrl: String, model: String, history: List<ChatMessage>, systemPrompt: String, params: InferenceParams, search: suspend (String) -> List<SearchSource>): Flow<StreamChunk> =
         toolStreamer.streamOllamaTools(baseUrl, model, history, systemPrompt, params, search)
@@ -727,8 +755,9 @@ class CustomProviderService(
     }
 
     suspend fun fetchModels(provider: CustomModelProvider, baseUrl: String = "", apiKey: String = ""): ProviderValidationResult = withContext(Dispatchers.IO) {
-        // Mistral's list also says which models take images, so it returns that alongside the ids.
+        // These lists also say which models take images, so that is returned alongside the ids.
         if (provider == CustomModelProvider.Mistral) return@withContext fetchMistral(apiKey)
+        if (provider == CustomModelProvider.Neon) return@withContext fetchNeon(baseUrl, apiKey)
         runCatching {
             val models = when (provider) {
                 CustomModelProvider.OpenAi -> fetchOpenAiStyleModels("https://api.openai.com/v1", apiKey)
@@ -750,6 +779,7 @@ class CustomProviderService(
                 CustomModelProvider.TensorX -> fetchOpenAiStyleModels(CustomProviderConfig.TENSORX_BASE_URL, apiKey)
                     .filterNot { id -> listOf("embed", "rerank", "tts", "whisper", "transcribe").any { it in id.lowercase() } }
                 CustomModelProvider.Mistral -> emptyList() // fetched above, with vision flags
+                CustomModelProvider.Neon -> emptyList() // fetched above, with vision flags
                 CustomModelProvider.Cloudflare -> fetchCloudflareModels(baseUrl, apiKey)
                 CustomModelProvider.Deepgram -> emptyList() // dictation-only; no chat models
                 CustomModelProvider.ElevenLabs -> emptyList() // dictation-only; no chat models
@@ -891,6 +921,21 @@ class CustomProviderService(
         }.getOrElse { ProviderValidationResult(false, it.message ?: "Could not fetch models.") }
     }
 
+    /** Neon lists models per branch, and marks the ones the account can call and the ones that take images. */
+    private fun fetchNeon(gatewayUrl: String, apiKey: String): ProviderValidationResult =
+        runCatching {
+            val host = NeonGateway.host(gatewayUrl) ?: throw Exception(NeonGateway.URL_ERROR)
+            if (apiKey.isBlank()) throw Exception("AI Gateway token is missing.")
+            val request = Request.Builder()
+                .url("${NeonGateway.chatBaseUrl(host)}/models")
+                .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                .get()
+                .build()
+            val models = NeonGateway.parseModels(client.fetchText(request) { code, body -> customError(NeonGateway.LABEL, code, body) })
+            if (models.chat.isEmpty()) ProviderValidationResult(false, "No models were returned. You can still enter one manually.")
+            else ProviderValidationResult(true, models.chat.joinToString("\n"), models.vision)
+        }.getOrElse { ProviderValidationResult(false, it.message ?: "Could not fetch models.") }
+
     /** Together returns a bare array; `type` separates chat models from image, embedding and rerank ones. */
     private fun fetchTogetherModels(apiKey: String): List<String> {
         if (apiKey.isBlank()) throw Exception("API key is missing.")
@@ -986,5 +1031,6 @@ class CustomProviderService(
     private fun validateBaseUrl(raw: String): ProviderValidationResult = ProviderHttpSupport.validateBaseUrl(raw)
 
     private fun customError(label: String, code: Int, body: String): String =
-        ProviderHttpSupport.errorMessage(label, code, body)
+        if (label == NeonGateway.LABEL) NeonGateway.errorMessage(code, body)
+        else ProviderHttpSupport.errorMessage(label, code, body)
 }

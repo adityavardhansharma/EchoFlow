@@ -31,6 +31,7 @@ internal class CustomProviderToolStreamer(
     private fun customError(label: String, code: Int, body: String) = errorDecoder(label, code, body)
 
     private val maxToolSearches = 4
+    private val TOOL_CALL_FIELDS = setOf("index", "id", "type", "function")
 
     private suspend fun toolSchemas(round: Int, searches: Int, web: Map<String, Any>, format: String = "openai"): List<Map<String, Any>>? {
         if (round >= 5) return null
@@ -84,6 +85,8 @@ internal class CustomProviderToolStreamer(
         var id = ""
         var name = ""
         val args = StringBuilder()
+        /** Fields beside the call itself, such as the thought signature Gemini wants returned. */
+        val extras = mutableMapOf<String, Any?>()
     }
 
     private class ClaudePendingBlock {
@@ -112,6 +115,8 @@ internal class CustomProviderToolStreamer(
         validateBaseUrl(baseUrl).takeUnless { it.ok }?.let { throw Exception(it.message) }
         if (model.isBlank()) throw Exception("Enter a model name.")
         val messages = ArrayList<Map<String, Any?>>(buildOpenAiMessages(history, systemPrompt))
+        val neon = NeonGateway.isGateway(baseUrl)
+        val label = if (neon) NeonGateway.LABEL else "provider"
         val memory = currentCoroutineContext()[MemoryTools]
         var round = 0
         var searchCount = 0
@@ -128,6 +133,7 @@ internal class CustomProviderToolStreamer(
             CustomProviderCapabilities.putStreamUsage(payload, baseUrl)
             CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
             CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
+            NeonGateway.adaptParams(payload, baseUrl, model)
             val request = Request.Builder()
                 .url(joinUrl(baseUrl, "chat/completions"))
                 .addHeader("Content-Type", "application/json")
@@ -137,12 +143,13 @@ internal class CustomProviderToolStreamer(
 
             val pending = sortedMapOf<Int, OpenAiPendingCall>()
             val assistantContent = StringBuilder()
-            client.readStream(request, { code, body -> customError("provider", code, body) }) { source ->
+            client.readStream(request, { code, body -> customError(label, code, body) }) { source ->
                 source.forEachSseData { data ->
                     val map = runCatching { dynamicAdapter.fromJson(data) as? Map<*, *> }.getOrNull() ?: return@forEachSseData
                     val choice = (map["choices"] as? List<*>)?.firstOrNull() as? Map<*, *> ?: return@forEachSseData
                     val delta = choice["delta"] as? Map<*, *>
-                    (delta?.get("content") as? String)?.takeIf { it.isNotEmpty() }?.let { assistantContent.append(it); emit(StreamChunk.Content(it)) }
+                    ChatContent.reasoning(delta?.get("content")).takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Reasoning(it)) }
+                    ChatContent.text(delta?.get("content")).takeIf { it.isNotEmpty() }?.let { assistantContent.append(it); emit(StreamChunk.Content(it)) }
                     (delta?.get("reasoning") as? String)?.takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Reasoning(it)) }
                     (delta?.get("reasoning_content") as? String)?.takeIf { it.isNotEmpty() }?.let { emit(StreamChunk.Reasoning(it)) }
                     (delta?.get("tool_calls") as? List<*>)?.forEach { tcAny ->
@@ -153,6 +160,9 @@ internal class CustomProviderToolStreamer(
                         val fn = tc["function"] as? Map<*, *>
                         (fn?.get("name") as? String)?.takeIf { it.isNotEmpty() }?.let { slot.name = it }
                         (fn?.get("arguments") as? String)?.let { slot.args.append(it) }
+                        if (neon) tc.forEach { (key, value) ->
+                            if (key is String && value != null && key !in TOOL_CALL_FIELDS) slot.extras[key] = value
+                        }
                     }
                 }
             }
@@ -165,7 +175,7 @@ internal class CustomProviderToolStreamer(
                     "content" to assistantContent.toString().takeIf { it.isNotBlank() },
                     "tool_calls" to pending.values.map { call ->
                         val callId = call.id.ifBlank { "call_${call.name}" }
-                        mapOf(
+                        call.extras + mapOf(
                             "id" to callId,
                             "type" to "function",
                             "function" to mapOf("name" to call.name, "arguments" to call.args.toString().ifBlank { "{}" }),
@@ -209,7 +219,7 @@ internal class CustomProviderToolStreamer(
         }
     }.flowOn(Dispatchers.IO)
 
-    /** Official OpenAI `/v1/responses` tool loop — flat function tools + `function_call_output`. */
+    /** `/v1/responses` tool loop, for OpenAI or a gateway [endpoint] — flat function tools + `function_call_output`. */
     fun streamOpenAiResponsesTools(
         apiKey: String,
         model: String,
@@ -217,8 +227,9 @@ internal class CustomProviderToolStreamer(
         systemPrompt: String,
         params: InferenceParams,
         search: suspend (String) -> List<SearchSource>,
+        endpoint: OpenAiResponses.Endpoint = OpenAiResponses.Endpoint.OpenAi,
     ): Flow<StreamChunk> = flow {
-        if (apiKey.isBlank()) throw Exception("OpenAI API key is missing.")
+        if (apiKey.isBlank()) throw Exception("${endpoint.label} API key is missing.")
         if (model.isBlank()) throw Exception("Enter a model name.")
         var previousResponseId: String? = null
         var pendingOutputs: List<Map<String, Any>> = buildOpenAiResponsesInput(history, systemPrompt)
@@ -232,10 +243,12 @@ internal class CustomProviderToolStreamer(
                 instructions = systemPrompt,
                 params = params,
                 tools = toolSchemas(round, searchCount, OpenAiResponses.webSearchTool, "responses"),
-                previousResponseId = previousResponseId,
+                previousResponseId = previousResponseId.takeUnless { endpoint.stateless },
+                stateless = endpoint.stateless,
             )
+            NeonGateway.adaptParams(payload, endpoint.baseUrl, model)
             val request = Request.Builder()
-                .url(joinUrl(OpenAiResponses.DEFAULT_BASE_URL, OpenAiResponses.PATH))
+                .url(joinUrl(endpoint.baseUrl, OpenAiResponses.PATH))
                 .addHeader("Content-Type", "application/json")
                 .addHeader("Authorization", "Bearer ${apiKey.trim()}")
                 .post(dynamicAdapter.toJson(payload).toRequestBody("application/json".toMediaType()))
@@ -246,8 +259,9 @@ internal class CustomProviderToolStreamer(
                 val key = itemId.ifBlank { "call_$round" }
                 return pending.getOrPut(key) { OpenAiPendingCall() }
             }
-            client.readStream(request, { code, body -> customError("OpenAI", code, body) }) { source ->
-                OpenAiResponses.consumeStream(source) { event ->
+            val replay = mutableListOf<Map<String, Any>>()
+            client.readStream(request, { code, body -> customError(endpoint.label, code, body) }) { source ->
+                OpenAiResponses.consumeStream(source, onItem = { replay.add(it) }) { event ->
                     when (event) {
                         is OpenAiResponses.Event.Content -> emit(StreamChunk.Content(event.text))
                         is OpenAiResponses.Event.Reasoning -> emit(StreamChunk.Reasoning(event.text))
@@ -307,7 +321,8 @@ internal class CustomProviderToolStreamer(
                 )
                 outputs.add(OpenAiResponses.functionCallOutput(callId, toolContent))
             }
-            pendingOutputs = outputs
+            // Only a server that keeps the response already knows what came before these outputs.
+            pendingOutputs = if (endpoint.stateless) pendingOutputs + replay + outputs else outputs
             round++
         }
     }.flowOn(Dispatchers.IO)
