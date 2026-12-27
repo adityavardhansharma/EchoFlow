@@ -28,10 +28,11 @@ object WeaveStudioTemplates {
             defaultWidgetStyle = WidgetStyle.GLASS,
             source = """
                 @weave 1 id: studio_unit_circle title: "Unit Circle & Sine Lab" icon: timeline widgetStyle: glass
-                ${'$'}deg = 35
-                rad = ${'$'}deg * 3.14159 / 180
+                ${'$'}cw = 325
+                rad = ${'$'}cw * 3.14159 / 180
+                deg = (360 - round(${'$'}cw)) % 360
                 px = 26 + cos(rad) * 16
-                py = 30 - sin(rad) * 16
+                py = 30 + sin(rad) * 16
                 root = Card(gap: s) [
                   Title("Unit Circle & Sine", subtitle: "Drag the dot around the circle"),
                   Canvas(view: [0, 0, 100, 60], h: l, label: "Interactive unit circle", playing: true) [
@@ -40,11 +41,11 @@ object WeaveStudioTemplates {
                     line(26, 30, px, py, stroke: primary, width: 2),
                     line(px, py, 48, py, stroke: tertiary, dashed: true, width: 1.5),
                     plot(fn: x => 30 - sin((x - 48) * 0.14) * 16, domain: [48, 94], samples: 40, stroke: primary, fill: primary, width: 2),
-                    handle("theta", value: ${'$'}deg, x: px, y: py, constraint: orbit, bounds: [26, 30, 16], snap: 15, autoSpin: 28, tone: primary, label: "{round(${'$'}deg)}°")
+                    handle("theta", value: ${'$'}cw, x: px, y: py, constraint: orbit, bounds: [26, 30, 16], snap: 15, autoSpin: -28, tone: primary, label: "{deg}°")
                   ],
                   Row(gap: m) [
-                    Metric("Angle", ${'$'}deg, suffix: "°", format: int),
-                    Metric("sin(θ)", sin(rad), format: "dec(2)", tone: primary),
+                    Metric("Angle", deg, suffix: "°", format: int),
+                    Metric("sin(θ)", -sin(rad), format: "dec(2)", tone: primary),
                     Metric("cos(θ)", cos(rad), format: "dec(2)", tone: secondary)
                   ]
                 ]

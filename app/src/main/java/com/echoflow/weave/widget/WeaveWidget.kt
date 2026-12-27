@@ -164,7 +164,8 @@ data class WidgetModel(
             val largeVar = variants.getValue(WidgetSizeClass.LARGE)
             val icon = WidgetBitmaps.glyph(TokenResolver.icon(row.icon), (16 * density).toInt())
             val consentedTools = WeaveWidgets.consented(context, libraryId)
-            val lastRefreshed = WeaveWidgets.prefs(context).getLong("last:$libraryId", row.updatedAt)
+            val prefs = WeaveWidgets.prefs(context)
+            val lastRefreshed = prefs.getLong("dataAt:$libraryId", row.updatedAt)
             return WidgetModel(
                 libraryId = libraryId,
                 status = Status.READY,
@@ -458,15 +459,11 @@ internal fun WidgetContent(m: WidgetModel) {
                                 )
                             }
                             if (m.canRefresh && m.libraryId != null) {
-                                val mins = ((System.currentTimeMillis() - m.lastRefreshedAt).coerceAtLeast(0L) / 60_000L)
-                                val freshness = when {
-                                    mins < 1L -> "Now"
-                                    mins < 60L -> "${mins}m"
-                                    else -> "${mins / 60L}h"
-                                }
-                                if (sizeClass != WidgetSizeClass.SMALL) {
+                                if (sizeClass != WidgetSizeClass.SMALL && m.lastRefreshedAt > 0L) {
+                                    val updatedLabel = android.text.format.DateFormat.getTimeFormat(context)
+                                        .format(java.util.Date(m.lastRefreshedAt))
                                     Text(
-                                        text = freshness,
+                                        text = updatedLabel,
                                         style = TextStyle(color = ColorProvider(Color(palette.textMuted)), fontSize = 9.5.sp),
                                         maxLines = 1,
                                     )
@@ -1080,7 +1077,7 @@ class WidgetPageStep : ActionCallback {
 class WidgetManualRefresh : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
-        runCatching { WidgetRefresh.refresh(context, libraryId) }
+        runCatching { WidgetRefresh.refresh(context, libraryId, forceQueries = true) }
         WeaveWidget.redrawAll(context)
     }
 

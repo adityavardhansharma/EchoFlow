@@ -72,6 +72,7 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
         val scope = rememberCoroutineScope()
         // a widget tap asked for this block (05 §16.6): open it, then let the request go
         val request by WeaveWidgets.openRequest.collectAsState()
+        val styleRev by WeaveWidgets.styleVersion.collectAsState()
         // each tap is its own request object, so a second tap for the same block opens it again
         var opening by remember { mutableStateOf<WeaveWidgets.OpenRequest?>(null) }
         LaunchedEffect(request) {
@@ -187,7 +188,14 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 rows.forEach { row ->
                     var open by remember(row.id) { mutableStateOf(false) }
-                    var activeStyle by remember(row.id) { mutableStateOf(WeaveWidgets.styleFor(context, row.id)) }
+                    val rowHeaderHint = remember(row.source) {
+                        runCatching {
+                            com.echoflow.weave.core.program.Compiler.compile(row.source, com.echoflow.weave.core.catalog.BuiltinCatalog).header.widgetStyle
+                        }.getOrNull()
+                    }
+                    val activeStyle = remember(row.id, rowHeaderHint, styleRev) {
+                        WeaveWidgets.styleFor(context, row.id, rowHeaderHint)
+                    }
                     val inView = remember(row.id) { BringIntoViewRequester() }
                     LaunchedEffect(opening) {
                         if (opening?.libraryId != row.id) return@LaunchedEffect
@@ -216,7 +224,6 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
                                     FilterChip(
                                         selected = activeStyle == st,
                                         onClick = {
-                                            activeStyle = st
                                             WeaveWidgets.setStyle(context, row.id, st)
                                         },
                                         label = { Text(st.label, style = MaterialTheme.typography.labelSmall) },

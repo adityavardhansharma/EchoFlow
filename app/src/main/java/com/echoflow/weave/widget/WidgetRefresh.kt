@@ -169,13 +169,14 @@ object WidgetRefresh {
     private fun refreshLock(libraryId: String): kotlinx.coroutines.sync.Mutex =
         refreshLocks.getOrPut(libraryId) { kotlinx.coroutines.sync.Mutex() }
 
-    /** Refreshes one kept block's widget data. Returns whether its state or query results changed. */
+    /** Refreshes one kept block's widget data. Set [forceQueries] for manual 1-tap refresh to bypass query cache TTLs. */
     suspend fun refresh(
         context: Context,
         libraryId: String,
         now: Long = System.currentTimeMillis(),
         tools: Map<String, WeaveTool> = defaultTools(context),
         aiRunner: (suspend (AiRequest, (String) -> Unit) -> AiReply)? = null,
+        forceQueries: Boolean = false,
     ): Boolean = refreshLock(libraryId).withLock {
         val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
         val prefs = WeaveWidgets.prefs(context)
@@ -208,7 +209,8 @@ object WidgetRefresh {
                 }
                 val next = requests.entries.firstOrNull { (cacheKey, req) ->
                     val alreadyRanSameArgs = ranArgs[cacheKey]?.let { weaveEquals(it, req.second) } == true
-                    !alreadyRanSameArgs && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
+                    !alreadyRanSameArgs && req.first in allowed && tools[req.first] != null &&
+                        (forceQueries || due(cache[cacheKey] as? WRec, req.second, req.third, now))
                 } ?: break
                 val (cacheKey, req) = next.key to next.value
                 ranArgs[cacheKey] = req.second
@@ -307,6 +309,9 @@ object WidgetRefresh {
             queried = true
         }
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))
+        if (stateChanged || queried) {
+            prefs.edit().putLong("dataAt:$libraryId", now).apply()
+        }
         stateChanged || queried
     }
 

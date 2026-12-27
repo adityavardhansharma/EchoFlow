@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.echoflow.ui.theme.rememberReducedMotion
 import com.echoflow.weave.compose.motion.MotionDrawRenderer.renderSnapshot
@@ -102,6 +105,9 @@ fun MotionCanvas(
     ctx: RenderCtx,
     modifier: Modifier = Modifier,
     allowExpand: Boolean = true,
+    sharedState: MotionCanvasState? = null,
+    canvasHeightOverride: Dp? = null,
+    runFrameLoop: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
@@ -129,25 +135,29 @@ fun MotionCanvas(
         rememberVectorPainter(TokenResolver.icon(name))
     }
 
-    // Key by node source statement or viewBox so live state updates preserve physics/clock/camera
+    // Key by node source statement or viewBox so live state updates preserve physics/clock/camera.
+    // When expanded into the fullscreen stage dialog, share the exact same state & single frame loop.
     val stateKey = node.sourceStmt.ifEmpty { node.str("label") ?: "motion_canvas" }
-    val state = remember(stateKey) { MotionCanvasState(compiled, initialReducedMotion = reducedMotion) }
+    val state = sharedState ?: remember(stateKey) { MotionCanvasState(compiled, initialReducedMotion = reducedMotion) }
+    var expandedStage by remember { mutableStateOf(false) }
 
-    LaunchedEffect(compiled, reducedMotion) {
-        state.updateScene(compiled, reducedMotion = reducedMotion)
+    if (sharedState == null) {
+        LaunchedEffect(compiled, reducedMotion) {
+            state.updateScene(compiled, reducedMotion = reducedMotion)
+        }
     }
 
     // Collect handle state places & mark-level onTap handlers directly from raw WNode tree
     val handlePlaces = remember(resolvedNode) { collectHandlePlaces(resolvedNode) }
     val markTapHandlers = remember(resolvedNode) { collectMarkTapHandlers(resolvedNode) }
 
-    // 120fps zero-recomposition frame loop (foreground & on-screen only; suspended when scrolled off-screen, paused, empty, or reducedMotion)
+    // 120fps zero-recomposition frame loop (single owner even when expanded; suspended when off-screen, paused, empty, or reducedMotion)
     val lifecycle = LocalLifecycleOwner.current
     val hasRenderableContent = compiled.marks.isNotEmpty() || compiled.beats.isNotEmpty()
     var stageVisible by remember { mutableStateOf(true) }
-    val blockVisible = stageVisible && (!ctx.controller.onScreen || ctx.controller.visibleFraction > 0f)
-    LaunchedEffect(state, state.isPlaying, reducedMotion, hasRenderableContent, blockVisible, lifecycle) {
-        if (reducedMotion || !hasRenderableContent || !state.isPlaying || !blockVisible) return@LaunchedEffect
+    val blockVisible = expandedStage || (stageVisible && (!ctx.controller.onScreen || ctx.controller.visibleFraction > 0f))
+    LaunchedEffect(state, state.isPlaying, reducedMotion, hasRenderableContent, blockVisible, lifecycle, runFrameLoop, sharedState) {
+        if (!runFrameLoop || sharedState != null || reducedMotion || !hasRenderableContent || !state.isPlaying || !blockVisible) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             var lastAutoWriteNs = 0L
@@ -155,7 +165,7 @@ fun MotionCanvas(
             try {
                 while (true) {
                     withFrameNanos { now ->
-                        if (ctx.controller.onScreen && ctx.controller.visibleFraction <= 0f) {
+                        if (!expandedStage && ctx.controller.onScreen && ctx.controller.visibleFraction <= 0f) {
                             if (autoSpinDragging) {
                                 ctx.controller.endDrag()
                                 autoSpinDragging = false
@@ -190,11 +200,11 @@ fun MotionCanvas(
         }
     }
 
-    val canvasHeight = TokenResolver.heightOr(node.args["h"], "l", ctx.screenHeight)
+    val canvasHeight = canvasHeightOverride ?: TokenResolver.heightOr(node.args["h"], "l", ctx.screenHeight)
     val stageShape = RoundedCornerShape(18.dp)
-    var expandedStage by remember { mutableStateOf(false) }
 
     if (expandedStage && allowExpand) {
+        val expandedHeight = (ctx.screenHeight * 0.54f).coerceIn(320.dp, 540.dp)
         Dialog(
             onDismissRequest = { expandedStage = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -219,7 +229,15 @@ fun MotionCanvas(
                             Icon(Icons.Rounded.Close, contentDescription = "Close stage", tint = scheme.onSurfaceVariant)
                         }
                     }
-                    MotionCanvas(node = node, ctx = ctx, modifier = Modifier.fillMaxWidth(), allowExpand = false)
+                    MotionCanvas(
+                        node = node,
+                        ctx = ctx,
+                        modifier = Modifier.fillMaxWidth(),
+                        allowExpand = false,
+                        sharedState = state,
+                        canvasHeightOverride = expandedHeight,
+                        runFrameLoop = false,
+                    )
                 }
             }
         }
@@ -678,6 +696,41 @@ private fun MotionPlaybackDock(
                 }
             }
 
+            // Dedicated horizontally scrollable beat chapter pills so transport controls never clip on narrow screens
+            if (scene.hasBeats && scene.beats.size >= 2) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    scene.beats.forEachIndexed { idx, _ ->
+                        val active = idx == state.activeBeatIndex
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) scheme.primary else scheme.surfaceContainerHighest,
+                            modifier = Modifier
+                                .height(22.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    state.stepBeat(idx - state.activeBeatIndex, reducedMotion)
+                                    onHaptic()
+                                },
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = if (active) 10.dp else 8.dp),
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Transport controls row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -731,36 +784,6 @@ private fun MotionPlaybackDock(
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
-                        }
-                        if (scene.beats.size in 2..6) {
-                            Spacer(Modifier.width(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                scene.beats.forEachIndexed { idx, _ ->
-                                    val active = idx == state.activeBeatIndex
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = if (active) scheme.primary else scheme.surfaceContainerHighest,
-                                        modifier = Modifier
-                                            .height(22.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .clickable {
-                                                state.stepBeat(idx - state.activeBeatIndex, reducedMotion)
-                                                onHaptic()
-                                            },
-                                    ) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier.padding(horizontal = if (active) 9.dp else 6.dp),
-                                        ) {
-                                            Text(
-                                                text = "${idx + 1}",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                color = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }

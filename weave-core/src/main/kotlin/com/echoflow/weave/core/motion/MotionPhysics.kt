@@ -260,8 +260,22 @@ class MotionPhysicsWorld {
         anchors: Map<String, Vec2> = emptyMap(),
         touchPos: Vec2? = null,
     ) {
-        if (bodies.isEmpty() || dtSec <= 0.0) return
-        accumulator = (accumulator + dtSec.coerceAtMost(FIXED_DT * MAX_SUBSTEPS)).coerceAtMost(FIXED_DT * MAX_SUBSTEPS)
+        if (dtSec <= 0.0) return
+        val maxFrameDt = FIXED_DT * MAX_SUBSTEPS
+        val clampedDt = dtSec.coerceAtMost(maxFrameDt)
+
+        // Age and prune existing shockwaves independently of body simulation so rings expire even if all bodies are removed
+        if (impacts.isNotEmpty()) {
+            val iter = impacts.listIterator()
+            while (iter.hasNext()) {
+                val imp = iter.next()
+                val nextAge = imp.ageSec + clampedDt
+                if (nextAge >= imp.maxAgeSec) iter.remove() else iter.set(imp.copy(ageSec = nextAge))
+            }
+        }
+
+        if (bodies.isEmpty()) return
+        accumulator = (accumulator + clampedDt).coerceAtMost(maxFrameDt)
         var steps = 0
         while (accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
             substep(FIXED_DT, view, gravity, links, fields, anchors, touchPos)
@@ -412,16 +426,6 @@ class MotionPhysicsWorld {
                 b.vx += impulse * invMB * nx
                 b.vy += impulse * invMB * ny
                 recordImpact(a.x + nx * a.r, a.y + ny * a.r, abs(velAlongNormal))
-            }
-        }
-
-        // 5. Age and prune impact shockwave ripples
-        if (impacts.isNotEmpty()) {
-            val iter = impacts.listIterator()
-            while (iter.hasNext()) {
-                val imp = iter.next()
-                val nextAge = imp.ageSec + dt
-                if (nextAge >= imp.maxAgeSec) iter.remove() else iter.set(imp.copy(ageSec = nextAge))
             }
         }
     }

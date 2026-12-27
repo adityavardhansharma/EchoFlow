@@ -124,7 +124,7 @@ object WeaveWidgets {
         val stillShown = pinnedLibraryIds(context)
         for ((w, lib) in ids) {
             dao.get(lib)?.takeIf { it.pinnedWidgetId == w }?.let { dao.setWidget(lib, null) }
-            if (lib !in stillShown) prefs.edit().remove("anchor:$lib").remove("last:$lib").remove("consent:$lib").remove("q:$lib").apply()
+            if (lib !in stillShown) prefs.edit().remove("anchor:$lib").remove("last:$lib").remove("dataAt:$lib").remove("consent:$lib").remove("q:$lib").apply()
         }
     }
 
@@ -195,6 +195,9 @@ object WeaveWidgets {
 
     // ---- modern non-M3 widget style & local pager state ------------------------------------------
 
+    /** Monotonic counter bumped whenever any widget style changes so UI pickers stay synchronized. */
+    val styleVersion = MutableStateFlow(0)
+
     /** Resolves the user's chosen visual style for [libraryId], falling back to the block header hint or GLASS. */
     fun styleFor(context: Context, libraryId: String, headerStyleHint: String? = null): WidgetStyle {
         val saved = prefs(context).getString("style:$libraryId", null)
@@ -203,6 +206,7 @@ object WeaveWidgets {
 
     fun setStyle(context: Context, libraryId: String, style: WidgetStyle) {
         prefs(context).edit().putString("style:$libraryId", style.id).apply()
+        styleVersion.value = styleVersion.value + 1
         redrawSoon(context)
     }
 
