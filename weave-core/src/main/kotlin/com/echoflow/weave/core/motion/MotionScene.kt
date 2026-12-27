@@ -614,5 +614,29 @@ data class MotionScene(
             }
             return out
         }
+
+        /** Collects all [FieldMark]s transformed into Canvas world space (handling nested [GroupMark]s). */
+        fun worldFields(marks: List<MotionMark>): List<FieldMark> {
+            val out = ArrayList<FieldMark>()
+            fun walk(list: List<MotionMark>, chain: List<GroupTransform>) {
+                for (m in list) {
+                    when (m) {
+                        is FieldMark -> {
+                            if (chain.isEmpty()) {
+                                out += m
+                            } else {
+                                val wp = applyChain(Vec2(m.x, m.y), chain)
+                                val ws = chainScale(chain)
+                                out += m.copy(x = wp.x, y = wp.y, radius = m.radius * ws)
+                            }
+                        }
+                        is GroupMark -> walk(m.children, chain + GroupTransform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate))
+                        else -> Unit
+                    }
+                }
+            }
+            walk(marks, emptyList())
+            return out
+        }
     }
 }

@@ -192,17 +192,24 @@ object MotionCompiler {
                 scale = scale,
                 rotate = rotate,
             )
-            "path" -> PathMark(
-                id = id,
-                d = str(n, "d", f).orEmpty(),
-                fill = word(n, "fill"),
-                stroke = word(n, "stroke") ?: if (word(n, "fill") == null) "primary" else null,
-                width = strokeW,
-                trim = trim,
-                opacity = opacity,
-                scale = scale,
-                rotate = rotate,
-            )
+            "path" -> {
+                val rawFill = word(n, "fill")
+                val rawStroke = word(n, "stroke")
+                val hasTrim = n.args["trim"] != null
+                val resolvedFill = if (rawFill == null && rawStroke == null && !hasTrim) "primary" else rawFill
+                val resolvedStroke = rawStroke ?: if (rawFill == null && hasTrim) "primary" else null
+                PathMark(
+                    id = id,
+                    d = str(n, "d", f).orEmpty(),
+                    fill = resolvedFill,
+                    stroke = resolvedStroke,
+                    width = strokeW,
+                    trim = trim,
+                    opacity = opacity,
+                    scale = scale,
+                    rotate = rotate,
+                )
+            }
             "poly" -> {
                 val pts = (n.args["points"] as? WList)?.items?.mapNotNull { item ->
                     val pair = (item as? WList)?.items ?: return@mapNotNull null
@@ -210,13 +217,16 @@ object MotionCompiler {
                     val y = (pair.getOrNull(1) as? WNum)?.v ?: return@mapNotNull null
                     Vec2(x, y)
                 }.orEmpty()
+                val closed = n.args["closed"] != WBool.FALSE
+                val rawFill = word(n, "fill")
+                val rawStroke = word(n, "stroke")
                 PolyMark(
                     id = id,
                     points = pts,
-                    fill = word(n, "fill"),
-                    stroke = word(n, "stroke") ?: "primary",
+                    fill = if (closed && rawFill == null && rawStroke == null) "primary" else rawFill,
+                    stroke = rawStroke ?: if (!closed) "onSurface" else null,
                     width = strokeW,
-                    closed = n.args["closed"] != WBool.FALSE,
+                    closed = closed,
                     opacity = opacity,
                     scale = scale,
                     rotate = rotate,

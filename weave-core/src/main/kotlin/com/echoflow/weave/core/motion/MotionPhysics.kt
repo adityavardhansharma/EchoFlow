@@ -65,6 +65,7 @@ data class SimBody(
 class MotionPhysicsWorld {
     private val bodies = LinkedHashMap<String, SimBody>()
     private val bodyChains = LinkedHashMap<String, List<MotionScene.Companion.GroupTransform>>()
+    private val groupedFields = java.util.IdentityHashMap<FieldMark, FieldMark>()
     private var accumulator = 0.0
 
     var grabbedBodyId: String? = null
@@ -81,6 +82,7 @@ class MotionPhysicsWorld {
     fun clear() {
         bodies.clear()
         bodyChains.clear()
+        groupedFields.clear()
         accumulator = 0.0
         grabbedBodyId = null
         grabVx = 0.0
@@ -94,9 +96,15 @@ class MotionPhysicsWorld {
     /** Syncs world bodies with the current frame's [BodyMark] declarations in world coordinates, preserving live motion. */
     fun sync(marks: List<MotionMark>) {
         val seen = HashSet<String>()
+        groupedFields.clear()
         fun collect(list: List<MotionMark>, chain: List<MotionScene.Companion.GroupTransform>) {
             for (m in list) {
                 when (m) {
+                    is FieldMark -> if (chain.isNotEmpty()) {
+                        val wp = MotionScene.applyChain(Vec2(m.x, m.y), chain)
+                        val ws = MotionScene.chainScale(chain)
+                        groupedFields[m] = m.copy(x = wp.x, y = wp.y, radius = m.radius * ws)
+                    }
                     is BodyMark -> {
                         seen += m.id
                         bodyChains[m.id] = chain
@@ -257,7 +265,8 @@ class MotionPhysicsWorld {
             val b = list[i]
             if (b.fixed || b.id == grabbedBodyId) continue
             fy[i] += gravity * b.mass
-            for (field in fields) {
+            for (rawField in fields) {
+                val field = groupedFields[rawField] ?: rawField
                 val fPos = if (field.touch && touchPos != null) touchPos else Vec2(field.x, field.y)
                 val fVec = fieldForce(field, fPos, Vec2(b.x, b.y))
                 fx[i] += fVec.x * b.mass

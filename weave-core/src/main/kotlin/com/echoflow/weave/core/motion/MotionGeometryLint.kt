@@ -79,6 +79,12 @@ object MotionGeometryLint {
 
             for ((beatIdx, frame) in framesToCheck) {
                 val flatWithBounds = MotionScene.flattenWithBounds(frame.marks)
+                val boundsById = LinkedHashMap<String, Bounds>()
+                for ((m, b) in flatWithBounds) {
+                    if (m.id != null && b != null) boundsById[m.id!!] = b
+                }
+                val camZoom = MotionCamera(scene.view).resolveTarget(frame.camera, scene.view, boundsById).second.coerceAtLeast(0.1)
+                val effectiveDpPerUnit = dpPerUnit * camZoom
                 val knownIds = flatWithBounds.mapNotNull { it.first.id }.toSet()
                 val allowed = scene.view.bounds.expand(2.5)
 
@@ -129,10 +135,10 @@ object MotionGeometryLint {
                         else -> Unit
                     }
 
-                    // 3. Mobile readability check for labeled boxes (using transformed dimensions)
+                    // 3. Mobile readability check for labeled boxes (using transformed dimensions & frame camera zoom)
                     if (m is BoxMark && !m.label.isNullOrBlank() && b != null) {
-                        val boxWidthDp = b.width * dpPerUnit
-                        val boxHeightDp = b.height * dpPerUnit
+                        val boxWidthDp = b.width * effectiveDpPerUnit
+                        val boxHeightDp = b.height * effectiveDpPerUnit
                         if (boxWidthDp < 24.0 || boxHeightDp < 18.0) {
                             issues += MotionLintIssue(
                                 code = "TINY_BOX_TEXT",

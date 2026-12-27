@@ -199,7 +199,7 @@ class MotionHandlesController {
                     val v = (t.scalar + h.autoSpin * dtSec) % 1.0
                     if (v < 0.0) v + 1.0 else v
                 }
-                else -> t.scalar + h.autoSpin * dtSec
+                else -> clampScalar(h, t.scalar + h.autoSpin * dtSec, view)
             }
             val nextPos = positionFromScalar(h, nextScalar, t.pos, view)
             t.scalar = nextScalar
