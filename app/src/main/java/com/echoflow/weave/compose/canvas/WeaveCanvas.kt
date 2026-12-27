@@ -69,6 +69,10 @@ object WeaveCanvas {
 
     @Composable
     fun CanvasR(node: WNode, ctx: RenderCtx, modifier: Modifier) {
+        if (com.echoflow.weave.core.motion.MotionCompiler.isAdvanced(node)) {
+            com.echoflow.weave.compose.motion.MotionCanvas(node = node, ctx = ctx, modifier = modifier)
+            return
+        }
         val scheme = MaterialTheme.colorScheme
         val view = (node.args["view"] as? WList)?.items?.mapNotNull { (it as? WNum)?.v } ?: listOf(0.0, 0.0, 100.0, 60.0)
         val cover = node.word("fit") == "cover"

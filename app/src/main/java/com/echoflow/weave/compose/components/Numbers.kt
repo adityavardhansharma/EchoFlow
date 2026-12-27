@@ -73,7 +73,10 @@ object Numbers {
         val raw = node.args["value"]
         val animate = node.bool("animate", true) && raw is WNum
         val target = (raw as? WNum)?.v?.toFloat() ?: 0f
-        val shown by animateFloatAsState(if (animate) target else 0f, label = "metric")
+        val metricSpec = node.anims["value"]?.let {
+            com.echoflow.weave.compose.motion.WeaveAnimValues.floatSpec(it, com.echoflow.ui.theme.rememberReducedMotion())
+        } ?: spring()
+        val shown by animateFloatAsState(if (animate) target else 0f, animationSpec = metricSpec, label = "metric")
         val fmt = node.str("format")
         val valueText = if (animate && shown != target) {
             (node.str("prefix") ?: "") + ctx.fmt(WNum(shown.toDouble()), fmt) + (node.str("suffix") ?: "")
@@ -154,7 +157,10 @@ object Numbers {
         val scheme = MaterialTheme.colorScheme
         val v = node.num("value")?.toFloat()?.coerceIn(0f, 1f)
         val color = TokenResolver.tone(node.word("tone") ?: "primary", "high", scheme, ctx.dark)?.container ?: scheme.primary
-        val shown by animateFloatAsState(v ?: 0f, label = "progress")
+        val progSpec = node.anims["value"]?.let {
+            com.echoflow.weave.compose.motion.WeaveAnimValues.floatSpec(it, com.echoflow.ui.theme.rememberReducedMotion())
+        } ?: spring()
+        val shown by animateFloatAsState(v ?: 0f, animationSpec = progSpec, label = "progress")
         val label = node.str("label")
         val valueText = if (node.bool("showValue") && v != null) ctx.fmt(WNum(v.toDouble()), "percent") else null
         when (node.word("kind") ?: "wavy") {
@@ -184,7 +190,10 @@ object Numbers {
         val scheme = MaterialTheme.colorScheme
         val min = node.num("min") ?: 0.0; val max = (node.num("max") ?: 100.0).let { if (it <= min) min + 1 else it }
         val value = node.num("value") ?: min
-        val frac by animateFloatAsState(((value - min) / (max - min)).toFloat().coerceIn(0f, 1f), spring(), label = "gauge")
+        val gaugeSpec = node.anims["value"]?.let {
+            com.echoflow.weave.compose.motion.WeaveAnimValues.floatSpec(it, com.echoflow.ui.theme.rememberReducedMotion())
+        } ?: spring()
+        val frac by animateFloatAsState(((value - min) / (max - min)).toFloat().coerceIn(0f, 1f), gaugeSpec, label = "gauge")
         val (d, stroke) = when (node.word("size")) { "s" -> 120.dp to 8.dp; "l" -> 200.dp to 16.dp; else -> 160.dp to 12.dp }
         val bands = node.list("bands")?.mapNotNull { b -> (b as? WRec)?.let { r -> ((r["to"] as? WNum)?.v ?: return@let null) to r["tone"].word() } } ?: emptyList()
         val bandFor = bands.firstOrNull { value <= it.first }?.second

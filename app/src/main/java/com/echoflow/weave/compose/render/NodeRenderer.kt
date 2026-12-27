@@ -165,13 +165,24 @@ fun commonModifier(node: WNode, ctx: RenderCtx): Modifier {
         if (label != null && node.type !in LABELLED) contentDescription = label
         if (disabled) disabled()
     }
-    // width (04 §1.3)
+    // width (04 §1.3) — supports spring()/tween() animated numeric widths
     when (val w = node.args["w"]) {
-        is WNum -> m = if (w.v in 0.0..1.0) m.fillMaxWidth(w.v.toFloat()) else m.width(w.v.toFloat().coerceIn(0f, 2000f).dp)
+        is WNum -> {
+            val aw = com.echoflow.weave.compose.motion.WeaveAnimValues.animatedDouble(node, "w", w.v)
+            m = if (w.v in 0.0..1.0) m.fillMaxWidth(aw.toFloat().coerceIn(0f, 1f)) else m.width(aw.toFloat().coerceIn(0f, 2000f).dp)
+        }
         else -> when (w.word()) { "fill" -> m = m.fillMaxWidth(); "wrap" -> m = m.wrapContentWidth() }
     }
-    // height
-    if (node.type !in OWN_HEIGHT) TokenResolver.height(node.args["h"], ctx.screenHeight)?.let { m = m.height(it) }
+    // height — supports spring()/tween() animated numeric heights
+    if (node.type !in OWN_HEIGHT) {
+        val hArg = node.args["h"]
+        if (hArg is WNum && "h" in node.anims) {
+            val ah = com.echoflow.weave.compose.motion.WeaveAnimValues.animatedDouble(node, "h", hArg.v)
+            m = m.height(ah.toFloat().coerceIn(0f, 2000f).dp)
+        } else {
+            TokenResolver.height(hArg, ctx.screenHeight)?.let { m = m.height(it) }
+        }
+    }
     TokenResolver.height(node.args["minH"], ctx.screenHeight)?.let { m = m.heightIn(min = it) }
     // clip + background + border
     val shapeArg = node.args["shape"]

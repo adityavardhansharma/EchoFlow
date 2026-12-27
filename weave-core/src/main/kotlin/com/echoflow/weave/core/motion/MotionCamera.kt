@@ -1,6 +1,7 @@
 package com.echoflow.weave.core.motion
 
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -134,15 +135,17 @@ class MotionCamera(initialView: ViewBox = ViewBox()) {
     fun effectiveZoom(): Double = (zoom * userZoom).coerceIn(0.5, 4.5)
 
     /** Uniform pixel scale mapping 1 Canvas view unit → pixels inside a `[canvasW × canvasH]` viewport. */
-    fun pixelsPerUnit(view: ViewBox, canvasW: Double, canvasH: Double): Double {
+    fun pixelsPerUnit(view: ViewBox, canvasW: Double, canvasH: Double, cover: Boolean = false): Double {
         if (canvasW <= 0.0 || canvasH <= 0.0) return 1.0
-        val base = min(canvasW / view.w.coerceAtLeast(1e-3), canvasH / view.h.coerceAtLeast(1e-3))
+        val sx = canvasW / view.w.coerceAtLeast(1e-3)
+        val sy = canvasH / view.h.coerceAtLeast(1e-3)
+        val base = if (cover) max(sx, sy) else min(sx, sy)
         return base * effectiveZoom()
     }
 
     /** Maps a point in Canvas view units to screen pixels. */
-    fun viewToScreen(pt: Vec2, view: ViewBox, canvasW: Double, canvasH: Double): Vec2 {
-        val ppu = pixelsPerUnit(view, canvasW, canvasH)
+    fun viewToScreen(pt: Vec2, view: ViewBox, canvasW: Double, canvasH: Double, cover: Boolean = false): Vec2 {
+        val ppu = pixelsPerUnit(view, canvasW, canvasH, cover)
         val c = effectiveCenter()
         return Vec2(
             canvasW * 0.5 + (pt.x - c.x) * ppu,
@@ -151,8 +154,8 @@ class MotionCamera(initialView: ViewBox = ViewBox()) {
     }
 
     /** Maps a screen pixel position back into Canvas view units (exact inverse of [viewToScreen]). */
-    fun screenToView(px: Double, py: Double, view: ViewBox, canvasW: Double, canvasH: Double): Vec2 {
-        val ppu = pixelsPerUnit(view, canvasW, canvasH).coerceAtLeast(1e-6)
+    fun screenToView(px: Double, py: Double, view: ViewBox, canvasW: Double, canvasH: Double, cover: Boolean = false): Vec2 {
+        val ppu = pixelsPerUnit(view, canvasW, canvasH, cover).coerceAtLeast(1e-6)
         val c = effectiveCenter()
         return Vec2(
             c.x + (px - canvasW * 0.5) / ppu,

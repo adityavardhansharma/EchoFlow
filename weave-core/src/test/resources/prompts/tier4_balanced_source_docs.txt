@@ -17,7 +17,7 @@ Effects: `on change($x) -> !haptic(tick)`, `on every(1s) when $running -> !dec($
 `query("tool", {q: "…"}, every: 30m)` fetches live data and returns a record with `value`, `loading`, `error` and `at`.
 To change an existing block in a later reply, write a fence with the info string `weave edit <id>` containing only the statements to add or replace; `-name` deletes one. An `on` effect in an edit replaces every effect the block has on that same trigger, so to change one guarded effect, restate all the others on that trigger too.
 `export name, $state` lets later blocks read `id::name`.
-`on frame -> …` runs every frame with `dt` (seconds) for simulations and games. `on tilt -> …` gives `x`, `y`. `Canvas(view: [0, 0, 100, 60]) [circle(50, 30, 5), …]` draws in its own coordinates; marks animate with `spring(value)`. `js fn name(a) = """…"""` defines a pure JavaScript function (JSON in, JSON out) for heavy logic.
+`on frame -> …` runs every frame with `dt` (seconds) for simulations and games. `on tilt -> …` gives `x`, `y`. `Canvas(view: [0, 0, 100, 60], controls: true, physics: true, gravity: 90, interactiveCamera: true) [...]` (all flags optional) is a unified 120fps motion stage: use `beat("caption", dur: 2s) [...]` with matching `id:` marks for Magic Move explainers + `camera(focus: [ids])`, `handle("id", value: $v, constraint: orbit|line|box)` for finger-draggable math/optics, `body`/`springLink`/`field` for flingable 2D physics, and `particles`/`flow`/`trail` for living loops. `js fn name(a) = """…"""` defines a pure JavaScript function (JSON in, JSON out) for heavy logic.
 
 ### Tokens
 space: none xxs xs s m l xl xxl
@@ -96,7 +96,8 @@ finance (rates are fractions: 8.5% = 0.085): pmt(rate, n, pv) emi(principal, ann
 units: convert(value, "km", "mi") bmi
 helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)
 motion: wave(t, freq?, amp?, phase?) orbit(cx, cy, rx, ry, angle) pingpong(a, b, t, period?) noise(x, y?) ease(t, kind?)
-layout: rowLayout(n, x?, y?, w?, gap?) gridLayout(n, cols?, x?, y?, w?, h?, gap?) ringLayout(n, cx?, cy?, r?, startDeg?) treeLayout(levels, x?, y?, w?, h?) lazy query pending loading spring tween loop stagger
+layout: rowLayout(n, x?, y?, w?, gap?) gridLayout(n, cols?, x?, y?, w?, h?, gap?) ringLayout(n, cx?, cy?, r?, startDeg?) treeLayout(levels, x?, y?, w?, h?) lazy query pending loading
+motion: spring tween loop stagger wave orbit pingpong noise ease rowLayout gridLayout ringLayout treeLayout
 
 ### Actions
 local: !set($x, v) !inc($x, by: 1) !dec($x) !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
@@ -127,6 +128,7 @@ on frame -> action (uses dt)        on tilt -> action (uses x, y)        on shak
 - For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: $var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.
 - Use !ask only for changes that need you (new content, new search); compute everything else locally.
 - Use lazy for content the user may never open, such as extra tabs or details.
+- For visual explanations, algorithms, math, or physics, build a mobile-first `Canvas(view: [0, 0, 100, 60])` using `beat(...)` Magic Move stages, auto-anchored `box`/`connect`/`pointer`/`spotlight`, interactive `handle`s, or `physics: true` `body`/`springLink`s; keep boxes spacious and labels non-overlapping on 360dp portrait screens.
 
 ### Example
 ```weave

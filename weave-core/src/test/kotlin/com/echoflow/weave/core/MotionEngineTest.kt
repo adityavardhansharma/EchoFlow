@@ -345,7 +345,7 @@ class MotionEngineTest {
             ${'$'}angle = 0
             root = Canvas(view: [0, 0, 100, 60], label: "Orbit", controls: true) [
               beat(caption: "A", duration: 1s, ease: easeOut) [
-                handle("h1", bind: ${'$'}angle, x: 70, y: 30, constraint: orbit, bounds: [50, 30, 20]),
+                handle("h1", value: ${'$'}angle, x: 70, y: 30, constraint: orbit, bounds: [50, 30, 20]),
                 image(10, 10, 20, 20, src: "hero.png"),
                 group(id: "g1", translate: [50, 0]) [
                   box(id: "child", x: 5, y: 20, w: 20, h: 12, label: "Moved")
