@@ -69,12 +69,13 @@ class KineLexer(private val src: String) {
             val c = src[i]
             when {
                 c == ' ' || c == '\t' || c == '\r' -> advance()
-                c == '\n' -> {
+                c == '\n' || c == ';' -> {
                     val sp = SourceSpan(line, col)
+                    val tokText = if (c == ';') ";" else "\n"
                     advance()
-                    // Collapse consecutive newlines
+                    // Collapse consecutive statement separators
                     if (out.isNotEmpty() && out.last().kind != TokenKind.NEWLINE) {
-                        out += Token(TokenKind.NEWLINE, "\n", span = sp)
+                        out += Token(TokenKind.NEWLINE, tokText, span = sp)
                     }
                 }
                 c == '/' && peek(1) == '/' -> {

@@ -45,20 +45,48 @@ class KineContour(
         var bestOff = 0
         var bestReversed = false
 
-        // Test both forward and reversed winding to guarantee shortest vertex paths
+        // Score all candidate offsets; use exact step=1 for small contours, coarse+refine for large ones
+        val offStep = if (n <= 32) 1 else 2
+        val vtxStep = if (n <= 32) 1 else 2
+
+        fun score(rev: Boolean, off: Int, stride: Int): Double {
+            var sum = 0.0
+            var i = 0
+            while (i < n) {
+                val j = if (!rev) (i + off) % n else ((n - 1 - i) + off) % n
+                val dx = xs[i] - target.xs[j]
+                val dy = ys[i] - target.ys[j]
+                sum += dx * dx + dy * dy
+                i += stride
+            }
+            return sum
+        }
+
         for (rev in booleanArrayOf(false, true)) {
-            for (off in 0 until n step 2) {
-                var sum = 0.0
-                for (i in 0 until n step 4) {
-                    val j = if (!rev) (i + off) % n else ((n - 1 - i) + off) % n
-                    val dx = xs[i] - target.xs[j]
-                    val dy = ys[i] - target.ys[j]
-                    sum += dx * dx + dy * dy
-                }
+            var off = 0
+            while (off < n) {
+                val sum = score(rev, off, vtxStep)
                 if (sum < bestDist) {
                     bestDist = sum
                     bestOff = off
                     bestReversed = rev
+                }
+                off += offStep
+            }
+        }
+        // Refine +/- 2 offsets around best with full vertex scoring for both windings
+        if (offStep > 1 || vtxStep > 1) {
+            val seedOff = bestOff
+            bestDist = Double.POSITIVE_INFINITY
+            for (rev in booleanArrayOf(false, true)) {
+                for (delta in -2..2) {
+                    val cand = ((seedOff + delta) % n + n) % n
+                    val exact = score(rev, cand, 1)
+                    if (exact < bestDist) {
+                        bestDist = exact
+                        bestOff = cand
+                        bestReversed = rev
+                    }
                 }
             }
         }
@@ -405,14 +433,16 @@ object KineShapes {
     }
 
     fun cross(r: Double, thick: Double, count: Int = KineContour.DEFAULT_POINTS): KineContour {
-        val t = (thick * 0.5).coerceIn(2.0, r * 0.6)
+        val safeR = max(0.0, r)
+        val maxT = safeR * 0.6
+        val t = (thick * 0.5).coerceIn(min(2.0, maxT), maxT)
         val pts = listOf(
-            Vec2(-t, -r), Vec2(t, -r),
-            Vec2(t, -t), Vec2(r, -t),
-            Vec2(r, t), Vec2(t, t),
-            Vec2(t, r), Vec2(-t, r),
-            Vec2(-t, t), Vec2(-r, t),
-            Vec2(-r, -t), Vec2(-t, -t),
+            Vec2(-t, -safeR), Vec2(t, -safeR),
+            Vec2(t, -t), Vec2(safeR, -t),
+            Vec2(safeR, t), Vec2(t, t),
+            Vec2(t, safeR), Vec2(-t, safeR),
+            Vec2(-t, t), Vec2(-safeR, t),
+            Vec2(-safeR, -t), Vec2(-t, -t),
         )
         return KineContour.resample(pts, closed = true, count = count)
     }

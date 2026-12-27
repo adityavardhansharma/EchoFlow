@@ -101,21 +101,43 @@ object KineCompiler {
             routes[r.name] = KineRoute.build(r.name, pts, smooth = r.smooth, closed = r.closed)
         }
 
-        // 4. Unroll actors & `for` loops into mutable builders
+        // 4. Unroll actors & `for` loops into mutable builders with strict total work budgets
         val builders = LinkedHashMap<String, ActorBuilder>()
         val order = ArrayList<String>()
         var zCounter = 0
+        var budgetWarned = false
 
-        fun visitActorItems(items: List<ActorItem>, parentId: String?, scope: Map<String, Any>) {
+        fun warnBudget(reason: String, span: com.echoflow.kine.lang.SourceSpan?) {
+            if (!budgetWarned) {
+                budgetWarned = true
+                diags += KineDiagnostic(KineDiagnostic.Severity.WARNING, "budget_exceeded", reason, span)
+            }
+        }
+
+        fun visitActorItems(items: List<ActorItem>, parentId: String?, scope: Map<String, Any>, depth: Int) {
+            if (depth > MAX_NESTING_DEPTH) {
+                warnBudget("Actor nesting exceeded limit ($MAX_NESTING_DEPTH)", null)
+                return
+            }
             for (item in items) {
+                if (order.size >= MAX_ACTORS) {
+                    warnBudget("Actor count exceeded limit ($MAX_ACTORS)", null)
+                    return
+                }
                 when (item) {
                     is ActorItem.ForLoop -> {
                         val s = evalNum(item.start, scope, 0.0).toInt()
-                        val e = evalNum(item.end, scope, 0.0).toInt().coerceAtMost(s + 96)
+                        val rawE = evalNum(item.end, scope, 0.0).toInt()
+                        val e = rawE.coerceAtMost(s + MAX_LOOP_ITERATIONS)
+                        if (rawE > e) warnBudget("Actor loop clamped to $MAX_LOOP_ITERATIONS iterations", item.span)
                         for (idx in s..e) {
+                            if (order.size >= MAX_ACTORS) {
+                                warnBudget("Actor count exceeded limit ($MAX_ACTORS)", item.span)
+                                return
+                            }
                             val childScope = HashMap(scope)
                             childScope[item.varName] = idx.toDouble()
-                            visitActorItems(item.body, parentId, childScope)
+                            visitActorItems(item.body, parentId, childScope, depth + 1)
                         }
                     }
                     is ActorItem.ActorDecl -> {
@@ -126,13 +148,13 @@ object KineCompiler {
                         builders[id] = builder
                         order += id
                         if (item.children.isNotEmpty()) {
-                            visitActorItems(item.children, id, scope)
+                            visitActorItems(item.children, id, scope, depth + 1)
                         }
                     }
                 }
             }
         }
-        visitActorItems(doc.actors, null, env)
+        visitActorItems(doc.actors, null, env, depth = 0)
 
         // 5. Compile choreography timeline, camera rig, foley cues & ink pulses
         val camXMoves = ArrayList<ScalarTrack.RawMove>()
@@ -143,6 +165,7 @@ object KineCompiler {
         val foleyCues = ArrayList<FoleyCue>()
         val inkPulses = ArrayList<InkPulseCue>()
         val lintEvents = ArrayList<KineLinter.RecordedEvent>()
+        var stmtBudgetCount = 0
 
         fun matchActors(selectorPattern: String): List<ActorBuilder> {
             if (!selectorPattern.contains('*')) {
@@ -154,11 +177,20 @@ object KineCompiler {
             return order.mapNotNull { id -> if (regex.matches(id)) builders[id] else null }
         }
 
-        fun applyStmt(stmt: ChoreoStmt, atSec: Double, scope: Map<String, Any>, isSequence: Boolean): Double {
-            var cursorAdvance = 0.0
+        /** Executes [stmt] at [atSec] and always returns its effective span duration in seconds. */
+        fun applyStmt(stmt: ChoreoStmt, atSec: Double, scope: Map<String, Any>, isSequence: Boolean, depth: Int = 0): Double {
+            if (depth > MAX_NESTING_DEPTH) {
+                warnBudget("Choreography nesting exceeded limit ($MAX_NESTING_DEPTH)", null)
+                return 0.0
+            }
+            if (++stmtBudgetCount > MAX_CHOREO_STMTS) {
+                warnBudget("Choreography statement budget exceeded ($MAX_CHOREO_STMTS)", null)
+                return 0.0
+            }
+            var spanOut = 0.0
             when (stmt) {
                 is ChoreoStmt.Wait -> {
-                    cursorAdvance = resolveTime(stmt.duration, grid, scope).coerceAtLeast(0.0)
+                    spanOut = resolveTime(stmt.duration, grid, scope).coerceAtLeast(0.0)
                 }
                 is ChoreoStmt.Foley -> {
                     foleyCues += FoleyCue(
@@ -183,14 +215,14 @@ object KineCompiler {
                 }
                 is ChoreoStmt.CameraAction -> {
                     val dur = stmt.duration?.let { resolveTime(it, grid, scope) }
-                    val curve = resolveCurve(stmt.curve, dur, defaultCurve = SegmentCurve.Spring(KineSpring.CAMERA))
+                    val curve = resolveCurve(stmt.curve, dur, defaultCurve = SegmentCurve.Spring(KineSpring.CAMERA), diags = diags, span = stmt.span)
                     val spanDur = segmentDuration(curve)
                     when (stmt.action) {
                         "shake" -> {
                             val intensity = stmt.intensity?.let { evalNum(it, scope, 8.0) } ?: 8.0
-                            val d = dur ?: 0.25
+                            val d = (dur ?: 0.25).coerceAtLeast(0.0)
                             camShakes += CameraShakeCue(atSec, d, intensity, (atSec * 1000).toInt() xor 0x5A17)
-                            cursorAdvance = d
+                            spanOut = d
                         }
                         "reset" -> {
                             camXMoves += ScalarTrack.RawMove(atSec, stageCfg.width * 0.5, false, curve)
@@ -198,7 +230,7 @@ object KineCompiler {
                             camZoomMoves += ScalarTrack.RawMove(atSec, 1.0, false, curve)
                             camRollMoves += ScalarTrack.RawMove(atSec, 0.0, false, curve)
                             lintEvents += KineLinter.RecordedEvent("camera", ActorKind.GROUP, "camera", atSec, spanDur, curve)
-                            cursorAdvance = spanDur
+                            spanOut = spanDur
                         }
                         else -> {
                             stmt.x?.let { camXMoves += ScalarTrack.RawMove(atSec, evalNum(it, scope, stageCfg.width * 0.5), false, curve) }
@@ -206,7 +238,7 @@ object KineCompiler {
                             stmt.zoom?.let { camZoomMoves += ScalarTrack.RawMove(atSec, evalNum(it, scope, 1.0).coerceIn(0.25, 5.0), false, curve) }
                             stmt.roll?.let { camRollMoves += ScalarTrack.RawMove(atSec, evalNum(it, scope, 0.0), false, curve) }
                             lintEvents += KineLinter.RecordedEvent("camera", ActorKind.GROUP, "camera", atSec, spanDur, curve)
-                            cursorAdvance = spanDur
+                            spanOut = spanDur
                         }
                     }
                 }
@@ -220,13 +252,13 @@ object KineCompiler {
                         diags += KineDiagnostic(KineDiagnostic.Severity.WARNING, "unknown_actor", "Unknown actor '$sel' in follow", stmt.span)
                     } else {
                         val dur = stmt.duration?.let { resolveTime(it, grid, scope) } ?: grid.beatSec(2.0)
-                        val curve = resolveCurve(stmt.curve, dur, defaultCurve = SegmentCurve.Ease(KineEase.WHIP, dur))
+                        val curve = resolveCurve(stmt.curve, dur, defaultCurve = SegmentCurve.Ease(KineEase.WHIP, dur), diags = diags, span = stmt.span)
                         val endSec = atSec + segmentDuration(curve)
                         for (b in targets) {
                             b.routeFollows += RouteFollowSegment(atSec, endSec, stmt.routeName, stmt.fromU, stmt.toU, curve, stmt.orientAuto)
                             lintEvents += KineLinter.RecordedEvent(b.id, b.kind, "position", atSec, endSec - atSec, curve)
                         }
-                        cursorAdvance = endSec - atSec
+                        spanOut = endSec - atSec
                     }
                 }
                 is ChoreoStmt.Animate -> {
@@ -241,13 +273,13 @@ object KineCompiler {
                         } else {
                             SegmentCurve.Ease(KineEase.SNAP, dur ?: 0.45)
                         }
-                        val curve = resolveCurve(stmt.curve, dur, defaultCurve)
+                        val curve = resolveCurve(stmt.curve, dur, defaultCurve, diags = diags, span = stmt.span)
                         val spanDur = segmentDuration(curve)
                         for (b in targets) {
                             applyAnimateToActor(b, stmt, atSec, curve, dur ?: spanDur, scope)
                             lintEvents += KineLinter.RecordedEvent(b.id, b.kind, stmt.property, atSec, spanDur, curve)
                         }
-                        cursorAdvance = spanDur
+                        spanOut = spanDur
                     }
                 }
                 is ChoreoStmt.Stagger -> {
@@ -266,32 +298,44 @@ object KineCompiler {
                                 is ChoreoStmt.Pulse -> sub.copy(actorSelector = Expr.Str(b.id))
                                 else -> sub
                             }
-                            val adv = applyStmt(rewritten, atSec + offset, childScope, isSequence = false)
-                            maxEnd = max(maxEnd, offset + adv)
+                            val childSpan = applyStmt(rewritten, atSec + offset, childScope, isSequence = false, depth = depth + 1)
+                            maxEnd = max(maxEnd, offset + childSpan)
                         }
                     }
-                    cursorAdvance = maxEnd
+                    spanOut = maxEnd
                 }
                 is ChoreoStmt.ForStmt -> {
                     val s = evalNum(stmt.start, scope, 0.0).toInt()
-                    val e = evalNum(stmt.end, scope, 0.0).toInt().coerceAtMost(s + 96)
+                    val rawE = evalNum(stmt.end, scope, 0.0).toInt()
+                    val e = rawE.coerceAtMost(s + MAX_LOOP_ITERATIONS)
                     var localCursor = atSec
+                    var maxEnd = 0.0
                     for (idx in s..e) {
+                        if (stmtBudgetCount > MAX_CHOREO_STMTS) break
                         val childScope = HashMap(scope)
                         childScope[stmt.varName] = idx.toDouble()
                         for (sub in stmt.statements) {
-                            val adv = applyStmt(sub, localCursor, childScope, isSequence)
-                            if (isSequence) localCursor += adv
+                            val childSpan = applyStmt(sub, localCursor, childScope, isSequence, depth + 1)
+                            if (isSequence) {
+                                localCursor += childSpan
+                            } else {
+                                maxEnd = max(maxEnd, childSpan)
+                            }
                         }
                     }
-                    cursorAdvance = localCursor - atSec
+                    spanOut = if (isSequence) localCursor - atSec else maxEnd
                 }
             }
-            return if (isSequence) cursorAdvance else 0.0
+            return spanOut
         }
 
-        fun visitChoreoItems(items: List<ChoreoItem>, scope: Map<String, Any>) {
+        fun visitChoreoItems(items: List<ChoreoItem>, scope: Map<String, Any>, depth: Int) {
+            if (depth > MAX_NESTING_DEPTH) {
+                warnBudget("Choreography nesting exceeded limit ($MAX_NESTING_DEPTH)", null)
+                return
+            }
             for (item in items) {
+                if (stmtBudgetCount > MAX_CHOREO_STMTS) break
                 when (item) {
                     is ChoreoItem.AtBlock -> {
                         var t = resolveTime(item.time, grid, scope).coerceAtLeast(0.0)
@@ -299,29 +343,31 @@ object KineCompiler {
                             if (stmt is ChoreoStmt.Wait) {
                                 t += resolveTime(stmt.duration, grid, scope).coerceAtLeast(0.0)
                             } else {
-                                applyStmt(stmt, t, scope, isSequence = false)
+                                applyStmt(stmt, t, scope, isSequence = false, depth = depth + 1)
                             }
                         }
                     }
                     is ChoreoItem.SequenceBlock -> {
                         var cursor = item.startTime?.let { resolveTime(it, grid, scope) } ?: 0.0
                         for (stmt in item.statements) {
-                            cursor += applyStmt(stmt, cursor, scope, isSequence = true)
+                            cursor += applyStmt(stmt, cursor, scope, isSequence = true, depth = depth + 1)
                         }
                     }
                     is ChoreoItem.ForChoreo -> {
                         val s = evalNum(item.start, scope, 0.0).toInt()
-                        val e = evalNum(item.end, scope, 0.0).toInt().coerceAtMost(s + 96)
+                        val rawE = evalNum(item.end, scope, 0.0).toInt()
+                        val e = rawE.coerceAtMost(s + MAX_LOOP_ITERATIONS)
                         for (idx in s..e) {
+                            if (stmtBudgetCount > MAX_CHOREO_STMTS) break
                             val childScope = HashMap(scope)
                             childScope[item.varName] = idx.toDouble()
-                            visitChoreoItems(item.items, childScope)
+                            visitChoreoItems(item.items, childScope, depth + 1)
                         }
                     }
                 }
             }
         }
-        visitChoreoItems(doc.choreo, env)
+        visitChoreoItems(doc.choreo, env, depth = 0)
 
         val compiledActors = order.map { builders[it]!!.build() }
         val cameraRig = CameraRigCompiled(
@@ -343,6 +389,7 @@ object KineCompiler {
             handlers = doc.handlers,
             diagnostics = diags,
             source = source,
+            resolvedEnv = env.toMap(),
         )
 
         // 6. Run Bloodshot-inspired Motion Quality Linter
@@ -443,7 +490,11 @@ object KineCompiler {
                     b.shadowColor = p.named["color"]?.let { resolveColor(it, scope, KineColor(0x88000000.toInt())) } ?: KineColor(0x88000000.toInt())
                 }
                 "blend" -> v0()?.let { b.blend = BlendKind.parse(evalString(it, scope)) }
-                "text", "title" -> v0()?.let { b.text = evalString(it, scope) }
+                "text", "title" -> {
+                    v0()?.let { b.text = evalString(it, scope) }
+                    p.named["subtitle"]?.let { b.subtitle = evalString(it, scope) }
+                    p.named["label"]?.let { b.subtitle = evalString(it, scope) }
+                }
                 "subtitle", "label" -> v0()?.let { b.subtitle = evalString(it, scope) }
                 "format" -> v0()?.let { b.format = evalString(it, scope) }
                 "weight" -> v0()?.let { b.fontWeight = parseWeight(evalString(it, scope)) }
@@ -522,6 +573,11 @@ object KineCompiler {
                         b.height = evalNum(sExpr.y, scope, b.height)
                     }
                 }
+                p.named["radius"]?.let { b.radius = evalNum(it, scope, b.radius) }
+                p.named["subtitle"]?.let { b.subtitle = evalString(it, scope) }
+                p.named["title"]?.let { b.text = evalString(it, scope) }
+                p.named["stroke"]?.let { b.stroke = resolveColor(it, scope, b.stroke) }
+                p.named["strokewidth"]?.let { b.strokeWidth = evalNum(it, scope, b.strokeWidth) }
             }
         }
     }
@@ -599,26 +655,46 @@ object KineCompiler {
         }
     }
 
-    internal fun resolveCurve(expr: CurveExpr?, durSec: Double?, defaultCurve: SegmentCurve): SegmentCurve {
+    internal fun resolveCurve(
+        expr: CurveExpr?,
+        durSec: Double?,
+        defaultCurve: SegmentCurve,
+        diags: MutableList<KineDiagnostic>? = null,
+        span: com.echoflow.kine.lang.SourceSpan? = null,
+    ): SegmentCurve {
+        fun safeSpringDur(raw: Double): Double {
+            if (raw > KineSpring.MAX_DURATION_SEC) {
+                diags?.add(
+                    KineDiagnostic(
+                        KineDiagnostic.Severity.WARNING,
+                        "spring_duration_clamped",
+                        "Spring duration ${"%.2f".format(raw)}s exceeds max ${KineSpring.MAX_DURATION_SEC}s; clamped.",
+                        span,
+                    )
+                )
+            }
+            return raw.coerceIn(0.04, KineSpring.MAX_DURATION_SEC)
+        }
+
         if (expr == null) {
-            return if (durSec != null && defaultCurve is SegmentCurve.Ease) {
-                SegmentCurve.Ease(defaultCurve.ease, durSec)
-            } else {
-                defaultCurve
+            return when {
+                durSec != null && defaultCurve is SegmentCurve.Ease -> SegmentCurve.Ease(defaultCurve.ease, durSec.coerceAtLeast(0.0))
+                durSec != null && defaultCurve is SegmentCurve.Spring -> SegmentCurve.Spring(defaultCurve.spring.copy(duration = safeSpringDur(durSec)))
+                else -> defaultCurve
             }
         }
         return when (expr) {
             is CurveExpr.Step -> SegmentCurve.Step
             is CurveExpr.EaseName -> {
                 val ease = KineEase.byName(expr.name) ?: KineEase.SNAP
-                SegmentCurve.Ease(ease, durSec ?: 0.45)
+                SegmentCurve.Ease(ease, (durSec ?: 0.45).coerceAtLeast(0.0))
             }
-            is CurveExpr.Bezier -> SegmentCurve.Ease(KineEase.Bezier(expr.x1, expr.y1, expr.x2, expr.y2), durSec ?: 0.45)
+            is CurveExpr.Bezier -> SegmentCurve.Ease(KineEase.Bezier(expr.x1, expr.y1, expr.x2, expr.y2), (durSec ?: 0.45).coerceAtLeast(0.0))
             is CurveExpr.SpringName -> {
                 val sp = KineSpring.byName(expr.name) ?: KineSpring.SNAPPY
-                SegmentCurve.Spring(if (durSec != null) sp.copy(duration = durSec) else sp)
+                SegmentCurve.Spring(if (durSec != null) sp.copy(duration = safeSpringDur(durSec)) else sp)
             }
-            is CurveExpr.SpringCustom -> SegmentCurve.Spring(KineSpring(expr.duration, expr.bounce, "custom"))
+            is CurveExpr.SpringCustom -> SegmentCurve.Spring(KineSpring(safeSpringDur(expr.duration), expr.bounce, "custom"))
         }
     }
 
@@ -810,6 +886,10 @@ object KineCompiler {
         else -> raw.toIntOrNull()?.coerceIn(100, 900) ?: 600
     }
 
+    private const val MAX_ACTORS = 256
+    private const val MAX_CHOREO_STMTS = 1024
+    private const val MAX_LOOP_ITERATIONS = 96
+    private const val MAX_NESTING_DEPTH = 4
     private val COLOR_PROPS = setOf("fill", "color", "tint", "stroke", "glowcolor", "secondary", "ground", "color2")
 
     private class ActorBuilder(

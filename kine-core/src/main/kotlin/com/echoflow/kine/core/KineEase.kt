@@ -353,6 +353,14 @@ sealed interface KineEase {
             val dx = sampleDx(t)
             val dy = sampleDy(t)
             if (abs(dx) < 1e-6) {
+                // Resolve 0/0 limit when a handle coincides with its endpoint (e.g. Bezier(0,0,1,1))
+                if (abs(dy) < 1e-6) {
+                    val ddx = if (t < 0.5) 6.0 * cx2 else 6.0 * (1.0 - cx1)
+                    val ddy = if (t < 0.5) 6.0 * y2 else 6.0 * (1.0 - y1)
+                    if (abs(ddx) > 1e-6) return (ddy / ddx).coerceIn(-SLOPE_MAX, SLOPE_MAX)
+                    if (abs(ddy) < 1e-6) return 1.0 // degenerate linear Bezier(0,0,1,1) -> slope 1
+                    return if (ddy >= 0.0) SLOPE_MAX else -SLOPE_MAX
+                }
                 return if (dy >= 0.0) SLOPE_MAX else -SLOPE_MAX
             }
             return (dy / dx).coerceIn(-SLOPE_MAX, SLOPE_MAX)

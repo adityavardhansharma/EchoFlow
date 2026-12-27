@@ -237,6 +237,7 @@ data class KineProgram(
     val handlers: List<InteractionHandler>,
     val diagnostics: List<KineDiagnostic>,
     val source: String,
+    val resolvedEnv: Map<String, Any> = emptyMap(),
 ) {
     val hasErrors: Boolean get() = diagnostics.any { it.severity == KineDiagnostic.Severity.ERROR }
     val cueMarkersSec: List<Double> = (
@@ -367,6 +368,27 @@ class KineInteractiveState {
     fun addPulse(actorId: String, clockSec: Double, x: Double, y: Double, strength: Double) {
         pulses += LivePulse(actorId, clockSec, x, y, strength)
         if (pulses.size > 16) pulses.removeAt(0)
+    }
+
+    /** Prune expired ink-water pulses while keeping settled spring overrides at their held targets. */
+    fun pruneExpiredPulses(clockSec: Double) {
+        pulses.removeAll { lp ->
+            val age = clockSec - lp.startClockSec
+            age < 0.0 || age > 2.85
+        }
+    }
+
+    /** True only while at least one interactive spring is still settling or a pulse is still expanding. */
+    fun hasActiveMotion(clockSec: Double): Boolean {
+        for (lp in pulses) {
+            val age = clockSec - lp.startClockSec
+            if (age in 0.0..2.8) return true
+        }
+        for (ov in overrides.values) {
+            val elapsed = (clockSec - ov.startClockSec).coerceAtLeast(0.0)
+            if (elapsed < ov.spring.settlingTimeSec(0.0005)) return true
+        }
+        return false
     }
 
     fun clear() {

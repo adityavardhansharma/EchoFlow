@@ -22,8 +22,10 @@ data class KineSpring(
     val bounce: Double = 0.0,
     val name: String = "custom",
 ) {
+    val safeDuration: Double = duration.coerceIn(0.04, MAX_DURATION_SEC)
+
     /** Natural angular frequency ω = 2π / duration (rad/s). */
-    val omega: Double = (2.0 * PI) / duration.coerceAtLeast(0.04)
+    val omega: Double = (2.0 * PI) / safeDuration
 
     /** Damping ratio ζ = 1 - bounce (critical when bounce == 0, underdamped when bounce > 0). */
     val zeta: Double = (1.0 - bounce).coerceIn(0.12, 2.5)
@@ -68,15 +70,17 @@ data class KineSpring(
                 pos to vel
             }
             else -> {
-                // Overdamped
-                val wd = w * sqrt(z * z - 1.0)
-                val a = x0
-                val b = (v0 + z * w * x0) / wd
-                val e = exp(-z * w * t)
-                val ch = cosh(wd * t)
-                val sh = sinh(wd * t)
-                val pos = e * (a * ch + b * sh)
-                val vel = e * ((-z * w * a + wd * b) * ch + (-z * w * b + wd * a) * sh)
+                // Overdamped: express strictly via the two negative real roots r1, r2 < 0
+                // so exp(r1*t) and exp(r2*t) decay cleanly and never overflow cosh/sinh.
+                val disc = w * sqrt(z * z - 1.0)
+                val r1 = -z * w + disc // slower negative root
+                val r2 = -z * w - disc // faster negative root
+                val c1 = (v0 - r2 * x0) / (r1 - r2)
+                val c2 = x0 - c1
+                val e1 = exp(r1 * t)
+                val e2 = exp(r2 * t)
+                val pos = c1 * e1 + c2 * e2
+                val vel = c1 * r1 * e1 + c2 * r2 * e2
                 pos to vel
             }
         }
@@ -91,10 +95,13 @@ data class KineSpring(
         val decayRate = if (zeta < 1.0) zeta * omega else (zeta - sqrt((zeta * zeta - 1.0).coerceAtLeast(0.0))) * omega
         val safeDecay = decayRate.coerceAtLeast(0.25)
         val raw = (-ln(eps.coerceIn(1e-6, 0.1)) + 1.5) / safeDecay
-        return raw.coerceIn(duration, 6.0)
+        val upper = kotlin.math.max(safeDuration, MAX_SETTLE_SEC)
+        return raw.coerceIn(safeDuration, upper)
     }
 
     companion object {
+        const val MAX_DURATION_SEC = 10.0
+        private const val MAX_SETTLE_SEC = 12.0
         // ── The House Five (reach for these first) ──────────────────────────────────
         /** Default crisp arrival: critically damped, pairs with `Ease.SNAP`. */
         val SNAPPY = KineSpring(0.34, 0.0, "snappy")

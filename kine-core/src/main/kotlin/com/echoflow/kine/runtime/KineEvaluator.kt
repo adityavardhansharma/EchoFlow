@@ -231,10 +231,44 @@ object KineEvaluator {
         if (handlers.isEmpty()) return emptyList()
         val currentFrame = evaluate(program, timelineSec, interactive, interactiveClockSec)
         val actorById = currentFrame.actors.associateBy { it.id }
+        val compiledById = program.actors.associateBy { it.id }
         val triggeredFoley = ArrayList<FoleyCue>()
 
+        // Helper: convert world position or velocity to an actor's local coordinates when parented
+        fun worldPointToLocal(actorId: String, wx: Double, wy: Double): Pair<Double, Double> {
+            val parentId = compiledById[actorId]?.parentId ?: return wx to wy
+            val parent = actorById[parentId] ?: return wx to wy
+            val dx = wx - parent.worldX
+            val dy = wy - parent.worldY
+            val rad = Math.toRadians(-parent.rotationDeg)
+            val c = cos(rad)
+            val s = sin(rad)
+            val rx = dx * c - dy * s
+            val ry = dx * s + dy * c
+            val sx = if (kotlin.math.abs(parent.scaleX) > 1e-6) parent.scaleX else 1.0
+            val sy = if (kotlin.math.abs(parent.scaleY) > 1e-6) parent.scaleY else 1.0
+            return (rx / sx) to (ry / sy)
+        }
+
+        fun worldVelToLocal(actorId: String, wvx: Double, wvy: Double): Pair<Double, Double> {
+            val parentId = compiledById[actorId]?.parentId ?: return wvx to wvy
+            val parent = actorById[parentId] ?: return wvx to wvy
+            val dvx = wvx - parent.vx
+            val dvy = wvy - parent.vy
+            val rad = Math.toRadians(-parent.rotationDeg)
+            val c = cos(rad)
+            val s = sin(rad)
+            val rx = dvx * c - dvy * s
+            val ry = dvx * s + dvy * c
+            val sx = if (kotlin.math.abs(parent.scaleX) > 1e-6) parent.scaleX else 1.0
+            val sy = if (kotlin.math.abs(parent.scaleY) > 1e-6) parent.scaleY else 1.0
+            return (rx / sx) to (ry / sy)
+        }
+
         for (h in handlers) {
-            val scope = mapOf<String, Any>(h.xParam to stageX, h.yParam to stageY)
+            val scope = HashMap<String, Any>(program.resolvedEnv)
+            scope[h.xParam] = stageX
+            scope[h.yParam] = stageY
             for (stmt in h.statements) {
                 when (stmt) {
                     is ChoreoStmt.Pulse -> {
@@ -255,24 +289,56 @@ object KineEvaluator {
                     is ChoreoStmt.Animate -> {
                         val id = KineCompiler.evalString(stmt.actorSelector, scope)
                         val cur = actorById[id] ?: continue
+                        val parent = compiledById[id]?.parentId?.let { actorById[it] }
                         val target = KineCompiler.evalNum(stmt.target, scope, 0.0)
                         val curve = KineCompiler.resolveCurve(stmt.curve, null, SegmentCurve.Spring(KineSpring.TACTILE))
                         val spring = when (curve) {
                             is SegmentCurve.Spring -> curve.spring
                             else -> KineSpring.TACTILE
                         }
-                        val (curVal, curVel) = when (stmt.property) {
-                            "x" -> cur.worldX to cur.vx
-                            "y" -> cur.worldY to cur.vy
-                            "scale" -> cur.scaleX to 0.0
-                            "rotate", "rotation" -> cur.rotationDeg to 0.0
-                            "opacity" -> cur.opacity to 0.0
-                            "value" -> cur.value to cur.valueVelocity
-                            else -> 0.0 to 0.0
+                        val canonicalProp = when (stmt.property.lowercase()) {
+                            "rotation", "angle" -> "rotate"
+                            "alpha" -> "opacity"
+                            else -> stmt.property.lowercase()
                         }
-                        val resolvedTarget = if (stmt.relative) curVal + target else target
+                        val (localX, localY) = worldPointToLocal(id, cur.worldX, cur.worldY)
+                        val (localVx, localVy) = worldVelToLocal(id, cur.vx, cur.vy)
+                        val (curVal, curVel, resolvedTarget) = when (canonicalProp) {
+                            "x" -> {
+                                val tLocal = if (stmt.relative) {
+                                    localX + target
+                                } else {
+                                    worldPointToLocal(id, target, cur.worldY).first
+                                }
+                                Triple(localX, localVx, tLocal)
+                            }
+                            "y" -> {
+                                val tLocal = if (stmt.relative) {
+                                    localY + target
+                                } else {
+                                    worldPointToLocal(id, cur.worldX, target).second
+                                }
+                                Triple(localY, localVy, tLocal)
+                            }
+                            "scale" -> {
+                                val pScale = parent?.scaleX?.takeIf { kotlin.math.abs(it) > 1e-6 } ?: 1.0
+                                val curS = cur.scaleX / pScale
+                                Triple(curS, 0.0, if (stmt.relative) curS + target else target)
+                            }
+                            "rotate" -> {
+                                val curR = cur.rotationDeg - (parent?.rotationDeg ?: 0.0)
+                                Triple(curR, 0.0, if (stmt.relative) curR + target else target)
+                            }
+                            "opacity" -> {
+                                val pOp = parent?.opacity?.takeIf { it > 1e-6 } ?: 1.0
+                                val curO = (cur.opacity / pOp).coerceIn(0.0, 1.0)
+                                Triple(curO, 0.0, (if (stmt.relative) curO + target else target).coerceIn(0.0, 1.0))
+                            }
+                            "value" -> Triple(cur.value, cur.valueVelocity, if (stmt.relative) cur.value + target else target)
+                            else -> Triple(0.0, 0.0, target)
+                        }
                         interactive.setOverride(
-                            key = "$id.${stmt.property}",
+                            key = "$id.$canonicalProp",
                             clockSec = interactiveClockSec,
                             currentVal = curVal,
                             currentVel = curVel,

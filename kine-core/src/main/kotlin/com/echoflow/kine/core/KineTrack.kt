@@ -87,11 +87,12 @@ class ScalarTrack private constructor(
                 SegmentCurve.Step -> Sample(seg.to, 0.0)
                 is SegmentCurve.Ease -> {
                     val dur = c.durationSec.coerceAtLeast(1e-6)
+                    val delta = seg.to - seg.from
                     if (dt >= dur) {
-                        Sample(seg.to, 0.0)
+                        // Hold the actual eased endpoint (e.g. Hop returns to `from` at u=1)
+                        Sample(seg.from + delta * c.ease.value(1.0), 0.0)
                     } else {
                         val u = (dt / dur).coerceIn(0.0, 1.0)
-                        val delta = seg.to - seg.from
                         val v = seg.from + delta * c.ease.value(u)
                         val vel = (delta / dur) * c.ease.slope(u)
                         Sample(v, vel)
@@ -126,9 +127,17 @@ class ScalarTrack private constructor(
                     evalSegment(compiled.last(), move.startSec)
                 }
                 val resolvedTarget = if (move.relative) {
-                    // Relative offsets stack cleanly on the prior target (or initial) so chained
-                    // relative moves don't undershoot when overlapping
-                    val baseTarget = compiled.lastOrNull()?.to ?: initial
+                    // Relative offsets stack cleanly on the prior settled endpoint so chained
+                    // relative moves (and non-unit endpoints like Hop) stay consistent
+                    val prev = compiled.lastOrNull()
+                    val baseTarget = if (prev == null) {
+                        initial
+                    } else {
+                        when (val pc = prev.curve) {
+                            is SegmentCurve.Ease -> prev.from + (prev.to - prev.from) * pc.ease.value(1.0)
+                            else -> prev.to
+                        }
+                    }
                     baseTarget + move.target
                 } else {
                     move.target
