@@ -105,6 +105,7 @@ object DynamicInputs {
 
         var liveVal by remember(node.key) { mutableDoubleStateOf(current) }
         liveVal = current
+        var isDragging by remember(node.key) { androidx.compose.runtime.mutableStateOf(false) }
 
         val fraction = ((current - min) / (max - min)).toFloat().coerceIn(0f, 1f)
 
@@ -145,11 +146,12 @@ object DynamicInputs {
                         var rawDragVal = liveVal
                         detectDragGestures(
                             onDragStart = {
+                                isDragging = true
                                 rawDragVal = liveVal
                                 lastDetent = liveVal
                             },
-                            onDragEnd = { ctx.controller.endDrag() },
-                            onDragCancel = { ctx.controller.endDrag() },
+                            onDragEnd = { isDragging = false; ctx.controller.endDrag() },
+                            onDragCancel = { isDragging = false; ctx.controller.endDrag() },
                         ) { change, drag ->
                             change.consume()
                             val delta = (-drag.y + drag.x * 0.6f) / (size.height * 1.4f)
@@ -199,6 +201,9 @@ object DynamicInputs {
                     val angleRad = Math.toRadians((135.0 + 270.0 * fraction))
                     val pointerR = capRadius * 0.62f
                     val dotPos = Offset(center.x + (pointerR * cos(angleRad)).toFloat(), center.y + (pointerR * sin(angleRad)).toFloat())
+                    if (isDragging) {
+                        drawCircle(accent.copy(alpha = 0.28f), radius = 8.dp.toPx(), center = dotPos)
+                    }
                     drawCircle(accent, radius = 3.5.dp.toPx(), center = dotPos)
                 }
                 Text(

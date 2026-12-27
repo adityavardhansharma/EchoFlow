@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
@@ -324,8 +325,18 @@ object WidgetStyleTokens {
             }
         }
 
-        // Top specular sheen for Frosted Glass
+        // Top specular sheen + subtle corner ambient accent glow for Frosted Glass
         if (palette.style == WidgetStyle.GLASS) {
+            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.14f, h * 0.12f, maxOf(w, h) * 0.55f,
+                    (palette.accent and 0x00FFFFFF) or (if (palette.dark) 0x24000000 else 0x1A000000),
+                    0x00000000,
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            c.drawRoundRect(rect, radius, radius, glowPaint)
+
             val glossRect = RectF(inset * 2, inset * 2, w - inset * 2, h * 0.38f)
             val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
@@ -336,6 +347,18 @@ object WidgetStyleTokens {
                 )
             }
             c.drawRoundRect(glossRect, radius, radius, gloss)
+        }
+
+        // Crisp Swiss editorial hairline header divider
+        if (palette.style == WidgetStyle.EDITORIAL) {
+            val ruleY = 34f * density
+            if (ruleY < h * 0.4f) {
+                val rulePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = palette.tileBorder
+                    strokeWidth = maxOf(1f, 0.9f * density)
+                }
+                c.drawLine(13f * density, ruleY, w - 13f * density, ruleY, rulePaint)
+            }
         }
 
         // Crisp 1dp hairline border

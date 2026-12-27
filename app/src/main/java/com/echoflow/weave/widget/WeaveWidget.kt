@@ -88,6 +88,8 @@ data class WidgetModel(
     val palette: WidgetPalette? = null,
     val variants: Map<WidgetSizeClass, WidgetSizeVariant> = emptyMap(),
     val pagerIndices: Map<String, Int> = emptyMap(),
+    val canRefresh: Boolean = false,
+    val lastRefreshedAt: Long = 0L,
 ) {
     enum class Status { EMPTY, REMOVED, BROKEN, READY }
 
@@ -161,6 +163,8 @@ data class WidgetModel(
 
             val largeVar = variants.getValue(WidgetSizeClass.LARGE)
             val icon = WidgetBitmaps.glyph(TokenResolver.icon(row.icon), (16 * density).toInt())
+            val consentedTools = WeaveWidgets.consented(context, libraryId)
+            val lastRefreshed = WeaveWidgets.prefs(context).getLong("last:$libraryId", row.updatedAt)
             return WidgetModel(
                 libraryId = libraryId,
                 status = Status.READY,
@@ -173,6 +177,8 @@ data class WidgetModel(
                 palette = palette,
                 variants = variants,
                 pagerIndices = pagerIndices,
+                canRefresh = consentedTools.isNotEmpty(),
+                lastRefreshedAt = lastRefreshed,
             )
         }
     }
@@ -422,30 +428,67 @@ internal fun WidgetContent(m: WidgetModel) {
                     WidgetModel.Status.READY -> {
                         val activeTree = variant?.tree ?: m.tree
                         val activeBitmaps = variant?.bitmaps ?: m.bitmaps
-                        // Sleek modern non-M3 header bar
+                        // Sleek modern non-M3 header bar with optional freshness pill & 1-tap refresh
                         Row(
-                            GlanceModifier.fillMaxWidth().clickable(open),
+                            GlanceModifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            m.icon?.let {
-                                Image(
-                                    ImageProvider(it),
-                                    null,
-                                    GlanceModifier.size(14.dp),
-                                    colorFilter = ColorFilter.tint(ColorProvider(Color(palette.accent))),
+                            Row(
+                                GlanceModifier.defaultWeight().clickable(open),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                m.icon?.let {
+                                    Image(
+                                        ImageProvider(it),
+                                        null,
+                                        GlanceModifier.size(14.dp),
+                                        colorFilter = ColorFilter.tint(ColorProvider(Color(palette.accent))),
+                                    )
+                                    Spacer(GlanceModifier.width(6.dp))
+                                }
+                                val headerText = if (palette.useUppercaseHeaders) m.title.uppercase() else m.title
+                                Text(
+                                    text = headerText,
+                                    style = TextStyle(
+                                        color = ColorProvider(Color(palette.textMuted)),
+                                        fontSize = if (palette.useUppercaseHeaders) 10.sp else 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    maxLines = 1,
                                 )
-                                Spacer(GlanceModifier.width(6.dp))
                             }
-                            val headerText = if (palette.useUppercaseHeaders) m.title.uppercase() else m.title
-                            Text(
-                                text = headerText,
-                                style = TextStyle(
-                                    color = ColorProvider(Color(palette.textMuted)),
-                                    fontSize = if (palette.useUppercaseHeaders) 10.sp else 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                ),
-                                maxLines = 1,
-                            )
+                            if (m.canRefresh && m.libraryId != null) {
+                                val mins = ((System.currentTimeMillis() - m.lastRefreshedAt).coerceAtLeast(0L) / 60_000L)
+                                val freshness = when {
+                                    mins < 1L -> "Now"
+                                    mins < 60L -> "${mins}m"
+                                    else -> "${mins / 60L}h"
+                                }
+                                if (sizeClass != WidgetSizeClass.SMALL) {
+                                    Text(
+                                        text = freshness,
+                                        style = TextStyle(color = ColorProvider(Color(palette.textMuted)), fontSize = 9.5.sp),
+                                        maxLines = 1,
+                                    )
+                                    Spacer(GlanceModifier.width(5.dp))
+                                }
+                                val refreshAction = actionRunCallback<WidgetManualRefresh>(
+                                    actionParametersOf(WidgetManualRefresh.LIBRARY to m.libraryId),
+                                )
+                                Box(
+                                    GlanceModifier
+                                        .size(20.dp)
+                                        .background(Color(palette.tileBg))
+                                        .cornerRadius(99.dp)
+                                        .clickable(refreshAction),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "↻",
+                                        style = TextStyle(color = ColorProvider(Color(palette.accent)), fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                    )
+                                }
+                            }
                         }
                         Spacer(GlanceModifier.height(if (sizeClass == WidgetSizeClass.SMALL) 6.dp else 8.dp))
                         if (activeTree != null) {
@@ -1031,5 +1074,17 @@ class WidgetPageStep : ActionCallback {
         val COUNT = ActionParameters.Key<Int>("count")
         val BOUND = ActionParameters.Key<Boolean>("bound")
         val SIZE = ActionParameters.Key<String>("size")
+    }
+}
+
+class WidgetManualRefresh : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val libraryId = parameters[LIBRARY] ?: return
+        runCatching { WidgetRefresh.refresh(context, libraryId) }
+        WeaveWidget.redrawAll(context)
+    }
+
+    companion object {
+        val LIBRARY = ActionParameters.Key<String>("library")
     }
 }

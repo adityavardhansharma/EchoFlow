@@ -78,20 +78,29 @@ object WidgetBitmaps {
         return bmp
     }
 
-    /** A sparkline as a crisp white stroke, [w] × [h] px. */
+    /** A smooth cubic-Bezier sparkline as a crisp white mask with a subtle terminal dot, [w] × [h] px. */
     fun spark(values: List<Double>, w: Int, h: Int, strokePx: Float): Bitmap {
         val bmp = Bitmap.createBitmap(w.coerceAtLeast(32), h.coerceAtLeast(16), Bitmap.Config.ARGB_8888)
         if (values.size < 2) return bmp
         val lo = values.min()
         val hi = values.max()
         val span = (hi - lo).takeIf { it > 0 } ?: 1.0
-        val pad = strokePx * 1.5f
-        val path = Path()
-        values.forEachIndexed { i, v ->
+        val pad = strokePx * 2.2f
+        val pts = values.mapIndexed { i, v ->
             val x = pad + (bmp.width - 2 * pad) * i / (values.size - 1)
             val y = (bmp.height - pad - (bmp.height - 2 * pad) * ((v - lo) / span)).toFloat()
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            x to y
         }
+        val path = Path().apply {
+            moveTo(pts.first().first, pts.first().second)
+            for (i in 1 until pts.size) {
+                val prev = pts[i - 1]
+                val cur = pts[i]
+                val mx = (prev.first + cur.first) * 0.5f
+                cubicTo(mx, prev.second, mx, cur.second, cur.first, cur.second)
+            }
+        }
+        val canvas = Canvas(bmp)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.WHITE
             style = Paint.Style.STROKE
@@ -99,7 +108,12 @@ object WidgetBitmaps {
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
-        Canvas(bmp).drawPath(path, paint)
+        canvas.drawPath(path, paint)
+        val tip = pts.last()
+        val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0x55FFFFFF }
+        canvas.drawCircle(tip.first, tip.second, strokePx * 1.9f, dot)
+        dot.color = android.graphics.Color.WHITE
+        canvas.drawCircle(tip.first, tip.second, strokePx * 1.05f, dot)
         return bmp
     }
 
@@ -279,6 +293,13 @@ object WidgetBitmaps {
             c.drawArc(rect, 135f, 270f, false, arcPaint)
             arcPaint.color = accent
             c.drawArc(rect, 135f, 270f * f, false, arcPaint)
+            if (f > 0.02f) {
+                val tipRad = (135.0 + 270.0 * f) * PI / 180.0
+                val tx = cx + (cos(tipRad) * r).toFloat()
+                val ty = cy + (sin(tipRad) * r).toFloat()
+                val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = withAlpha(accent, 0.28f) }
+                c.drawCircle(tx, ty, strokeW * 1.15f, halo)
+            }
         }
 
         val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -356,6 +377,18 @@ object WidgetBitmaps {
         c.drawCircle(cx, cy, r, ring)
 
         val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = palette.textMuted; strokeWidth = max(2f, sz * 0.018f); strokeCap = Paint.Cap.ROUND }
+        if (!palette.useDotMatrix) {
+            val minTick = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = withAlpha(palette.textMuted, 0.28f); strokeWidth = max(1f, sz * 0.008f) }
+            for (m in 0 until 60) {
+                if (m % 5 == 0) continue
+                val a = (m * 6.0 - 90.0) * PI / 180.0
+                c.drawLine(
+                    cx + (cos(a) * r * 0.89f).toFloat(), cy + (sin(a) * r * 0.89f).toFloat(),
+                    cx + (cos(a) * r * 0.93f).toFloat(), cy + (sin(a) * r * 0.93f).toFloat(),
+                    minTick,
+                )
+            }
+        }
         for (i in 0 until 12) {
             val a = (i * 30.0 - 90.0) * PI / 180.0
             val inner = if (i % 3 == 0) r * 0.78f else r * 0.86f
