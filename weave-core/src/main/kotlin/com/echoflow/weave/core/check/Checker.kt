@@ -156,7 +156,7 @@ class Checker(
         is RecLit -> e.copy(fields = e.fields.map { (k, v) -> k to expr(v, ctx.copy(tokenSlot = false, marksOf = null)) })
         is Lambda -> {
             for (p in e.params) if (p in RESERVED && p !in PARAM_OK) diags += Diag.reserved(e.span, p, stmtName)
-            e.copy(body = expr(e.body, ctx.copy(locals = ctx.locals + e.params, tokenSlot = false, marksOf = null)))
+            e.copy(body = expr(e.body, ctx.copy(locals = ctx.locals + e.params, tokenSlot = false)))
         }
         is HexLit -> {
             diags += Diag.badType(e.span, stmtName ?: "value", "value", "a colour role", e.hex, stmtName)
@@ -224,7 +224,8 @@ class Checker(
     }
 
     private fun function(c: Call, ctx: Ctx, local: Boolean): Expr {
-        val argCtx = ctx.copy(tokenSlot = false, marksOf = null)
+        val preserveMarks = c.callee == "map" || c.callee == "flatMap" || c.callee == "concat"
+        val argCtx = ctx.copy(tokenSlot = false, marksOf = if (preserveMarks) ctx.marksOf else null)
         if (local) return c.copy(leads = c.leads.map { expr(it, argCtx) }, named = c.named.map { (k, v) -> k to expr(v, argCtx) })
         val spec = catalog.function(c.callee)
         if (spec == null && streaming && full.function(c.callee) == null) {
