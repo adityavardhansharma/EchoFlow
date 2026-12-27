@@ -11,6 +11,7 @@ import com.echoflow.weave.core.eval.WDur
 import com.echoflow.weave.core.eval.WNull
 import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WStr
+import com.echoflow.weave.core.eval.WSym
 import com.echoflow.weave.core.parse.AutoFix
 import com.echoflow.weave.core.parse.BinaryOp
 import com.echoflow.weave.core.parse.Binding
@@ -179,8 +180,9 @@ class Checker(
         val n = e.name
         if (n in ctx.locals || n in ctx.eventVars || n in bindings || n in functions || n in CONSTANTS) return e
         if (n in deleted) { diags += Diag.missingRef(e.span, n, stmtName); return Lit(WNull, e.span) }
+        if (ctx.tokenSlot) return Lit(WSym(n), e.span)
         if (full.function(n) != null) return e // a built-in used as a value (`map(xs, abs)`)
-        if (!ctx.tokenSlot) diags += Diag.unresolved(e.span, n, stmtName)
+        diags += Diag.unresolved(e.span, n, stmtName)
         return e
     }
 
@@ -224,7 +226,7 @@ class Checker(
     }
 
     private fun function(c: Call, ctx: Ctx, local: Boolean): Expr {
-        val preserveMarks = c.callee == "map" || c.callee == "flatMap" || c.callee == "concat"
+        val preserveMarks = c.callee == "map"
         val argCtx = ctx.copy(tokenSlot = false, marksOf = if (preserveMarks) ctx.marksOf else null)
         if (local) return c.copy(leads = c.leads.map { expr(it, argCtx) }, named = c.named.map { (k, v) -> k to expr(v, argCtx) })
         val spec = catalog.function(c.callee)

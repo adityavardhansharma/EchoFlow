@@ -182,30 +182,83 @@ class MotionParticlesEngine(seed: Long = 0x5EED1234L) {
         boundsById: Map<String, Bounds>,
     ): List<FlowDot> {
         val out = ArrayList<FlowDot>()
-        fun walk(list: List<MotionMark>) {
+        fun walk(list: List<MotionMark>, parentOpacity: Double) {
             for (m in list) {
+                val effOpacity = (m.opacity * parentOpacity).coerceIn(0.0, 1.0)
+                if (effOpacity <= 0.01) continue
                 when (m) {
                     is FlowMark -> {
-                        val a = m.from?.let { boundsById[it] } ?: continue
-                        val b = m.to?.let { boundsById[it] } ?: continue
-                        val start = a.edgeToward(b.center, clearance = 1.0)
-                        val end = b.edgeToward(a.center, clearance = 1.0)
-                        emitFlowDots(out, start, end, curve = 0.0, count = m.count, speed = m.speed, timeSec = timeSec, r = m.r, tone = m.tone)
+                        val pathPts = m.path?.let { parsePolylinePath(it) }.orEmpty()
+                        if (pathPts.size >= 2) {
+                            emitPolylineFlowDots(out, pathPts, m.count, m.speed, timeSec, m.r, m.tone, effOpacity)
+                        } else {
+                            val a = m.from?.let { boundsById[it] } ?: continue
+                            val b = m.to?.let { boundsById[it] } ?: continue
+                            val start = a.edgeToward(b.center, clearance = 1.0)
+                            val end = b.edgeToward(a.center, clearance = 1.0)
+                            emitFlowDots(out, start, end, curve = 0.0, count = m.count, speed = m.speed, timeSec = timeSec, r = m.r, tone = m.tone, opacity = effOpacity)
+                        }
                     }
                     is ConnectMark -> if (m.flow) {
                         val a = boundsById[m.from] ?: continue
                         val b = boundsById[m.to] ?: continue
                         val start = a.edgeToward(b.center, clearance = 1.0)
                         val end = b.edgeToward(a.center, clearance = 1.0)
-                        emitFlowDots(out, start, end, curve = m.curve, count = 3, speed = 0.55, timeSec = timeSec, r = 1.5, tone = m.stroke)
+                        emitFlowDots(out, start, end, curve = m.curve, count = 3, speed = 0.55, timeSec = timeSec, r = 1.5, tone = m.stroke, opacity = effOpacity)
                     }
-                    is GroupMark -> walk(m.children)
+                    is GroupMark -> walk(m.children, effOpacity)
                     else -> Unit
                 }
             }
         }
-        walk(marks)
+        walk(marks, 1.0)
         return out
+    }
+
+    private fun parsePolylinePath(d: String): List<Vec2> {
+        val nums = Regex("""[-+]?\d*\.?\d+""").findAll(d).mapNotNull { it.value.toDoubleOrNull() }.toList()
+        val pts = ArrayList<Vec2>(nums.size / 2)
+        var i = 0
+        while (i + 1 < nums.size) {
+            pts += Vec2(nums[i], nums[i + 1])
+            i += 2
+        }
+        return pts
+    }
+
+    private fun emitPolylineFlowDots(
+        out: MutableList<FlowDot>,
+        pts: List<Vec2>,
+        count: Int,
+        speed: Double,
+        timeSec: Double,
+        r: Double,
+        tone: String,
+        opacity: Double,
+    ) {
+        val segLens = DoubleArray(pts.size - 1) { s -> (pts[s + 1] - pts[s]).length() }
+        val total = segLens.sum()
+        if (total <= 1e-6) return
+        val base = ((timeSec * speed) % 1.0 + 1.0) % 1.0
+        for (i in 0 until count) {
+            val t = (base + i.toDouble() / count.coerceAtLeast(1)) % 1.0
+            var target = t * total
+            var pos = pts.last()
+            for (s in segLens.indices) {
+                if (target <= segLens[s] || s == segLens.lastIndex) {
+                    val u = if (segLens[s] > 1e-6) (target / segLens[s]).coerceIn(0.0, 1.0) else 0.0
+                    pos = pts[s].lerp(pts[s + 1], u)
+                    break
+                }
+                target -= segLens[s]
+            }
+            val edgeFade = when {
+                t < 0.12 -> t / 0.12
+                t > 0.88 -> (1.0 - t) / 0.12
+                else -> 1.0
+            }.coerceIn(0.0, 1.0)
+            out += FlowDot(pos.x, pos.y, r, tone, edgeFade * opacity)
+        }
     }
 
     private fun emitFlowDots(
@@ -218,6 +271,7 @@ class MotionParticlesEngine(seed: Long = 0x5EED1234L) {
         timeSec: Double,
         r: Double,
         tone: String,
+        opacity: Double,
     ) {
         val mid = Vec2((start.x + end.x) * 0.5, (start.y + end.y) * 0.5)
         val dir = (end - start).normalized()
@@ -233,7 +287,7 @@ class MotionParticlesEngine(seed: Long = 0x5EED1234L) {
                 t > 0.88 -> (1.0 - t) / 0.12
                 else -> 1.0
             }.coerceIn(0.0, 1.0)
-            out += FlowDot(pos.x, pos.y, r, tone, edgeFade)
+            out += FlowDot(pos.x, pos.y, r, tone, edgeFade * opacity)
         }
     }
 

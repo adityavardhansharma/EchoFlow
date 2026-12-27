@@ -336,4 +336,89 @@ class MotionEngineTest {
         assertTrue("OVERLAP_LABEL" in codes)
         assertTrue("TINY_BOX_TEXT" in codes)
     }
+
+    @Test
+    fun greptileReviewRegressionsAreFixed() {
+        // 1. constraint: orbit stays a symbol (not WFn) + ImageMark preserved + easeOut/easeInOut respected
+        val s = compileAndSession(
+            """
+            ${'$'}angle = 0
+            root = Canvas(view: [0, 0, 100, 60], label: "Orbit", controls: true) [
+              beat(caption: "A", duration: 1s, ease: easeOut) [
+                handle("h1", bind: ${'$'}angle, x: 70, y: 30, constraint: orbit, bounds: [50, 30, 20]),
+                image(10, 10, 20, 20, src: "hero.png"),
+                group(id: "g1", translate: [50, 0]) [
+                  box(id: "child", x: 5, y: 20, w: 20, h: 12, label: "Moved")
+                ]
+              ],
+              beat(caption: "B", duration: 1s, ease: easeInOut) [
+                box(id: "child", x: 55, y: 20, w: 20, h: 12, label: "Moved")
+              ]
+            ]
+            """.trimIndent(),
+        )
+        val scene = MotionCompiler.compile(s.root()!!)
+        val h1 = scene.beats[0].marks.filterIsInstance<HandleMark>().single()
+        assertEquals("orbit", h1.constraint)
+        assertTrue(scene.beats[0].marks.any { it is com.echoflow.weave.core.motion.ImageMark })
+        // Grouped child bounds reflect translate [50, 0]
+        val idx = MotionScene.indexBounds(scene.beats[0].marks)
+        assertEquals(55.0, idx["child"]!!.left, 1e-6)
+        // Grouped continuous motion detected by hasContinuousMotion
+        val groupedMotionScene = MotionScene(
+            view = ViewBox(0.0, 0.0, 100.0, 60.0),
+            playing = false, controls = false, captions = false, physics = false, gravity = 0.0, interactiveCamera = false, loop = false,
+            beats = emptyList(),
+            marks = listOf(com.echoflow.weave.core.motion.GroupMark(id = "g", children = listOf(ParticlesMark(x = 50.0, y = 30.0)))),
+        )
+        assertTrue(groupedMotionScene.hasContinuousMotion)
+
+        // 2. Path handle moves via autoSpin and snap clamps inside bounds
+        val view = ViewBox(0.0, 0.0, 100.0, 60.0)
+        val ctrl = MotionHandlesController()
+        val pathHandle = HandleMark(id = "p", placeState = "t", x = 10.0, y = 10.0, constraint = "path", boundsList = listOf(10.0, 10.0, 90.0, 10.0), autoSpin = 0.5)
+        ctrl.sync(listOf(pathHandle), view)
+        val spun = ctrl.stepAutoSpin(1.0, listOf(pathHandle), view).single()
+        assertEquals(50.0, spun.pos.x, 1e-4)
+
+        val snapBox = HandleMark(id = "sb", placeState = "v", x = 5.0, y = 5.0, constraint = "box", boundsList = listOf(3.0, 0.0, 7.0, 10.0), snap = 10.0)
+        ctrl.sync(listOf(snapBox), view)
+        val snapped = ctrl.beginDrag(snapBox, Vec2(7.0, 5.0), view)
+        assertTrue("Snapped x must stay within [3, 7], got ${snapped.pos.x}", snapped.pos.x in 3.0..7.0)
+
+        // 3. Physics: oversized body drag does not throw, exact-overlap separates, collisions clamp to walls
+        val smallView = ViewBox(0.0, 0.0, 10.0, 10.0)
+        val world = MotionPhysicsWorld()
+        val huge = BodyMark(id = "huge", x = 5.0, y = 5.0, r = 6.0)
+        world.sync(listOf(huge))
+        assertTrue(world.grabBody("huge", Vec2(5.0, 5.0)))
+        world.moveGrabbed(Vec2(8.0, 8.0), 0.016, smallView)
+        world.releaseGrabbed()
+
+        val world2 = MotionPhysicsWorld()
+        val b1 = BodyMark(id = "b1", x = 20.0, y = 20.0, r = 5.0)
+        val b2 = BodyMark(id = "b2", x = 20.0, y = 20.0, r = 5.0)
+        world2.sync(listOf(b1, b2))
+        world2.step(0.016, ViewBox(0.0, 0.0, 100.0, 60.0), gravity = 0.0, links = emptyList(), fields = emptyList())
+        val s1 = world2.bodyState("b1")!!
+        val s2 = world2.bodyState("b2")!!
+        assertTrue("Identically placed bodies must separate", hypot(s2.x - s1.x, s2.y - s1.y) > 0.1)
+
+        // Wall clamp after pairwise separation
+        val world3 = MotionPhysicsWorld()
+        world3.sync(listOf(BodyMark(id = "w1", x = 5.0, y = 30.0, r = 5.0), BodyMark(id = "w2", x = 12.0, y = 30.0, r = 5.0)))
+        world3.step(0.016, ViewBox(0.0, 0.0, 100.0, 60.0), gravity = 0.0, links = emptyList(), fields = emptyList())
+        assertTrue("Left body must stay inside view wall", world3.bodyState("w1")!!.x >= 5.0 - 1e-6)
+
+        // 4. Path flow produces dots & hidden connectors produce zero dots
+        val pe = MotionParticlesEngine()
+        val pathFlow = com.echoflow.weave.core.motion.FlowMark(path = "M 10 10 L 90 10", count = 3)
+        val pathDots = pe.evaluateFlows(0.25, listOf(pathFlow), emptyMap())
+        assertEquals(3, pathDots.size)
+        assertTrue(pathDots.all { it.x in 10.0..90.0 && kotlin.math.abs(it.y - 10.0) < 1e-6 })
+
+        val hiddenConn = ConnectMark(id = "hc", from = "a", to = "b", flow = true, opacity = 0.0)
+        val hiddenDots = pe.evaluateFlows(0.25, listOf(hiddenConn), mapOf("a" to Bounds(0.0, 0.0, 10.0, 10.0), "b" to Bounds(50.0, 0.0, 60.0, 10.0)))
+        assertTrue("Zero-opacity connector should not emit flow dots", hiddenDots.isEmpty())
+    }
 }

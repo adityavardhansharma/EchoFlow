@@ -242,6 +242,17 @@ object MotionCompiler {
                 scale = scale,
                 rotate = rotate,
             )
+            "image" -> ImageMark(
+                id = id,
+                x = num(n, "x") ?: 0.0,
+                y = num(n, "y") ?: 0.0,
+                w = (num(n, "w") ?: 20.0).coerceAtLeast(1.0),
+                h = (num(n, "h") ?: 20.0).coerceAtLeast(1.0),
+                src = str(n, "src", f).orEmpty(),
+                opacity = opacity,
+                scale = scale,
+                rotate = rotate,
+            )
             "axes" -> {
                 val xr = numPair(n.args["x"]) ?: (10.0 to 90.0)
                 val yr = numPair(n.args["y"]) ?: (10.0 to 50.0)

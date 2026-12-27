@@ -197,6 +197,10 @@ helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)"""
 
     internal fun functions(tier: Int, c: Catalog): String {
         val sb = StringBuilder(FUNCTIONS)
+        if (tier >= 2 && c.function("orbit") != null) {
+            sb.append("\nmotion: wave(t, freq?, amp?, phase?) orbit(cx, cy, rx, ry, angle) pingpong(a, b, t, period?) noise(x, y?) ease(t, kind?)")
+            sb.append("\nlayout: rowLayout(n, x?, y?, w?, gap?) gridLayout(n, cols?, x?, y?, w?, h?, gap?) ringLayout(n, cx?, cy?, r?, startDeg?) treeLayout(levels, x?, y?, w?, h?)")
+        }
         if (tier >= 3) {
             val t3 = listOf("lazy", "query", "pending", "loading").filter { c.function(it) != null }
             if (t3.size == 4) sb.append(' ').append(t3.joinToString(" "))

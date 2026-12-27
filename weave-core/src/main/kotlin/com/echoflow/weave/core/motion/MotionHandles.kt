@@ -106,12 +106,14 @@ class MotionHandlesController {
         val snap = handle.snap
         if (snap != null && snap > 0.0) {
             val bucket = round(rawScalar / snap).toLong()
-            finalScalar = bucket * snap
+            val snappedUnclamped = bucket * snap
+            finalScalar = clampScalar(handle, snappedUnclamped, view)
             finalPos = positionFromScalar(handle, finalScalar, constrainedPos, view)
-            if (t.lastSnapBucket != null && t.lastSnapBucket != bucket && handle.haptic) {
+            val clampedBucket = round(finalScalar / snap).toLong()
+            if (t.lastSnapBucket != null && t.lastSnapBucket != clampedBucket && handle.haptic) {
                 haptic = true
             }
-            t.lastSnapBucket = bucket
+            t.lastSnapBucket = clampedBucket
         }
 
         t.pos = finalPos
@@ -264,6 +266,20 @@ class MotionHandlesController {
         }
     }
 
+    private fun clampScalar(h: HandleMark, scalar: Double, view: ViewBox): Double {
+        val b = h.boundsList
+        return when (h.constraint) {
+            "orbit" -> ((scalar % 360.0) + 360.0) % 360.0
+            "line", "path" -> scalar.coerceIn(0.0, 1.0)
+            "box" -> {
+                val minX = b.getOrElse(0) { view.x + h.r }
+                val maxX = b.getOrElse(2) { view.x + view.w - h.r }
+                scalar.coerceIn(min(minX, maxX), max(minX, maxX))
+            }
+            else -> scalar
+        }
+    }
+
     private fun positionFromScalar(h: HandleMark, scalar: Double, fallback: Vec2, view: ViewBox): Vec2 {
         val b = h.boundsList
         return when (h.constraint) {
@@ -282,7 +298,41 @@ class MotionHandlesController {
                 val t = scalar.coerceIn(0.0, 1.0)
                 Vec2(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
             }
-            "box" -> Vec2(scalar, fallback.y)
+            "path" -> {
+                val pts = ArrayList<Vec2>()
+                var i = 0
+                while (i + 1 < b.size) {
+                    pts += Vec2(b[i], b[i + 1])
+                    i += 2
+                }
+                if (pts.size < 2) {
+                    val x = view.x + view.w * scalar.coerceIn(0.0, 1.0)
+                    return Vec2(x, fallback.y)
+                }
+                val segLens = DoubleArray(pts.size - 1) { s -> (pts[s + 1] - pts[s]).length() }
+                val totalLen = segLens.sum()
+                if (totalLen <= 1e-6) return pts.first()
+                var target = scalar.coerceIn(0.0, 1.0) * totalLen
+                for (s in segLens.indices) {
+                    val segLen = segLens[s]
+                    if (target <= segLen || s == segLens.lastIndex) {
+                        val u = if (segLen > 1e-6) (target / segLen).coerceIn(0.0, 1.0) else 0.0
+                        return pts[s].lerp(pts[s + 1], u)
+                    }
+                    target -= segLen
+                }
+                pts.last()
+            }
+            "box" -> {
+                val minX = b.getOrElse(0) { view.x + h.r }
+                val minY = b.getOrElse(1) { view.y + h.r }
+                val maxX = b.getOrElse(2) { view.x + view.w - h.r }
+                val maxY = b.getOrElse(3) { view.y + view.h - h.r }
+                Vec2(
+                    scalar.coerceIn(min(minX, maxX), max(minX, maxX)),
+                    fallback.y.coerceIn(min(minY, maxY), max(minY, maxY)),
+                )
+            }
             else -> fallback
         }
     }

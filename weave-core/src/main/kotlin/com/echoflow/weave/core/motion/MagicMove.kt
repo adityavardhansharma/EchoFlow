@@ -113,9 +113,9 @@ object MagicMove {
         val t = rawT.coerceIn(0.0, 1.0)
         return when (name) {
             "linear" -> t
-            "in" -> t * t * t
-            "out" -> 1.0 - (1.0 - t).pow(3.0)
-            "inOut" -> if (t < 0.5) 4.0 * t * t * t else 1.0 - (-2.0 * t + 2.0).pow(3.0) / 2.0
+            "in", "easeIn" -> t * t * t
+            "out", "easeOut" -> 1.0 - (1.0 - t).pow(3.0)
+            "inOut", "easeInOut" -> if (t < 0.5) 4.0 * t * t * t else 1.0 - (-2.0 * t + 2.0).pow(3.0) / 2.0
             "bounce" -> bounceOut(t)
             "elastic" -> elasticOut(t)
             "spring" -> expressiveSpring(t)
@@ -319,6 +319,7 @@ object MagicMove {
             is PolyMark -> m.copy(opacity = m.opacity * a, scale = m.scale * s)
             is LabelMark -> m.copy(opacity = m.opacity * a, scale = m.scale * s)
             is IconMark -> m.copy(opacity = m.opacity * a, scale = m.scale * s)
+            is ImageMark -> m.copy(opacity = m.opacity * a, scale = m.scale * s)
             is AxesMark -> m.copy(opacity = m.opacity * a)
             is PlotMark -> m.copy(opacity = m.opacity * a)
             is BracketMark -> m.copy(opacity = m.opacity * a)

@@ -78,13 +78,12 @@ object MotionGeometryLint {
             val dpPerUnit = canvasWidthDp / scene.view.w
 
             for ((beatIdx, frame) in framesToCheck) {
-                val flat = flatten(frame.marks)
-                val knownIds = flat.mapNotNull { it.id }.toSet()
+                val flatWithBounds = MotionScene.flattenWithBounds(frame.marks)
+                val knownIds = flatWithBounds.mapNotNull { it.first.id }.toSet()
                 val allowed = scene.view.bounds.expand(2.5)
 
-                // 1. Finite geometry & bounds clipping
-                for (m in flat) {
-                    val b = m.bounds()
+                // 1. Finite geometry & bounds clipping (using view-space transformed bounds)
+                for ((m, b) in flatWithBounds) {
                     if (b != null) {
                         if (!b.left.isFinite() || !b.top.isFinite() || !b.right.isFinite() || !b.bottom.isFinite()) {
                             issues += MotionLintIssue(
@@ -130,10 +129,10 @@ object MotionGeometryLint {
                         else -> Unit
                     }
 
-                    // 3. Mobile readability check for labeled boxes
-                    if (m is BoxMark && !m.label.isNullOrBlank()) {
-                        val boxWidthDp = m.w * dpPerUnit
-                        val boxHeightDp = m.h * dpPerUnit
+                    // 3. Mobile readability check for labeled boxes (using transformed dimensions)
+                    if (m is BoxMark && !m.label.isNullOrBlank() && b != null) {
+                        val boxWidthDp = b.width * dpPerUnit
+                        val boxHeightDp = b.height * dpPerUnit
                         if (boxWidthDp < 24.0 || boxHeightDp < 18.0) {
                             issues += MotionLintIssue(
                                 code = "TINY_BOX_TEXT",
@@ -146,12 +145,14 @@ object MotionGeometryLint {
                     }
                 }
 
-                // 4. Overlapping boxes (excluding clean nested containers)
-                val boxes = flat.filterIsInstance<BoxMark>().filter { it.opacity > 0.1 }
+                // 4. Overlapping boxes (excluding clean nested containers), in view space
+                val boxes = flatWithBounds.mapNotNull { (m, b) ->
+                    if (m is BoxMark && m.opacity > 0.1 && b != null) m to b else null
+                }
                 for (i in boxes.indices) {
                     for (j in i + 1 until boxes.size) {
-                        val a = boxes[i].bounds()
-                        val b = boxes[j].bounds()
+                        val (boxA, a) = boxes[i]
+                        val (boxB, b) = boxes[j]
                         val overlapRatio = overlapFraction(a, b)
                         if (overlapRatio > 0.18 && overlapRatio < 0.95) {
                             issues += MotionLintIssue(
@@ -159,25 +160,27 @@ object MotionGeometryLint {
                                 severity = MotionLintSeverity.WARNING,
                                 beatIndex = beatIdx,
                                 viewportDp = vpDp,
-                                message = "Boxes '${boxes[i].id ?: boxes[i].label}' and '${boxes[j].id ?: boxes[j].label}' partially overlap (${(overlapRatio * 100).toInt()}%).",
+                                message = "Boxes '${boxA.id ?: boxA.label}' and '${boxB.id ?: boxB.label}' partially overlap (${(overlapRatio * 100).toInt()}%).",
                             )
                         }
                     }
                 }
 
-                // 5. Overlapping labels on mobile width
-                val labels = flat.filterIsInstance<LabelMark>().filter { it.opacity > 0.1 && it.content.isNotBlank() }
+                // 5. Overlapping labels on mobile width, in view space
+                val labels = flatWithBounds.mapNotNull { (m, b) ->
+                    if (m is LabelMark && m.opacity > 0.1 && m.content.isNotBlank() && b != null) m to b else null
+                }
                 for (i in labels.indices) {
                     for (j in i + 1 until labels.size) {
-                        val a = labels[i].bounds()
-                        val b = labels[j].bounds()
+                        val (labA, a) = labels[i]
+                        val (labB, b) = labels[j]
                         if (a.intersects(b, margin = 0.6)) {
                             issues += MotionLintIssue(
                                 code = "OVERLAP_LABEL",
                                 severity = MotionLintSeverity.WARNING,
                                 beatIndex = beatIdx,
                                 viewportDp = vpDp,
-                                message = "Labels '${labels[i].content}' and '${labels[j].content}' overlap on ${vpDp}dp mobile viewport.",
+                                message = "Labels '${labA.content}' and '${labB.content}' overlap on ${vpDp}dp mobile viewport.",
                             )
                         }
                     }

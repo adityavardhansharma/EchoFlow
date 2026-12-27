@@ -167,8 +167,12 @@ class MotionPhysicsWorld {
     fun moveGrabbed(viewPos: Vec2, dtSec: Double, view: ViewBox) {
         val id = grabbedBodyId ?: return
         val b = bodies[id] ?: return
-        val clampedX = viewPos.x.coerceIn(view.x + b.r, view.x + view.w - b.r)
-        val clampedY = viewPos.y.coerceIn(view.y + b.r, view.y + view.h - b.r)
+        val minX = view.x + b.r
+        val maxX = view.x + view.w - b.r
+        val minY = view.y + b.r
+        val maxY = view.y + view.h - b.r
+        val clampedX = if (minX <= maxX) viewPos.x.coerceIn(minX, maxX) else view.center.x
+        val clampedY = if (minY <= maxY) viewPos.y.coerceIn(minY, maxY) else view.center.y
         val dt = dtSec.coerceAtLeast(1.0 / 240.0)
         val instVx = (clampedX - b.x) / dt
         val instVy = (clampedY - b.y) / dt
@@ -308,26 +312,7 @@ class MotionPhysicsWorld {
 
             b.x += b.vx * dt
             b.y += b.vy * dt
-
-            // Wall bounds collision
-            val minX = view.x + b.r
-            val maxX = view.x + view.w - b.r
-            val minY = view.y + b.r
-            val maxY = view.y + view.h - b.r
-            if (b.x < minX) {
-                b.x = minX
-                if (b.vx < 0) b.vx = -b.vx * b.bounce
-            } else if (b.x > maxX) {
-                b.x = maxX
-                if (b.vx > 0) b.vx = -b.vx * b.bounce
-            }
-            if (b.y < minY) {
-                b.y = minY
-                if (b.vy < 0) b.vy = -b.vy * b.bounce
-            } else if (b.y > maxY) {
-                b.y = maxY
-                if (b.vy > 0) b.vy = -b.vy * b.bounce
-            }
+            clampToWalls(b, view, reflectVelocity = true)
         }
 
         // 4. Pairwise circle-circle elastic collisions
@@ -345,9 +330,14 @@ class MotionPhysicsWorld {
                 val distSq = dx * dx + dy * dy
                 if (distSq >= minDist * minDist) continue
 
-                val dist = hypot(dx, dy).coerceAtLeast(1e-4)
-                val nx = dx / dist
-                val ny = dy / dist
+                val (dist, nx, ny) = if (distSq < 1e-8) {
+                    // Deterministic nonzero separation axis when two bodies coincide exactly
+                    val angle = ((i * 31 + j * 17) % 8) * (kotlin.math.PI / 4.0)
+                    Triple(0.0, kotlin.math.cos(angle), kotlin.math.sin(angle))
+                } else {
+                    val d = hypot(dx, dy)
+                    Triple(d, dx / d, dy / d)
+                }
                 val overlap = minDist - dist
 
                 val invMA = if (aStatic) 0.0 else 1.0 / a.mass
@@ -360,6 +350,10 @@ class MotionPhysicsWorld {
                 a.y -= ny * overlap * (invMA / invSum)
                 b.x += nx * overlap * (invMB / invSum)
                 b.y += ny * overlap * (invMB / invSum)
+
+                // Re-enforce wall bounds so collision separation never pushes bodies outside the view
+                if (!aStatic) clampToWalls(a, view, reflectVelocity = false)
+                if (!bStatic) clampToWalls(b, view, reflectVelocity = false)
 
                 // Velocity impulse along collision normal
                 val rvx = b.vx - a.vx
@@ -374,6 +368,33 @@ class MotionPhysicsWorld {
                 b.vx += impulse * invMB * nx
                 b.vy += impulse * invMB * ny
             }
+        }
+    }
+
+    private fun clampToWalls(b: SimBody, view: ViewBox, reflectVelocity: Boolean) {
+        val minX = view.x + b.r
+        val maxX = view.x + view.w - b.r
+        val minY = view.y + b.r
+        val maxY = view.y + view.h - b.r
+        if (minX > maxX) {
+            b.x = view.center.x
+            if (reflectVelocity) b.vx = 0.0
+        } else if (b.x < minX) {
+            b.x = minX
+            if (reflectVelocity && b.vx < 0) b.vx = -b.vx * b.bounce
+        } else if (b.x > maxX) {
+            b.x = maxX
+            if (reflectVelocity && b.vx > 0) b.vx = -b.vx * b.bounce
+        }
+        if (minY > maxY) {
+            b.y = view.center.y
+            if (reflectVelocity) b.vy = 0.0
+        } else if (b.y < minY) {
+            b.y = minY
+            if (reflectVelocity && b.vy < 0) b.vy = -b.vy * b.bounce
+        } else if (b.y > maxY) {
+            b.y = maxY
+            if (reflectVelocity && b.vy > 0) b.vy = -b.vy * b.bounce
         }
     }
 

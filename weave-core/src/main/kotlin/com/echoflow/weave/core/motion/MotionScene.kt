@@ -252,6 +252,20 @@ data class IconMark(
     override fun bounds() = Bounds(x - 3.0, y - 3.0, x + 3.0, y + 3.0)
 }
 
+data class ImageMark(
+    override val id: String?,
+    val x: Double,
+    val y: Double,
+    val w: Double,
+    val h: Double,
+    val src: String,
+    override val opacity: Double = 1.0,
+    override val scale: Double = 1.0,
+    override val rotate: Double = 0.0,
+) : MotionMark {
+    override fun bounds() = Bounds(x, y, x + w, y + h)
+}
+
 data class AxesMark(
     override val id: String? = null,
     val xRange: Pair<Double, Double>,
@@ -483,20 +497,78 @@ data class MotionScene(
                     (it is SpotlightMark && it.pulse)
             }
 
-    fun allMarks(): List<MotionMark> = marks + beats.flatMap { it.marks }
+    /** Recursively collects all marks including children nested inside [GroupMark]s. */
+    fun allMarks(): List<MotionMark> {
+        val out = ArrayList<MotionMark>()
+        fun walk(list: List<MotionMark>) {
+            for (m in list) {
+                out += m
+                if (m is GroupMark) walk(m.children)
+            }
+        }
+        walk(marks)
+        for (b in beats) walk(b.marks)
+        return out
+    }
 
     companion object {
-        /** Computes an id → [Bounds] lookup table for auto-anchored marks (`connect`, `bracket`, `pointer`, `spotlight`, `camera`). */
-        fun indexBounds(marks: List<MotionMark>): Map<String, Bounds> {
-            val out = LinkedHashMap<String, Bounds>()
-            fun walk(list: List<MotionMark>) {
+        private data class GroupTransform(
+            val tx: Double = 0.0,
+            val ty: Double = 0.0,
+            val ox: Double = 0.0,
+            val oy: Double = 0.0,
+            val scale: Double = 1.0,
+            val rotateDeg: Double = 0.0,
+        ) {
+            fun apply(p: Vec2): Vec2 {
+                val dx = (p.x - ox) * scale
+                val dy = (p.y - oy) * scale
+                val rad = Math.toRadians(rotateDeg)
+                val rx = dx * kotlin.math.cos(rad) - dy * kotlin.math.sin(rad)
+                val ry = dx * kotlin.math.sin(rad) + dy * kotlin.math.cos(rad)
+                return Vec2(ox + rx + tx, oy + ry + ty)
+            }
+        }
+
+        private fun transformBounds(b: Bounds, chain: List<GroupTransform>): Bounds {
+            if (chain.isEmpty()) return b
+            val corners = listOf(
+                Vec2(b.left, b.top),
+                Vec2(b.right, b.top),
+                Vec2(b.right, b.bottom),
+                Vec2(b.left, b.bottom),
+            ).map { pt -> chain.foldRight(pt) { t, acc -> t.apply(acc) } }
+            return Bounds(
+                corners.minOf { it.x },
+                corners.minOf { it.y },
+                corners.maxOf { it.x },
+                corners.maxOf { it.y },
+            )
+        }
+
+        /** Flattens all marks recursively while returning each mark's view-space transformed [Bounds]. */
+        fun flattenWithBounds(marks: List<MotionMark>): List<Pair<MotionMark, Bounds?>> {
+            val out = ArrayList<Pair<MotionMark, Bounds?>>(marks.size)
+            fun walk(list: List<MotionMark>, chain: List<GroupTransform>) {
                 for (m in list) {
-                    val b = m.bounds()
-                    if (m.id != null && b != null) out[m.id!!] = b
-                    if (m is GroupMark) walk(m.children)
+                    val b = m.bounds()?.let { transformBounds(it, chain) }
+                    out += m to b
+                    if (m is GroupMark) {
+                        val nextChain = chain + GroupTransform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate)
+                        walk(m.children, nextChain)
+                    }
                 }
             }
-            walk(marks)
+            walk(marks, emptyList())
+            return out
+        }
+
+        /** Computes an id → transformed [Bounds] lookup table for auto-anchored marks (`connect`, `bracket`, `pointer`, `spotlight`, `camera`). */
+        fun indexBounds(marks: List<MotionMark>): Map<String, Bounds> {
+            val out = LinkedHashMap<String, Bounds>()
+            for ((m, b) in flattenWithBounds(marks)) {
+                if (m.id != null && b != null) out[m.id!!] = b
+            }
             return out
         }
     }
