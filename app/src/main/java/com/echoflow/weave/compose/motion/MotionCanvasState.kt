@@ -240,7 +240,7 @@ class MotionCanvasState(
         val fields = collectMarks<FieldMark>(withHandles)
         val links = collectMarks<SpringLinkMark>(withHandles)
 
-        if (simDt > 0.0 && !reducedMotion && (scene.physics || collectMarks<BodyMark>(withHandles).isNotEmpty())) {
+        if (simDt > 0.0 && !reducedMotion && (scene.physics || collectMarks<BodyMark>(withHandles).isNotEmpty() || physics.activeImpacts().isNotEmpty())) {
             val anchorCenters = MotionScene.indexBounds(withHandles).mapValues { it.value.center }
             physics.step(
                 dtSec = simDt,

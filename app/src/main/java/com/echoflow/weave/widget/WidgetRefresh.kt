@@ -185,6 +185,7 @@ object WidgetRefresh {
 
         val ranArgs = HashMap<String, WValue>()
         var totalQueriesRun = 0
+        var querySucceeded = false
         val maxEntries = Limits.QUERIES_PER_BLOCK * (WidgetSizeClass.entries.size + 1)
 
         suspend fun runDueQueries(): Boolean {
@@ -220,6 +221,7 @@ object WidgetRefresh {
                 val previous = ((cache[cacheKey] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
                 val result = runCatching { tools.getValue(toolName).run(args) }
                 if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
+                if (result.isSuccess) querySucceeded = true
                 val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
                 cache[cacheKey] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
                 didQuery = true
@@ -309,7 +311,7 @@ object WidgetRefresh {
             queried = true
         }
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))
-        if (stateChanged || queried) {
+        if (stateChanged || querySucceeded) {
             prefs.edit().putLong("dataAt:$libraryId", now).apply()
         }
         stateChanged || queried
@@ -360,6 +362,14 @@ class WeaveWidgetWorker(context: Context, params: WorkerParameters) : CoroutineW
             WeaveWidgets.cancelRefresh(context)
             return Result.success()
         }
+        val manualId = inputData.getString(MANUAL_LIBRARY_ID)
+        if (!manualId.isNullOrBlank()) {
+            try { WidgetRefresh.refresh(context, manualId, forceQueries = true) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { android.util.Log.w("WeaveWidget", "Manual refresh failed for $manualId", e) }
+            WeaveWidget.redrawAll(context)
+            return Result.success()
+        }
         if (!inputData.getBoolean(REDRAW_ONLY, false)) {
             for (id in WeaveWidgets.pinnedLibraryIds(context)) {
                 try { WidgetRefresh.refresh(context, id) }
@@ -374,5 +384,6 @@ class WeaveWidgetWorker(context: Context, params: WorkerParameters) : CoroutineW
     companion object {
         const val REDRAW_ONLY = "redrawOnly"
         const val FORGET = "forget"
+        const val MANUAL_LIBRARY_ID = "manualLibraryId"
     }
 }

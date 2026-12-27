@@ -164,8 +164,10 @@ data class WidgetModel(
             val largeVar = variants.getValue(WidgetSizeClass.LARGE)
             val icon = WidgetBitmaps.glyph(TokenResolver.icon(row.icon), (16 * density).toInt())
             val consentedTools = WeaveWidgets.consented(context, libraryId)
+            val hasRefreshableTool = consentedTools.any { it != "ai.refresh" } ||
+                ("ai.refresh" in consentedTools && program.effects.values.any { it.trigger.callee == "every" })
             val prefs = WeaveWidgets.prefs(context)
-            val lastRefreshed = prefs.getLong("dataAt:$libraryId", row.updatedAt)
+            val lastRefreshed = prefs.getLong("dataAt:$libraryId", 0L)
             return WidgetModel(
                 libraryId = libraryId,
                 status = Status.READY,
@@ -178,7 +180,7 @@ data class WidgetModel(
                 palette = palette,
                 variants = variants,
                 pagerIndices = pagerIndices,
-                canRefresh = consentedTools.isNotEmpty(),
+                canRefresh = hasRefreshableTool,
                 lastRefreshedAt = lastRefreshed,
             )
         }
@@ -1077,8 +1079,16 @@ class WidgetPageStep : ActionCallback {
 class WidgetManualRefresh : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
-        runCatching { WidgetRefresh.refresh(context, libraryId, forceQueries = true) }
-        WeaveWidget.redrawAll(context)
+        // Offload potentially slow web/AI refreshes to WorkManager so Glance's broadcast timeout is never hit
+        val req = androidx.work.OneTimeWorkRequestBuilder<WeaveWidgetWorker>()
+            .setInputData(androidx.work.workDataOf(WeaveWidgetWorker.MANUAL_LIBRARY_ID to libraryId))
+            .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+        androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
+            "weave_widget_manual_$libraryId",
+            androidx.work.ExistingWorkPolicy.REPLACE,
+            req,
+        )
     }
 
     companion object {

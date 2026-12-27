@@ -175,7 +175,8 @@ object WeaveStudioTemplates {
                 ]
                 widget = Column [
                   Title("Translate → {${'$'}lang}"),
-                  TextField(${'$'}phrase, label: "Translate", placeholder: "Tap to speak or type…"),
+                  TextField(${'$'}phrase, label: "Translate", placeholder: "Tap to speak or type…", onSubmit: !ai("Translate cleanly into {${'$'}lang} with brief pronunciation: {${'$'}phrase}", into: ${'$'}res, stream: true, engine: ${'$'}engine)),
+                  when(${'$'}res.error != null, Text(${'$'}res.error, tone: error, maxLines: 2)),
                   when(${'$'}res.text != "", Text(${'$'}res.text, maxLines: 2))
                 ]
             """.trimIndent(),
