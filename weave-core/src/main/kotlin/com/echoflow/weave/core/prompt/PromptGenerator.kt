@@ -97,7 +97,7 @@ Effects: `on change(${'$'}x) -> !haptic(tick)`, `on every(1s) when ${'$'}running
 To change an existing block in a later reply, write a fence with the info string `weave edit <id>` containing only the statements to add or replace; `-name` deletes one. An `on` effect in an edit replaces every effect the block has on that same trigger, so to change one guarded effect, restate all the others on that trigger too.
 `export name, ${'$'}state` lets later blocks read `id::name`."""
 
-    private const val SYNTAX_4_BASE = """`on frame -> …` runs every frame with `dt` (seconds) for simulations and games. `on tilt -> …` gives `x`, `y`. `Canvas(view: [0, 0, 100, 60]) [circle(50, 30, 5), …]` draws in its own coordinates; marks animate with `spring(value)`."""
+    private const val SYNTAX_4_BASE = """`on frame -> …` runs every frame with `dt` (seconds) for simulations and games. `on tilt -> …` gives `x`, `y`. `Canvas(view: [0, 0, 100, 60], controls?: true, physics?: true, gravity?: 90, interactiveCamera?: true) [...]` is a unified 120fps motion stage: use `beat("caption", dur: 2s) [...]` with matching `id:` marks for Magic Move explainers + `camera(focus: [ids])`, `handle(${'$'}v, constraint: orbit|line|box)` for finger-draggable math/optics, `body`/`springLink`/`field` for flingable 2D physics, and `particles`/`flow`/`trail` for living loops."""
     private const val SYNTAX_4_JS = """ `js fn name(a) = ""${'"'}…""${'"'}` defines a pure JavaScript function (JSON in, JSON out) for heavy logic."""
 
     private fun syntax(tier: Int, c: Catalog, scripts: Boolean = true): String {
@@ -206,8 +206,8 @@ helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)"""
             if (t3.size == 4) sb.append(' ').append(t3.joinToString(" "))
         }
         if (tier >= 4) {
-            val t4 = listOf("spring", "tween", "loop", "stagger").filter { c.function(it) != null }
-            if (t4.size == 4) sb.append(' ').append(t4.joinToString(" "))
+            val t4 = listOf("spring", "tween", "loop", "stagger", "wave", "orbit", "pingpong", "noise", "ease", "rowLayout", "gridLayout", "ringLayout", "treeLayout").filter { c.function(it) != null }
+            if (t4.isNotEmpty()) sb.append("\nmotion: ").append(t4.joinToString(" "))
         }
         return sb.toString()
     }
@@ -263,6 +263,9 @@ on appear -> action            on every(5s) when ${'$'}running -> action"""
         if (tier >= 3 && c.action("ask") != null && c.function("lazy") != null) {
             sb.append("\n- Use !ask only for changes that need you (new content, new search); compute everything else locally.")
             sb.append("\n- Use lazy for content the user may never open, such as extra tabs or details.")
+        }
+        if (tier >= 4 && c.component("Canvas") != null) {
+            sb.append("\n- For visual explanations, algorithms, math, or physics, build a mobile-first `Canvas(view: [0, 0, 100, 60])` using `beat(...)` Magic Move stages, auto-anchored `box`/`connect`/`pointer`/`spotlight`, interactive `handle`s, or `physics: true` `body`/`springLink`s; keep boxes spacious and labels non-overlapping on 360dp portrait screens.")
         }
         if (level == IntelligentUiLevel.IMMERSIVE) sb.append("\n- Make it feel alive: use enter animations, animated metrics, and haptics on important actions.")
         return sb.toString()
