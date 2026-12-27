@@ -242,6 +242,14 @@ class SettingsRepository(context: Context, appFlagDao: AppFlagDao? = null) {
     /** "Model for live updates" (05 §8.8); null = the chat's own model. */
     val echoUiModel: StateFlow<String?> = _echoUiModel.asStateFlow()
 
+    private val _echoUiAppEngine = MutableStateFlow(getEchoUiAppEngineDirect())
+    /** Execution engine for `!ai(...)` inside generated apps and widgets: `auto`, `cloud`, or `local`. */
+    val echoUiAppEngine: StateFlow<String> = _echoUiAppEngine.asStateFlow()
+
+    private val _echoUiLocalModel = MutableStateFlow(getEchoUiLocalModelDirect())
+    /** Optional preferred downloaded on-device model for `!ai(...)` in apps and widgets. */
+    val echoUiLocalModel: StateFlow<String?> = _echoUiLocalModel.asStateFlow()
+
     // Speech to text (composer dictation). Cloud only for now; on-device is "coming soon".
     // Runs on OpenRouter with the same key as Cloud models — see [SttCatalog].
     private val _sttMode = MutableStateFlow(getSttModeDirect())
@@ -761,6 +769,23 @@ class SettingsRepository(context: Context, appFlagDao: AppFlagDao? = null) {
     fun setEchoUiModel(modelId: String?) {
         prefs.edit().apply { if (modelId == null) remove("echoui_model") else putString("echoui_model", modelId) }.apply()
         _echoUiModel.value = modelId
+    }
+
+    fun getEchoUiAppEngineDirect(): String =
+        prefs.getString("echoui_app_engine", "auto")?.takeIf { it in setOf("auto", "cloud", "local") } ?: "auto"
+
+    fun setEchoUiAppEngine(engine: String) {
+        val clean = engine.lowercase().takeIf { it in setOf("auto", "cloud", "local") } ?: "auto"
+        prefs.edit().putString("echoui_app_engine", clean).apply()
+        _echoUiAppEngine.value = clean
+    }
+
+    fun getEchoUiLocalModelDirect(): String? = prefs.getString("echoui_local_model", null)?.takeIf { it.isNotBlank() }
+
+    fun setEchoUiLocalModel(modelId: String?) {
+        val clean = modelId?.trim()?.takeIf { it.isNotBlank() }
+        prefs.edit().apply { if (clean == null) remove("echoui_local_model") else putString("echoui_local_model", clean) }.apply()
+        _echoUiLocalModel.value = clean
     }
 
     /** "Live UI capability" override for one model (05 §10.3); null = automatic. */

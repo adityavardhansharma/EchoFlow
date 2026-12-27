@@ -26,8 +26,15 @@ import java.time.Instant
 interface HiddenModel {
     /** The streamed text of one hidden request, or null on failure. */
     suspend fun complete(systemPrompt: String, userText: String, timeoutMs: Long = 60_000, onPartial: (String) -> Unit = {}): String?
-    /** Whether hidden requests are possible now (a cloud model is selected). */
+    /** Whether cloud hidden UI-edit requests (`!ask`, `lazy`, remix, repair) are possible now. */
     val available: Boolean
+    /** Self-contained in-app `!ai(...)` completion (cloud OR on-device LiteRT). */
+    suspend fun completeAi(request: AiRequest, onPartial: (String) -> Unit = {}): AiReply {
+        val text = complete(request.systemPrompt, request.prompt, request.timeoutMs, onPartial)
+        return if (text != null) AiReply(text, "cloud") else AiReply(null, "cloud", "AI model unavailable")
+    }
+    /** Whether `!ai(...)` can run (true when either a cloud model or a local on-device model is available). */
+    val aiAvailable: Boolean get() = available
 }
 
 /** A block-safe tool (05 §8.7). */
