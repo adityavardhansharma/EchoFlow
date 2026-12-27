@@ -58,13 +58,14 @@ data class SimBody(
     var fixed: Boolean,
 )
 
-/** Transient collision or wall-bounce impact shockwave rendered by DrawScope. */
+/** Transient collision or wall-bounce impact shockwave rendered by DrawScope & optionally sonified. */
 data class PhysicsImpact(
     val x: Double,
     val y: Double,
     val intensity: Double,
     val ageSec: Double = 0.0,
     val maxAgeSec: Double = 0.36,
+    val bodyRadius: Double = 5.0,
 ) {
     val progress: Double get() = (ageSec / maxAgeSec.coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
 }
@@ -78,6 +79,7 @@ class MotionPhysicsWorld {
     private val bodyChains = LinkedHashMap<String, List<MotionScene.Companion.GroupTransform>>()
     private val groupedFields = java.util.IdentityHashMap<FieldMark, FieldMark>()
     private val impacts = ArrayList<PhysicsImpact>()
+    private val pendingImpacts = ArrayList<PhysicsImpact>()
     private var accumulator = 0.0
 
     var grabbedBodyId: String? = null
@@ -99,6 +101,7 @@ class MotionPhysicsWorld {
         bodyChains.clear()
         groupedFields.clear()
         impacts.clear()
+        pendingImpacts.clear()
         accumulator = 0.0
         grabbedBodyId = null
         grabVx = 0.0
@@ -107,11 +110,22 @@ class MotionPhysicsWorld {
 
     fun activeImpacts(): List<PhysicsImpact> = impacts.toList()
 
-    private fun recordImpact(x: Double, y: Double, speed: Double) {
+    /** Drains impacts spawned since the last call (used for haptic & pentatonic collision audio). */
+    fun drainNewImpacts(): List<PhysicsImpact> {
+        if (pendingImpacts.isEmpty()) return emptyList()
+        val out = pendingImpacts.toList()
+        pendingImpacts.clear()
+        return out
+    }
+
+    private fun recordImpact(x: Double, y: Double, speed: Double, bodyRadius: Double = 5.0) {
         if (speed < IMPACT_SPEED_THRESHOLD) return
         val intensity = ((speed - IMPACT_SPEED_THRESHOLD) / 90.0).coerceIn(0.25, 1.0)
+        val imp = PhysicsImpact(x = x, y = y, intensity = intensity, ageSec = 0.0, bodyRadius = bodyRadius)
         if (impacts.size >= MAX_IMPACTS) impacts.removeAt(0)
-        impacts += PhysicsImpact(x = x, y = y, intensity = intensity, ageSec = 0.0)
+        impacts += imp
+        if (pendingImpacts.size >= MAX_IMPACTS) pendingImpacts.removeAt(0)
+        pendingImpacts += imp
     }
 
     fun bodyState(id: String): SimBody? = bodies[id]
@@ -250,7 +264,7 @@ class MotionPhysicsWorld {
         grabVy = 0.0
     }
 
-    /** Advances the simulation by [dtSec] using fixed 120Hz substeps. */
+    /** Advances the simulation by [dtSec] using fixed 120Hz substeps (with optional 2D tilt [gravityX]). */
     fun step(
         dtSec: Double,
         view: ViewBox,
@@ -259,6 +273,7 @@ class MotionPhysicsWorld {
         fields: List<FieldMark>,
         anchors: Map<String, Vec2> = emptyMap(),
         touchPos: Vec2? = null,
+        gravityX: Double = 0.0,
     ) {
         if (dtSec <= 0.0) return
         val maxFrameDt = FIXED_DT * MAX_SUBSTEPS
@@ -278,7 +293,7 @@ class MotionPhysicsWorld {
         accumulator = (accumulator + clampedDt).coerceAtMost(maxFrameDt)
         var steps = 0
         while (accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
-            substep(FIXED_DT, view, gravity, links, fields, anchors, touchPos)
+            substep(FIXED_DT, view, gravityX, gravity, links, fields, anchors, touchPos)
             accumulator -= FIXED_DT
             steps++
         }
@@ -287,7 +302,8 @@ class MotionPhysicsWorld {
     private fun substep(
         dt: Double,
         view: ViewBox,
-        gravity: Double,
+        gravityX: Double,
+        gravityY: Double,
         links: List<SpringLinkMark>,
         fields: List<FieldMark>,
         anchors: Map<String, Vec2>,
@@ -299,11 +315,12 @@ class MotionPhysicsWorld {
         val idxById = HashMap<String, Int>(list.size)
         for (i in list.indices) idxById[list[i].id] = i
 
-        // 1. Gravity + Force Fields
+        // 1. 2D Gravity (supports phone tilt vector) + Force Fields
         for (i in list.indices) {
             val b = list[i]
             if (b.fixed || b.id == grabbedBodyId) continue
-            fy[i] += gravity * b.mass
+            fx[i] += gravityX * b.mass
+            fy[i] += gravityY * b.mass
             for (rawField in fields) {
                 val field = groupedFields[rawField] ?: rawField
                 val fPos = if (field.touch && touchPos != null) touchPos else Vec2(field.x, field.y)
@@ -425,7 +442,7 @@ class MotionPhysicsWorld {
                 a.vy -= impulse * invMA * ny
                 b.vx += impulse * invMB * nx
                 b.vy += impulse * invMB * ny
-                recordImpact(a.x + nx * a.r, a.y + ny * a.r, abs(velAlongNormal))
+                recordImpact(a.x + nx * a.r, a.y + ny * a.r, abs(velAlongNormal), bodyRadius = (a.r + b.r) * 0.5)
             }
         }
     }
@@ -441,13 +458,13 @@ class MotionPhysicsWorld {
         } else if (b.x < minX) {
             b.x = minX
             if (reflectVelocity && b.vx < 0) {
-                recordImpact(view.x, b.y, abs(b.vx))
+                recordImpact(view.x, b.y, abs(b.vx), bodyRadius = b.r)
                 b.vx = -b.vx * b.bounce
             }
         } else if (b.x > maxX) {
             b.x = maxX
             if (reflectVelocity && b.vx > 0) {
-                recordImpact(view.x + view.w, b.y, abs(b.vx))
+                recordImpact(view.x + view.w, b.y, abs(b.vx), bodyRadius = b.r)
                 b.vx = -b.vx * b.bounce
             }
         }
@@ -457,13 +474,13 @@ class MotionPhysicsWorld {
         } else if (b.y < minY) {
             b.y = minY
             if (reflectVelocity && b.vy < 0) {
-                recordImpact(b.x, view.y, abs(b.vy))
+                recordImpact(b.x, view.y, abs(b.vy), bodyRadius = b.r)
                 b.vy = -b.vy * b.bounce
             }
         } else if (b.y > maxY) {
             b.y = maxY
             if (reflectVelocity && b.vy > 0) {
-                recordImpact(b.x, view.y + view.h, abs(b.vy))
+                recordImpact(b.x, view.y + view.h, abs(b.vy), bodyRadius = b.r)
                 b.vy = -b.vy * b.bounce
             }
         }

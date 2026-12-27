@@ -28,6 +28,8 @@ object MotionCompiler {
         if (canvas.args["playing"]?.truthy() == true) return true
         if (canvas.args["controls"]?.truthy() == true) return true
         if (canvas.args["physics"]?.truthy() == true) return true
+        if (canvas.args["tilt"]?.truthy() == true) return true
+        if (canvas.args["sound"]?.truthy() == true) return true
         if (canvas.args["interactiveCamera"]?.truthy() == true) return true
         fun hasAdv(nodes: List<WNode>): Boolean = nodes.any { n ->
             n.type in ADVANCED_MARKS ||
@@ -75,18 +77,23 @@ object MotionCompiler {
         }
 
         val hasBeats = beats.isNotEmpty()
+        val tilt = canvas.args["tilt"]?.truthy() ?: false
+        val sound = canvas.args["sound"]?.truthy() ?: false
+        val physics = (canvas.args["physics"]?.truthy() ?: topMarks.any { it is BodyMark || it is SpringLinkMark }) || tilt
         return MotionScene(
             view = view,
-            playing = canvas.args["playing"]?.truthy() ?: hasBeats,
+            playing = canvas.args["playing"]?.truthy() ?: (hasBeats || tilt),
             controls = canvas.args["controls"]?.truthy() ?: hasBeats,
             captions = canvas.args["captions"]?.truthy() ?: true,
-            physics = canvas.args["physics"]?.truthy() ?: topMarks.any { it is BodyMark || it is SpringLinkMark },
-            gravity = num(canvas, "gravity") ?: 0.0,
+            physics = physics,
+            gravity = num(canvas, "gravity") ?: if (tilt) 95.0 else 0.0,
             interactiveCamera = canvas.args["interactiveCamera"]?.truthy() ?: false,
             loop = canvas.args["loop"]?.truthy() ?: true,
             beats = beats,
             marks = topMarks,
             camera = topCamera,
+            tilt = tilt,
+            sound = sound,
         )
     }
 

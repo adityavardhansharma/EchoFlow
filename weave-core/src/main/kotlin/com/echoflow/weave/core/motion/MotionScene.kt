@@ -505,11 +505,13 @@ data class MotionScene(
     val beats: List<MotionBeat>,
     val marks: List<MotionMark>,
     val camera: CameraTarget? = null,
+    val tilt: Boolean = false,
+    val sound: Boolean = false,
 ) {
     val totalDurationMs: Long get() = beats.sumOf { it.durationMs }.coerceAtLeast(0L)
     val hasBeats: Boolean get() = beats.isNotEmpty()
     val hasContinuousMotion: Boolean
-        get() = playing || physics || hasBeats ||
+        get() = playing || physics || tilt || hasBeats ||
             allMarks().any {
                 it is ParticlesMark || it is FlowMark || it is BodyMark || it is FieldMark ||
                     (it is ConnectMark && it.flow) ||
