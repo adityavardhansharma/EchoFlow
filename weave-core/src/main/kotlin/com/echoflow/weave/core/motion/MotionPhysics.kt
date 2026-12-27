@@ -75,7 +75,8 @@ class MotionPhysicsWorld {
 
     companion object {
         const val FIXED_DT = 1.0 / 120.0
-        const val MAX_SUBSTEPS = 4
+        /** 6 substeps at 120Hz covers the full 50ms frame clamp (20fps) without falling behind. */
+        const val MAX_SUBSTEPS = 6
         const val MAX_SPEED = 240.0
     }
 
@@ -236,7 +237,7 @@ class MotionPhysicsWorld {
         touchPos: Vec2? = null,
     ) {
         if (bodies.isEmpty() || dtSec <= 0.0) return
-        accumulator += dtSec.coerceAtMost(0.05)
+        accumulator = (accumulator + dtSec.coerceAtMost(FIXED_DT * MAX_SUBSTEPS)).coerceAtMost(FIXED_DT * MAX_SUBSTEPS)
         var steps = 0
         while (accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
             substep(FIXED_DT, view, gravity, links, fields, anchors, touchPos)

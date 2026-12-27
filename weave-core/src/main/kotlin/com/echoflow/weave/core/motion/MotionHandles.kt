@@ -100,6 +100,9 @@ class MotionHandlesController {
                     existing.lastDeclaredPos = declaredPos
                     if (activeHandleId != m.id && m.autoSpin == 0.0) {
                         existing.pos = declaredPos
+                        val refreshed = initialScalar(m, view)
+                        existing.scalar = refreshed
+                        existing.lastSnapBucket = m.snap?.let { round(refreshed / it).toLong() }
                     }
                 }
             }

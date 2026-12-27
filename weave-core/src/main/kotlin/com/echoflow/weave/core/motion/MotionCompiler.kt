@@ -195,9 +195,9 @@ object MotionCompiler {
             "path" -> {
                 val rawFill = word(n, "fill")
                 val rawStroke = word(n, "stroke")
-                val hasTrim = n.args["trim"] != null
-                val resolvedFill = if (rawFill == null && rawStroke == null && !hasTrim) "primary" else rawFill
-                val resolvedStroke = rawStroke ?: if (rawFill == null && hasTrim) "primary" else null
+                val hasActiveTrim = trim < 0.999
+                val resolvedFill = if (rawFill == null && rawStroke == null && !hasActiveTrim) "primary" else rawFill
+                val resolvedStroke = rawStroke ?: if (rawFill == null && hasActiveTrim) "primary" else null
                 PathMark(
                     id = id,
                     d = str(n, "d", f).orEmpty(),
