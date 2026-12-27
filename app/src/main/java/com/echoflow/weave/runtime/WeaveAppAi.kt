@@ -146,11 +146,15 @@ class WeaveAppAi(private val context: Context) {
             val path = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path else uri
             path?.let { java.io.File(it).canonicalFile }
         }.getOrNull() ?: return null
+        val cacheRoot = appContext.cacheDir.canonicalFile
         val allowedRoots = listOf(
             java.io.File(appContext.filesDir, "generated_images").canonicalFile,
-            java.io.File(appContext.cacheDir, "weave_camera").canonicalFile,
+            java.io.File(cacheRoot, "weave_camera").canonicalFile,
         )
-        return if (allowedRoots.any { root -> file.path.startsWith(root.path + java.io.File.separator) } && file.isFile) {
+        val inAllowedDir = allowedRoots.any { root -> file.path.startsWith(root.path + java.io.File.separator) }
+        val isSketchCacheFile = file.parentFile?.canonicalFile == cacheRoot &&
+            file.name.startsWith("weave-sketch-") && file.name.endsWith(".png")
+        return if ((inAllowedDir || isSketchCacheFile) && file.isFile) {
             file.path
         } else null
     }
