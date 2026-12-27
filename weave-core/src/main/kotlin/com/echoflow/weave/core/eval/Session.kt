@@ -783,6 +783,19 @@ class Session(
         return runs.size
     }
 
+    /** Fires each widget-eligible `every` effect once immediately (for manual 1-tap widget refresh). */
+    fun triggerScheduledEveryOnce(minPeriodMs: Long): Int {
+        var ran = 0
+        for (e in program.effects.values.filter { it.trigger.callee == "every" }) {
+            val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue
+            val period = maxOf(iv, Limits.MIN_TIMER_MS)
+            if (period < minPeriodMs) continue
+            runEffect(e, WNull, intArrayOf(0))
+            ran++
+        }
+        return ran
+    }
+
     private fun startEvery() {
         for (e in program.effects.values.filter { it.trigger.callee == "every" }) {
             val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue

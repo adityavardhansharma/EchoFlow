@@ -241,6 +241,9 @@ object WidgetRefresh {
             val beforeState = LinkedHashMap(session.state)
             val before = StateCodec.encodeState(program, session.state)
             session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
+            if (forceQueries && "ai.refresh" in allowed && session.outbox.none { it.kind == "ai" }) {
+                session.triggerScheduledEveryOnce(WidgetProfile.MIN_EVERY_MS)
+            }
 
             if (session.outbox.any { it.kind == "ai" } && "ai.refresh" in allowed) {
                 val dayKey = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate().toString()
