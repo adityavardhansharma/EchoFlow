@@ -10,6 +10,8 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -55,10 +57,11 @@ fun BindMotionTiltSensor(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestOnGravityChanged by rememberUpdatedState(onGravityChanged)
 
     DisposableEffect(context, lifecycleOwner, enabled, active) {
         if (!enabled || !active) {
-            onGravityChanged(Vec2(0.0, 1.0))
+            latestOnGravityChanged(Vec2(0.0, 1.0))
             return@DisposableEffect onDispose {}
         }
 
@@ -97,7 +100,7 @@ fun BindMotionTiltSensor(
                     filtX = rawX
                     filtY = rawY
                 }
-                onGravityChanged(MotionTiltMapper.mapToScreenGravity(filtX, filtY, displayRotation()))
+                latestOnGravityChanged(MotionTiltMapper.mapToScreenGravity(filtX, filtY, displayRotation()))
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
