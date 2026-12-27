@@ -219,6 +219,19 @@ object WeaveEffects {
                 cm?.setPrimaryClip(ClipData.newPlainText("EchoFlow", s(a0, block)))
             }
             "confetti" -> { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM); WeaveConfetti.burst(block) }
+            "speak" -> {
+                val text = s(arg(0, "text"), block)
+                val lang = s(e.named["lang"], block).takeIf { it.isNotBlank() }
+                val rate = (e.named["rate"] as? com.echoflow.weave.core.eval.WNum)?.v?.toFloat() ?: 1f
+                WeaveAudio.speak(context, text, lang, rate)
+            }
+            "tone" -> {
+                val freq = (arg(0, "freq") as? com.echoflow.weave.core.eval.WNum)?.v ?: 440.0
+                val durMs = (e.named["dur"] as? com.echoflow.weave.core.eval.WDur)?.ms ?: 180L
+                val wave = s(e.named["wave"], block).ifBlank { "sine" }
+                val vol = (e.named["volume"] as? com.echoflow.weave.core.eval.WNum)?.v ?: 0.4
+                WeaveAudio.playTone(freq, durMs, wave, vol)
+            }
             "say" -> {
                 val text = s(arg(0, "text"), block)
                 val attach = (e.named["attach"] as? com.echoflow.weave.core.eval.WList)?.items
