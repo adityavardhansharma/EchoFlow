@@ -73,7 +73,12 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
         var studioRow by remember { mutableStateOf<WeaveLibraryRow?>(null) }
         val pin: (WeaveLibraryRow) -> Unit = { row -> studioRow = row }
         studioRow?.let { row ->
-            val currentStyle = WeaveWidgets.styleFor(context, row.id)
+            val headerHint = remember(row.source) {
+                runCatching {
+                    com.echoflow.weave.core.program.Compiler.compile(row.source, com.echoflow.weave.core.catalog.BuiltinCatalog).header.widgetStyle
+                }.getOrNull()
+            }
+            val currentStyle = WeaveWidgets.styleFor(context, row.id, headerHint)
             com.echoflow.weave.widget.WidgetPinPreviewSheet(
                 title = row.title,
                 iconName = row.icon,

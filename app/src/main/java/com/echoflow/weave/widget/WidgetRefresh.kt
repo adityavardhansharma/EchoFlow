@@ -197,8 +197,13 @@ object WidgetRefresh {
                 executePendingAi(
                     session = session,
                     runAi = { req, cb ->
-                        val isLocal = req.enginePreference == "local"
-                        if (isLocal) {
+                        // Resolve which engine will actually execute BEFORE charging daily cloud vs local budget
+                        val effectiveEngine = if (aiRunner != null) {
+                            if (req.enginePreference == "local") "local" else "cloud"
+                        } else {
+                            appAi.resolveModel(req.enginePreference)?.second ?: req.enginePreference
+                        }
+                        if (effectiveEngine == "local") {
                             if (localUsed >= MAX_LOCAL_AI_RUNS_PER_DAY) {
                                 AiReply(null, "local", "Daily local widget AI refresh limit reached ($MAX_LOCAL_AI_RUNS_PER_DAY/day)")
                             } else {
@@ -208,11 +213,17 @@ object WidgetRefresh {
                             }
                         } else {
                             if (cloudUsed >= MAX_CLOUD_AI_RUNS_PER_DAY) {
-                                AiReply(null, req.enginePreference, "Daily cloud widget AI refresh limit reached ($MAX_CLOUD_AI_RUNS_PER_DAY/day)")
+                                AiReply(null, effectiveEngine, "Daily cloud widget AI refresh limit reached ($MAX_CLOUD_AI_RUNS_PER_DAY/day)")
                             } else {
                                 cloudUsed++
                                 prefs.edit().putInt(cloudKey, cloudUsed).apply()
-                                runner(req, cb)
+                                val reply = runner(req, cb)
+                                // If auto mode fell back to local execution, record against local quota too
+                                if (reply.engine == "local" && effectiveEngine != "local") {
+                                    localUsed++
+                                    prefs.edit().putInt(localKey, localUsed).apply()
+                                }
+                                reply
                             }
                         }
                     },

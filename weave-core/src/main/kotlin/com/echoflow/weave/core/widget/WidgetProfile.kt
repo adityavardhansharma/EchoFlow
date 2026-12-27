@@ -70,7 +70,7 @@ object WidgetProfile {
     val CHART_TYPES = setOf("LineChart", "AreaChart", "BarChart", "PieChart", "DonutChart")
     val LEAVES = setOf(
         "Text", "Markdown", "Title", "Metric", "Progress", "Icon", "Image", "Button", "IconButton",
-        "List", "Sparkline", "Check", "Toggle", "Stepper", "Gauge", "Heatcal", "Heatmap",
+        "List", "Sparkline", "Check", "Toggle", "Stepper", "Gauge", "Heatcal",
         "Canvas", "Clock", "Shape", "TextField", "VoiceInput", "PhotoPick", "Pager", "Carousel",
     ) + CHART_TYPES
     val COMPONENTS = STACKS + AS_COLUMN + LEAVES
@@ -126,16 +126,29 @@ object WidgetProfile {
     data class CheckItem(val label: String, val checked: Boolean, val key: String, val isToggle: Boolean, val disabled: Boolean = false) : W
     data class StepControl(val label: String, val valueText: String, val key: String, val min: Double?, val max: Double?, val step: Double, val disabled: Boolean = false) : W
     data class QuickInput(val label: String, val placeholder: String, val key: String, val placeState: String?, val mode: InputMode, val disabled: Boolean = false) : W
-    data class PagerDeck(val pages: List<W>, val key: String) : W
+    data class PagerDeck(
+        val pages: List<W>,
+        val key: String,
+        val initialIndex: Int = 0,
+        val hasBoundIndex: Boolean = false,
+    ) : W
 
     data class Items(val lines: List<String>, val more: Int) : W
     /** A part the widget can't draw; tapping it opens the block in EchoFlow. */
     data object Open : W
 
-    fun isLocal(onTap: WValue?): Boolean = when (onTap) {
-        is WAction -> onTap.kind in LOCAL_ACTIONS
-        is WList -> onTap.items.isNotEmpty() && onTap.items.all { isLocal(it) }
-        else -> false
+    private const val MAX_LOCAL_ACTION_CHECKS = 32
+
+    fun isLocal(onTap: WValue?): Boolean = isLocalBounded(onTap, intArrayOf(MAX_LOCAL_ACTION_CHECKS))
+
+    private fun isLocalBounded(onTap: WValue?, budget: IntArray): Boolean {
+        if (budget[0] <= 0) return false
+        budget[0]--
+        return when (onTap) {
+            is WAction -> onTap.kind in LOCAL_ACTIONS
+            is WList -> onTap.items.isNotEmpty() && onTap.items.all { isLocalBounded(it, budget) }
+            else -> false
+        }
     }
 
     /** The widget tree for [root], drawn from [session]'s current state (respecting [sizeClass] density). */
@@ -215,7 +228,7 @@ object WidgetProfile {
                 Spark(downsample(values), word(n.args["tone"]) ?: "primary")
             }
             in CHART_TYPES -> extractChart(n, f)
-            "Heatcal", "Heatmap" -> {
+            "Heatcal" -> {
                 val raw = ((n.args["values"] ?: n.args["data"]) as? WList)?.items ?: emptyList()
                 val valKey = word(n.args["value"]) ?: "value"
                 val today = s.ctx.formatter.now().atZone(s.ctx.formatter.zone).toLocalDate()
@@ -341,7 +354,11 @@ object WidgetProfile {
             }
             "Pager", "Carousel" -> {
                 val pages = n.children.take(6).mapNotNull { node(it, s, f, budget, sizeClass) }
-                if (pages.isEmpty()) Open else PagerDeck(pages, n.key)
+                if (pages.isEmpty()) Open else {
+                    val bound = n.type == "Pager" && n.places["index"] != null
+                    val idx = if (n.type == "Pager") ((n.args["index"] as? WNum)?.v?.toInt() ?: 0).coerceIn(0, pages.lastIndex) else 0
+                    PagerDeck(pages, n.key, initialIndex = idx, hasBoundIndex = bound)
+                }
             }
             "List" -> {
                 val limit = if (sizeClass == WidgetSizeClass.SMALL) 3 else MAX_LIST_ITEMS

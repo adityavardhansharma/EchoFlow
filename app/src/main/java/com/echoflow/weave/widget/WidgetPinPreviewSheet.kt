@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -105,6 +106,7 @@ fun WidgetPinPreviewSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -348,10 +350,35 @@ private fun PreviewWidgetNode(w: W, p: WidgetPalette, sizeClass: WidgetSizeClass
         ) {
             Text(w.placeholder, color = Color(p.textPrimary), fontSize = 11.sp, maxLines = 1)
         }
-        is WidgetProfile.PagerDeck -> w.pages.firstOrNull()?.let { PreviewWidgetNode(it, p, sizeClass) }
+        is WidgetProfile.PagerDeck -> w.pages.getOrNull(w.initialIndex.coerceIn(0, (w.pages.lastIndex).coerceAtLeast(0)))?.let { PreviewWidgetNode(it, p, sizeClass) }
         is WidgetProfile.Items -> Column {
             w.lines.take(3).forEach { Text("• $it", color = Color(p.textPrimary), fontSize = 11.sp, maxLines = 1) }
         }
+        is WidgetProfile.ClockCard -> {
+            val bmp = remember(w, p) { WidgetBitmaps.clock(w.epochMs, p, 160, w.zoneId).asImageBitmap() }
+            Image(bmp, w.label ?: "Clock", modifier = Modifier.size(64.dp))
+        }
+        is WidgetProfile.ShapeCard -> {
+            val bmp = remember(w, p) { WidgetBitmaps.shape(w.shape, p, w.tone, w.label, 120).asImageBitmap() }
+            Image(bmp, w.label, modifier = Modifier.size(48.dp))
+        }
+        is WidgetProfile.Spark -> {
+            val bmp = remember(w) { WidgetBitmaps.spark(w.values, 260, 64, 4f).asImageBitmap() }
+            Image(bmp, null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxWidth().height(28.dp))
+        }
+        is WidgetProfile.Glyph -> Icon(
+            TokenResolver.icon(w.name),
+            contentDescription = null,
+            tint = Color(p.toneColor(w.tone)),
+            modifier = Modifier.size(20.dp),
+        )
+        is WidgetProfile.IconTap -> Box(
+            Modifier.size(30.dp).clip(CircleShape).background(Color(p.tileBg)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(TokenResolver.icon(w.icon), contentDescription = w.label, tint = Color(p.toneColor(w.tone)), modifier = Modifier.size(16.dp))
+        }
+        WidgetProfile.Open -> Text("Open in EchoFlow →", color = Color(p.accent), fontSize = 11.sp, fontWeight = FontWeight.Medium)
         else -> Spacer(Modifier.height(2.dp))
     }
 }

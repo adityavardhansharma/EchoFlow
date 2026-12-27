@@ -542,7 +542,7 @@ private fun BlockMenu(controller: WeaveBlockController, open: Boolean, onDismiss
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val rt = com.echoflow.weave.compose.LocalWeaveRuntime.current
         if (rt != null && controller.messageId?.startsWith(com.echoflow.weave.runtime.WeaveRuntime.LIBRARY) != true) {
-            DropdownMenuItem({ Text("Keep in Library") }, { rt.keep(controller); controller.flashChip("Kept in Library"); onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("bookmark_add"), null) })
+            DropdownMenuItem({ Text("Keep in Library") }, { rt.keep(controller, ctx); controller.flashChip("Kept in Library"); onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("bookmark_add"), null) })
         }
         DropdownMenuItem({ Text("Share as image") }, {
             onDismiss()

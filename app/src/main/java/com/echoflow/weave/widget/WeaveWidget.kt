@@ -294,6 +294,38 @@ class WeaveWidget : GlanceAppWidget() {
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
+
+        /** Advances a bound `Pager($idx)` control in place on saved state (or falls back to preference paging for `Carousel`). */
+        suspend fun stepPagerControl(
+            context: Context,
+            libraryId: String,
+            key: String,
+            direction: Int,
+            count: Int,
+            bound: Boolean,
+            widgetSize: String? = null,
+        ): Boolean {
+            if (!bound) {
+                WeaveWidgets.stepPager(context, libraryId, key, direction, count)
+                return true
+            }
+            return WeaveWidgets.lock(libraryId).withLock {
+                val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
+                val row = dao.get(libraryId) ?: return false
+                val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
+                val node = WidgetProfile.findByKey(session, key) ?: return false
+                if (node.type != "Pager") return false
+                val place = node.places["index"] ?: return false
+                val total = count.coerceAtLeast(1)
+                val cur = ((node.args["index"] as? WNum)?.v?.toInt() ?: 0).coerceIn(0, total - 1)
+                val next = ((cur + direction) % total + total) % total
+                session.input(place, WNum.of(next), node.args["onChange"])
+                val json = StateCodec.encodeState(program, session.state)
+                dao.updateState(libraryId, json, System.currentTimeMillis())
+                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
+                true
+            }
+        }
     }
 }
 
@@ -764,12 +796,31 @@ private fun Part(
         }
 
         is WidgetProfile.PagerDeck -> {
-            val idx = (m.pagerIndices[w.key] ?: 0).coerceIn(0, (w.pages.lastIndex).coerceAtLeast(0))
+            val rawIdx = if (w.hasBoundIndex) w.initialIndex else (m.pagerIndices[w.key] ?: w.initialIndex)
+            val idx = rawIdx.coerceIn(0, (w.pages.lastIndex).coerceAtLeast(0))
             val prev = if (m.libraryId != null) {
-                actionRunCallback<WidgetPageStep>(actionParametersOf(WidgetPageStep.LIBRARY to m.libraryId, WidgetPageStep.KEY to w.key, WidgetPageStep.DIR to -1, WidgetPageStep.COUNT to w.pages.size))
+                actionRunCallback<WidgetPageStep>(
+                    actionParametersOf(
+                        WidgetPageStep.LIBRARY to m.libraryId,
+                        WidgetPageStep.KEY to w.key,
+                        WidgetPageStep.DIR to -1,
+                        WidgetPageStep.COUNT to w.pages.size,
+                        WidgetPageStep.BOUND to w.hasBoundIndex,
+                        WidgetPageStep.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             val next = if (m.libraryId != null) {
-                actionRunCallback<WidgetPageStep>(actionParametersOf(WidgetPageStep.LIBRARY to m.libraryId, WidgetPageStep.KEY to w.key, WidgetPageStep.DIR to 1, WidgetPageStep.COUNT to w.pages.size))
+                actionRunCallback<WidgetPageStep>(
+                    actionParametersOf(
+                        WidgetPageStep.LIBRARY to m.libraryId,
+                        WidgetPageStep.KEY to w.key,
+                        WidgetPageStep.DIR to 1,
+                        WidgetPageStep.COUNT to w.pages.size,
+                        WidgetPageStep.BOUND to w.hasBoundIndex,
+                        WidgetPageStep.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             Column(GlanceModifier.fillMaxWidth()) {
                 w.pages.getOrNull(idx)?.let { page ->
@@ -889,8 +940,9 @@ class WidgetPageStep : ActionCallback {
         val key = parameters[KEY] ?: return
         val dir = parameters[DIR] ?: 1
         val count = parameters[COUNT] ?: 1
-        WeaveWidgets.stepPager(context, libraryId, key, dir, count)
-        WeaveWidget().update(context, glanceId)
+        val bound = parameters[BOUND] ?: false
+        WeaveWidget.stepPagerControl(context, libraryId, key, dir, count, bound, parameters[SIZE])
+        WeaveWidget.redrawAll(context)
     }
 
     companion object {
@@ -898,5 +950,7 @@ class WidgetPageStep : ActionCallback {
         val KEY = ActionParameters.Key<String>("key")
         val DIR = ActionParameters.Key<Int>("dir")
         val COUNT = ActionParameters.Key<Int>("count")
+        val BOUND = ActionParameters.Key<Boolean>("bound")
+        val SIZE = ActionParameters.Key<String>("size")
     }
 }

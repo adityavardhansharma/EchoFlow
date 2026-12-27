@@ -129,9 +129,7 @@ fun WeaveHostLayer(
     }
     runtime.onLibraryChanged = { com.echoflow.weave.widget.WeaveWidgets.redrawSoon(context.applicationContext) }
     runtime.onChatBlockEdited = { chatId, blockId, newSource, newTitle, resetStates ->
-        runtime.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            com.echoflow.weave.widget.WeaveWidgets.syncLinkedChatEdit(context.applicationContext, chatId, blockId, newSource, newTitle, resetStates)
-        }
+        com.echoflow.weave.widget.WeaveWidgets.enqueueLinkedChatEdit(context.applicationContext, chatId, blockId, newSource, newTitle, resetStates)
     }
     val host = remember(runtime) {
         object : WeaveHost {

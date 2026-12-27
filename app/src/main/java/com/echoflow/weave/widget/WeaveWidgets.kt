@@ -17,11 +17,18 @@ import com.echoflow.weave.core.eval.Session
 import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.program.Compiler
 import com.echoflow.weave.core.program.StateCodec
+import com.echoflow.weave.core.widget.WidgetSizeClass
 import com.echoflow.weave.core.widget.WidgetStyle
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.asCoroutineDispatcher
 
 /**
  * Home-screen widgets for kept blocks (05 §16): which block each widget shows, pinning, the
@@ -131,16 +138,20 @@ object WeaveWidgets {
     }
 
     /**
-     * Exact background capabilities requested by [source], discovered via canonical parsed program
-     * (handles arbitrary whitespace before `(` as well as `widget` bindings) without over-granting.
+     * Exact background capabilities requested by [source], evaluated across all responsive
+     * [WidgetSizeClass] views + canonical parsed program so variable-named and size-branched
+     * queries are discovered accurately without over-granting.
      */
     fun requestedBackgroundTools(source: String): Set<String> {
         val tools = LinkedHashSet<String>()
         val canonical = runCatching {
             val program = Compiler.compile(source, BuiltinCatalog)
-            val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
-            session.nodes()
-            session.widgetRoot()
+            val baseSession = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
+            baseSession.nodes()
+            for (sc in WidgetSizeClass.entries) {
+                val ws = Session(program, EvalContext(widgetSize = sc.id, queryValue = { _, tool, _, _ -> tools += tool; null }))
+                ws.widgetRoot()
+            }
             program.print(BuiltinCatalog)
         }.getOrDefault(source)
         val combined = "$source\n$canonical"
@@ -153,18 +164,23 @@ object WeaveWidgets {
     }
 
     /**
-     * The tools a kept block's queries call. Read from the parsed program as well as by evaluating
-     * both `root` and `widget` views once with no query results.
+     * The tools a kept block's queries call, evaluated across `root` and every responsive `widget`
+     * size class plus canonical source fallback.
      */
     fun queryTools(row: WeaveLibraryRow): Set<String> = runCatching {
         val tools = LinkedHashSet<String>()
         val program = Compiler.compile(row.source, BuiltinCatalog)
         val canonical = program.print(BuiltinCatalog)
         Regex("""\bquery\s*\(\s*"([A-Za-z_.]+)"""").findAll("${row.source}\n$canonical").forEach { tools += it.groupValues[1] }
+        val state = StateCodec.decodeState(program, row.stateJson)
         val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
-        session.restore(StateCodec.decodeState(program, row.stateJson))
+        session.restore(state)
         session.nodes()
-        session.widgetRoot()
+        for (sc in WidgetSizeClass.entries) {
+            val ws = Session(program, EvalContext(widgetSize = sc.id, queryValue = { _, tool, _, _ -> tools += tool; null }))
+            ws.restore(state)
+            ws.widgetRoot()
+        }
         tools.filter { it in WidgetRefresh.TOOLS }.toSet()
     }.getOrDefault(emptySet())
 
@@ -214,6 +230,29 @@ object WeaveWidgets {
     fun linkedLibraryIds(context: Context, chatId: String, blockId: String): Set<String> =
         prefs(context).getString("link:$chatId:$blockId", null)
             ?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
+    /** Process-scoped single-threaded scope preserving exact acceptance order of linked chat edits even after a chat screen closes. */
+    private val editSyncScope = CoroutineScope(
+        SupervisorJob() + Executors.newSingleThreadExecutor { r ->
+            Thread(r, "weave-widget-edit-sync").apply { isDaemon = true }
+        }.asCoroutineDispatcher(),
+    )
+
+    fun enqueueLinkedChatEdit(
+        context: Context,
+        chatId: String,
+        blockId: String,
+        newSource: String,
+        newTitle: String? = null,
+        resetStates: Set<String> = emptySet(),
+    ) {
+        val appCtx = context.applicationContext
+        editSyncScope.launch {
+            runCatching {
+                syncLinkedChatEdit(appCtx, chatId, blockId, newSource, newTitle, resetStates)
+            }
+        }
+    }
 
     /**
      * Propagates an accepted chat `weave edit` directly to every linked kept block & pinned widget,

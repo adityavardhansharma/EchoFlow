@@ -121,21 +121,41 @@ object WidgetBitmaps {
 
         when (kind) {
             WidgetProfile.ChartKind.BAR -> {
-                val maxV = values.max().coerceAtLeast(1e-6)
+                val minV = min(0.0, values.min())
+                val maxV = max(0.0, values.max())
+                val span = (maxV - minV).coerceAtLeast(1e-6)
                 val padX = w * 0.04f
                 val padY = h * 0.12f
+                val plotH = h - padY * 2f
+                val zeroY = (padY + plotH * (maxV / span)).toFloat()
                 val slotW = (w - padX * 2f) / values.size.coerceAtLeast(1)
                 val barW = (slotW * 0.62f).coerceIn(6f, 44f)
                 val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-                val peak = values.max()
+                val peakAbs = values.maxOf { kotlin.math.abs(it) }
+                // Subtle baseline when chart contains zero or negative values
+                if (minV < 0.0) {
+                    val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = withAlpha(palette.textMuted, 0.3f)
+                        strokeWidth = 1.5f
+                    }
+                    c.drawLine(padX, zeroY, w - padX, zeroY, basePaint)
+                }
                 values.forEachIndexed { i, v ->
-                    val frac = (v / maxV).toFloat().coerceIn(0.05f, 1f)
-                    val bh = (h - padY * 2f) * frac
                     val left = padX + i * slotW + (slotW - barW) * 0.5f
-                    val top = h - padY - bh
-                    fill.color = if (v >= peak * 0.999) accent else withAlpha(accent, 0.42f)
-                    val r = min(barW * 0.45f, 10f)
-                    c.drawRoundRect(RectF(left, top, left + barW, h - padY), r, r, fill)
+                    val yVal = (padY + plotH * ((maxV - v) / span)).toFloat()
+                    val top = min(zeroY, yVal)
+                    val bottom = max(zeroY, yVal)
+                    val bh = bottom - top
+                    val isPeak = peakAbs > 0.0 && kotlin.math.abs(v) >= peakAbs * 0.999
+                    fill.color = when {
+                        v < 0.0 -> if (isPeak) palette.negative else withAlpha(palette.negative, 0.55f)
+                        v == 0.0 -> withAlpha(palette.textMuted, 0.35f)
+                        else -> if (isPeak) accent else withAlpha(accent, 0.42f)
+                    }
+                    val drawTop = if (bh < 2f) zeroY - 1.5f else top
+                    val drawBottom = if (bh < 2f) zeroY + 1.5f else bottom
+                    val r = min(barW * 0.45f, min(10f, (drawBottom - drawTop) * 0.5f))
+                    c.drawRoundRect(RectF(left, drawTop, left + barW, drawBottom), r, r, fill)
                 }
             }
             WidgetProfile.ChartKind.DONUT -> {

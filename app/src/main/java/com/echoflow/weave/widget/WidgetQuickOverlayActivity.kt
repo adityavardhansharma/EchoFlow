@@ -58,10 +58,14 @@ import androidx.compose.ui.unit.dp
 import com.echoflow.data.AppDatabase
 import com.echoflow.ui.lock.AppLock
 import com.echoflow.ui.theme.EchoFlowTheme
+import com.echoflow.weave.core.eval.Coercion
 import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.WFn
 import com.echoflow.weave.core.eval.WImage
+import com.echoflow.weave.core.eval.WNull
+import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WStr
+import com.echoflow.weave.core.eval.WSym
 import com.echoflow.weave.core.eval.truthy
 import com.echoflow.weave.core.program.StateCodec
 import com.echoflow.weave.core.widget.WidgetProfile
@@ -418,6 +422,9 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
                 val row = dao.get(libraryId) ?: return@withContext "Widget block not found."
                 val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(appCtx, libraryId).fields, widgetSize = widgetSize)
                 val node = if (nodeKey.isNotBlank()) WidgetProfile.findByKey(session, nodeKey) else null
+                if (nodeKey.isNotBlank() && node == null) {
+                    return@withContext "This widget control changed. Tap the updated widget to retry."
+                }
                 if (node?.args?.get("disabled")?.truthy() == true) {
                     return@withContext "This control is disabled."
                 }
@@ -431,7 +438,19 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
                 val place = node?.places?.get("value") ?: placeState.takeIf { it.isNotBlank() }?.let { Place(it, emptyList()) }
                     ?: return@withContext "No editable state bound on this widget."
 
-                val wVal = if (imageUri != null && node?.type == "PhotoPick") WImage(imageUri, 0, 0) else WStr(textValue)
+                val kindWord = when (val k = node?.args?.get("kind")) { is WSym -> k.name; is WStr -> k.v; else -> null }
+                val wVal = when {
+                    imageUri != null && node?.type == "PhotoPick" -> WImage(imageUri, 0, 0)
+                    node?.type == "TextField" && kindWord == "number" -> {
+                        if (textValue.isBlank()) WNull
+                        else {
+                            val parsed = Coercion.parseNumber(textValue)
+                                ?: return@withContext "Please enter a valid number."
+                            WNum.of(parsed)
+                        }
+                    }
+                    else -> WStr(textValue)
+                }
                 session.input(place, wVal, node?.args?.get("onChange"))
 
                 // Fire component-specific completion handler (onDone for VoiceInput/TextField, onPick for PhotoPick)

@@ -244,31 +244,52 @@ class WeaveRuntime(
         } else dao.get(messageId, blockKey)
     }
 
-    /** "Keep in Library" (01 §23.5): source and state of the current version. */
+    /** "Keep in Library" (01 §23.5): source and state of the current version (preserving widget state when updating an existing linked row). */
     fun keep(controller: WeaveBlockController, context: android.content.Context? = null): String? {
         val p = controller.program ?: return null
         val s = controller.session ?: return null
         val now = System.currentTimeMillis()
         val chatId = controller.chatId
         val blockId = controller.blockId
-        val existingLinked = if (context != null && chatId != null && blockId != null) {
-            com.echoflow.weave.widget.WeaveWidgets.linkedLibraryIds(context, chatId, blockId).firstOrNull()
+        val appCtx = context?.applicationContext
+        val existingLinked = if (appCtx != null && chatId != null && blockId != null) {
+            com.echoflow.weave.widget.WeaveWidgets.linkedLibraryIds(appCtx, chatId, blockId).firstOrNull()
         } else null
         val id = existingLinked ?: java.util.UUID.randomUUID().toString()
-        val row = com.echoflow.weave.runtime.storage.WeaveLibraryRow(
-            id = id,
-            title = p.header.title ?: "Block",
-            icon = p.header.icon ?: "widgets",
-            source = controller.source(),
-            stateJson = StateCodec.encodeState(p, s.state),
-            lazyJson = controller.lazyJson(),
-            pinnedWidgetId = null,
-            createdAt = now,
-            updatedAt = now,
-        )
-        writes.launch { library.upsert(row) }
-        if (context != null && chatId != null && blockId != null) {
-            com.echoflow.weave.widget.WeaveWidgets.linkChatBlock(context, chatId, blockId, id)
+        val source = controller.source()
+        val title = p.header.title ?: "Block"
+        val icon = p.header.icon ?: "widgets"
+        val encodedState = StateCodec.encodeState(p, s.state)
+        val lazyJson = controller.lazyJson()
+        writes.launch {
+            com.echoflow.weave.widget.WeaveWidgets.lock(id).withLock {
+                val existing = if (existingLinked != null) library.get(id) else null
+                val row = if (existing != null) {
+                    existing.copy(
+                        title = title,
+                        icon = icon,
+                        source = source,
+                        lazyJson = lazyJson,
+                        updatedAt = now,
+                    )
+                } else {
+                    com.echoflow.weave.runtime.storage.WeaveLibraryRow(
+                        id = id,
+                        title = title,
+                        icon = icon,
+                        source = source,
+                        stateJson = encodedState,
+                        lazyJson = lazyJson,
+                        pinnedWidgetId = null,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                }
+                library.upsert(row)
+                if (appCtx != null && chatId != null && blockId != null) {
+                    com.echoflow.weave.widget.WeaveWidgets.linkChatBlock(appCtx, chatId, blockId, id)
+                }
+            }
         }
         return id
     }
