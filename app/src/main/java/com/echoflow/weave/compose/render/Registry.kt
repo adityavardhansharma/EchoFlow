@@ -11,6 +11,7 @@ import com.echoflow.weave.compose.components.Media
 import com.echoflow.weave.compose.components.Play
 import com.echoflow.weave.compose.components.Visual
 import com.echoflow.weave.compose.components.Collections
+import com.echoflow.weave.compose.components.DynamicInputs
 import com.echoflow.weave.compose.components.Inputs
 import com.echoflow.weave.compose.components.Layout
 import com.echoflow.weave.compose.components.Navigation
@@ -86,6 +87,7 @@ object Registry {
         "Accordion" to { n, c, m -> Navigation.AccordionR(n, c, m) },
         "Reveal" to { n, c, m -> Navigation.RevealR(n, c, m) },
         "Flip" to { n, c, m -> Navigation.FlipR(n, c, m) },
+        "NavBar" to { n, c, m -> DynamicInputs.NavBarR(n, c, m) },
         // charts
         "Chart" to { n, c, m -> Charts.ChartR(n, c, m) },
         "LineChart" to { n, c, m -> Charts.ChartR(n, c, m) },
@@ -114,6 +116,9 @@ object Registry {
         "ColorPick" to { n, c, m -> InputsMore.ColorPickR(n, c, m) },
         "RatingInput" to { n, c, m -> InputsMore.RatingInputR(n, c, m) },
         "Pad2D" to { n, c, m -> InputsMore.Pad2DR(n, c, m) },
+        "Knob" to { n, c, m -> DynamicInputs.KnobR(n, c, m) },
+        "VoiceInput" to { n, c, m -> DynamicInputs.VoiceInputR(n, c, m) },
+        "PhotoPick" to { n, c, m -> DynamicInputs.PhotoPickR(n, c, m) },
         "Sketch" to { n, c, m -> InputsMore.SketchR(n, c, m) },
         "Swipe" to { n, c, m -> InputsMore.SwipeR(n, c, m) },
         "Rank" to { n, c, m -> InputsMore.RankR(n, c, m) },
