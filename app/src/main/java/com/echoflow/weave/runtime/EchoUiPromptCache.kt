@@ -1,6 +1,7 @@
 package com.echoflow.weave.runtime
 
 import com.echoflow.BuildConfig
+import com.echoflow.kine.lang.KinePrompt
 import com.echoflow.weave.compose.render.Registry
 import com.echoflow.weave.core.catalog.BuiltinCatalog
 import com.echoflow.weave.core.catalog.Catalog
@@ -26,6 +27,11 @@ object EchoUiPromptCache {
 
     fun section(tier: Int, level: IntelligentUiLevel, form: PromptForm = PromptForm.SOURCE, docsIndex: Boolean = false, scripts: Boolean = true): String =
         cache.getOrPut("$tier:${level.storageKey}:$form:${BuildConfig.ECHO_UI_PHASE}:$docsIndex:$scripts") {
-            EchoUiPrompt.section(tier, level, form, catalog(tier), docsIndex, scripts)
+            val base = EchoUiPrompt.section(tier, level, form, catalog(tier), docsIndex, scripts)
+            if (base.isNotEmpty() && tier >= 2 && level != IntelligentUiLevel.OFF) {
+                base + "\n\n" + KinePrompt.section()
+            } else {
+                base
+            }
         }
 }

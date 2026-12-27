@@ -8,6 +8,7 @@
 -->
 <paths>
     <cache-path name="shared_docs" path="shared_docs/" />
+    <cache-path name="kine_exports" path="kine-exports/" />
     <!-- Photos taken from the chat "+" menu's Camera tile, written here by the camera app. -->
     <cache-path name="camera" path="camera/" />
     <!-- The upright, metadata-free copy of each chat photo, kept with the chat's messages. -->

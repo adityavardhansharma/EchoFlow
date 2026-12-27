@@ -15,6 +15,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
+  implementation(project(":kine-core"))
   implementation(libs.kotlinx.coroutines.core)
   testImplementation(libs.junit)
 }

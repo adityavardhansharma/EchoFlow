@@ -182,9 +182,13 @@ fun ProvideWeave(messageId: String?, chatId: String?, streaming: Boolean = false
     // the cap is per reply: the one being generated uses its own turn plan; finished replies use
     // the chat's level, and their stored blocks always render (WeaveBlockExtension)
     val maxBlocks = (if (streaming) LocalWeaveTurnMaxBlocks.current else null) ?: LocalWeaveMaxBlocks.current
-    if (runtime == null) { content(); return }
+    val kineExt = remember { com.echoflow.kine.compose.KineMarkdownExtension() }
+    if (runtime == null) {
+        CompositionLocalProvider(LocalMarkdownBlockExtensions provides mapOf("kine" to kineExt)) { content() }
+        return
+    }
     val ext = remember(runtime, messageId, chatId, maxBlocks) { WeaveBlockExtension(runtime, messageId, chatId, maxBlocks) }
-    CompositionLocalProvider(LocalMarkdownBlockExtensions provides mapOf("weave" to ext, "weave-json" to ext)) { content() }
+    CompositionLocalProvider(LocalMarkdownBlockExtensions provides mapOf("weave" to ext, "weave-json" to ext, "kine" to kineExt)) { content() }
 }
 
 /** Deferred and outbound actions (03 §7.4, 04 §13). Outbound ones always go through the confirm sheet. */

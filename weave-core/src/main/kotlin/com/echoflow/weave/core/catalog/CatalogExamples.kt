@@ -136,6 +136,7 @@ object CatalogExamples {
         "Heatmap" to """Heatmap([{day: "Mon", hour: "9", n: 3}, {day: "Tue", hour: "9", n: 5}], x: "day", y: "hour", value: "n")""",
         "Waterfall" to """Waterfall([{item: "Income", amt: 50000}, {item: "Rent", amt: -18000}, {item: "Food", amt: -9000}], x: "item", y: "amt")""",
         // canvas and visual
+        "Kine" to """Kine("stage 16:9 @ 120bpm dur 4s\nactor hero : morph \{ shape 'circle(r: 60)' \}\nchoreo \{ at 0b \{ hero.scale -> 1.2 spring settle \} \}", title: "Signal")""",
         "Canvas" to """Canvas(view: [0, 0, 100, 60], label: "Sun over hills") [rect(0, 40, 100, 20, fill: tertiaryContainer), circle(70, 20, 8, fill: primary)]""",
         "Gradient" to """Gradient(h: m) [Title("Good morning")]""",
         "Shader" to """Shader(aurora, h: m) [Title("Welcome")]""",

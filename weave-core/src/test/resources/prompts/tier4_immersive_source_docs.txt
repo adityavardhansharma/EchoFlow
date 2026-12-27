@@ -83,7 +83,7 @@ Navigation: Pager Wizard Accordion Reveal Flip NavBar
 Media: Image Gallery Video Audio Map Model3D Lottie Qr
 Overlays: Sheet Dialog Popover Menu
 Charts: PieChart DonutChart ScatterChart Sparkline Histogram Radar Funnel Treemap Sankey Candles BoxPlot Heatmap Waterfall
-Visual: Canvas Gradient Shader Shape Blob Skeleton
+Visual: Canvas Kine Gradient Shader Shape Blob Skeleton
 Play: Quiz Flashcards Blanks Match Board Dice Spinner Scratch
 
 ### Functions

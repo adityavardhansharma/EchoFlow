@@ -1,10 +1,11 @@
 package com.echoflow.weave.runtime
 
+import com.echoflow.kine.showcase.KineShowcases
 import com.echoflow.weave.core.widget.WidgetStyle
 
 /**
- * Curated flagship Weave apps, 120fps motion labs, and non-M3 modern widgets bundled in
- * EchoFlow's "Made for you" Studio so users can explore, interact, remix, and pin them in 1 tap.
+ * Curated flagship Weave apps, KINE 120fps cinema reels, motion labs, and non-M3 modern widgets
+ * bundled in EchoFlow's "Made for you" Studio so users can explore, interact, remix, and pin them in 1 tap.
  */
 data class WeaveStudioTemplate(
     val id: String,
@@ -18,7 +19,46 @@ data class WeaveStudioTemplate(
 
 object WeaveStudioTemplates {
 
-    val all: List<WeaveStudioTemplate> = listOf(
+    private fun escapeWeaveString(raw: String): String =
+        raw.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\n", "\\n")
+            .replace("{", "\\{")
+            .replace("}", "\\}")
+
+    private val kineTemplates: List<WeaveStudioTemplate> = KineShowcases.all.map { show ->
+        val escaped = escapeWeaveString(show.source)
+        val weaveSrc = if (show.id == KineShowcases.SIGNAL_RELAY.id) {
+            """
+                @weave 1 id: ${show.id} title: "${show.title}" icon: ${show.icon} widgetStyle: oled
+                ${'$'}boost = 1.0
+                root = Card(gap: s) [
+                  Title("${show.title}", subtitle: "${show.subtitle}"),
+                  Kine("$escaped", title: "${show.title}", params: {boost: ${'$'}boost}),
+                  Slider(${'$'}boost, min: 0.6, max: 1.6, step: 0.1, label: "Optical Beam Glow")
+                ]
+            """.trimIndent()
+        } else {
+            """
+                @weave 1 id: ${show.id} title: "${show.title}" icon: ${show.icon} widgetStyle: oled
+                root = Card(gap: s) [
+                  Title("${show.title}", subtitle: "${show.subtitle}"),
+                  Kine("$escaped", title: "${show.title}")
+                ]
+            """.trimIndent()
+        }
+        WeaveStudioTemplate(
+            id = show.id,
+            title = show.title,
+            subtitle = show.subtitle,
+            category = "KINE Cinema",
+            icon = show.icon,
+            defaultWidgetStyle = WidgetStyle.OLED,
+            source = weaveSrc,
+        )
+    }
+
+    val all: List<WeaveStudioTemplate> = kineTemplates + listOf(
         WeaveStudioTemplate(
             id = "studio_unit_circle",
             title = "Unit Circle & Sine Lab",
