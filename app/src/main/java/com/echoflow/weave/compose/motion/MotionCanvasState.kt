@@ -23,6 +23,7 @@ import com.echoflow.weave.core.motion.MotionParticlesEngine
 import com.echoflow.weave.core.motion.MotionPhysicsWorld
 import com.echoflow.weave.core.motion.MotionScene
 import com.echoflow.weave.core.motion.ParticleDot
+import com.echoflow.weave.core.motion.PhysicsImpact
 import com.echoflow.weave.core.motion.SpringLinkMark
 import com.echoflow.weave.core.motion.TrailRibbon
 import com.echoflow.weave.core.motion.Vec2
@@ -36,6 +37,7 @@ data class MotionRenderSnapshot(
     val particles: List<ParticleDot>,
     val trails: List<TrailRibbon>,
     val flows: List<FlowDot>,
+    val impacts: List<PhysicsImpact> = emptyList(),
     val elapsedSec: Double,
     val beatIndex: Int,
     val beatCount: Int,
@@ -238,7 +240,7 @@ class MotionCanvasState(
         val fields = collectMarks<FieldMark>(withHandles)
         val links = collectMarks<SpringLinkMark>(withHandles)
 
-        if (simDt > 0.0 && !reducedMotion && (scene.physics || collectMarks<BodyMark>(withHandles).isNotEmpty())) {
+        if (simDt > 0.0 && !reducedMotion && (scene.physics || collectMarks<BodyMark>(withHandles).isNotEmpty() || physics.activeImpacts().isNotEmpty())) {
             val anchorCenters = MotionScene.indexBounds(withHandles).mapValues { it.value.center }
             physics.step(
                 dtSec = simDt,
@@ -271,6 +273,7 @@ class MotionCanvasState(
             particles = particles.activeParticles().toList(),
             trails = particles.activeTrails(finalMarks),
             flows = particles.evaluateFlows(elapsedSec, finalMarks, bounds),
+            impacts = physics.activeImpacts(),
             elapsedSec = elapsedSec,
             beatIndex = frame.beatIndex,
             beatCount = frame.beatCount,
@@ -295,6 +298,7 @@ class MotionCanvasState(
             particles = particles.activeParticles().toList(),
             trails = particles.activeTrails(finalMarks),
             flows = particles.evaluateFlows(elapsedSec, finalMarks, bounds),
+            impacts = physics.activeImpacts(),
             elapsedSec = elapsedSec,
             beatIndex = frame.beatIndex,
             beatCount = frame.beatCount,

@@ -783,6 +783,33 @@ class Session(
         return runs.size
     }
 
+    /** Fires each widget-eligible `every` effect containing an `!ai` call (directly or via bindings/helpers) once immediately. */
+    fun triggerScheduledEveryOnce(minPeriodMs: Long): Int {
+        fun hasAiAction(expr: Expr, visited: MutableSet<String>): Boolean = when (expr) {
+            is Call -> (expr.kind == CallKind.ACTION && expr.callee == "ai") ||
+                expr.leads.any { hasAiAction(it, visited) } ||
+                expr.named.any { hasAiAction(it.second, visited) } ||
+                (expr.children?.any { hasAiAction(it, visited) } == true) ||
+                (visited.add("fn:${expr.callee}") && program.functions[expr.callee]?.body?.let { hasAiAction(it, visited) } == true)
+            is Name -> (visited.add("b:${expr.name}") && program.bindings[expr.name]?.expr?.let { hasAiAction(it, visited) } == true) ||
+                (visited.add("fn:${expr.name}") && program.functions[expr.name]?.body?.let { hasAiAction(it, visited) } == true)
+            is ListLit -> expr.items.any { hasAiAction(it, visited) }
+            is RecLit -> expr.fields.any { hasAiAction(it.second, visited) }
+            is Ternary -> hasAiAction(expr.cond, visited) || hasAiAction(expr.then, visited) || hasAiAction(expr.otherwise, visited)
+            is Lambda -> hasAiAction(expr.body, visited)
+            else -> false
+        }
+        var ran = 0
+        for (e in program.effects.values.filter { it.trigger.callee == "every" && hasAiAction(it.action, HashSet()) }) {
+            val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue
+            val period = maxOf(iv, Limits.MIN_TIMER_MS)
+            if (period < minPeriodMs) continue
+            runEffect(e, WNull, intArrayOf(0))
+            ran++
+        }
+        return ran
+    }
+
     private fun startEvery() {
         for (e in program.effects.values.filter { it.trigger.callee == "every" }) {
             val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue

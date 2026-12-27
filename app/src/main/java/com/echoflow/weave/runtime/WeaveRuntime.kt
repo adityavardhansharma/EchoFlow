@@ -300,7 +300,11 @@ class WeaveRuntime(
     }
 
     fun observeLibrary() = library.observeAll()
-    fun deleteFromLibrary(id: String) { writes.launch { library.delete(id); onLibraryChanged(id) } }
+    fun deleteFromLibrary(id: String) {
+        val prefix = LIBRARY + id + ":"
+        controllers.keys.filter { it.startsWith(prefix) }.forEach { k -> controllers.remove(k)?.close() }
+        writes.launch { library.delete(id); onLibraryChanged(id) }
+    }
 
     /** Inserts the row for a block whose fence just closed (05 §9.3); returns the stored row. */
     suspend fun createRow(controller: WeaveBlockController, program: WeaveProgram, source: String): WeaveBlockRow? {

@@ -132,6 +132,21 @@ object MotionDrawRenderer {
         for (p in snapshot.particles) {
             drawParticle(p, m, scheme, dark)
         }
+
+        // 5. Kinetic collision & wall-bounce impact shockwave rings
+        for (imp in snapshot.impacts) {
+            val t = imp.progress.toFloat().coerceIn(0f, 1f)
+            val eased = 1f - (1f - t) * (1f - t)
+            val center = m.pt(imp.x, imp.y)
+            val rad = max(4f, m.len(2.5 + 11.0 * imp.intensity * eased))
+            val alpha = ((1f - t) * 0.55f * imp.intensity.toFloat()).coerceIn(0f, 1f)
+            drawCircle(
+                color = scheme.primary.copy(alpha = alpha),
+                radius = rad,
+                center = center,
+                style = Stroke(width = max(1.2f, (2.4f * (1f - t)).dp.toPx())),
+            )
+        }
     }
 
     private fun DrawScope.drawMark(

@@ -1,19 +1,29 @@
 package com.echoflow.ui.screens.settings
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
+import com.echoflow.data.AppDatabase
+import com.echoflow.weave.core.widget.WidgetStyle
+import com.echoflow.weave.runtime.WeaveStudioTemplates
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
 import com.echoflow.weave.widget.WeaveWidgets
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +72,7 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
         val scope = rememberCoroutineScope()
         // a widget tap asked for this block (05 §16.6): open it, then let the request go
         val request by WeaveWidgets.openRequest.collectAsState()
+        val styleRev by WeaveWidgets.styleVersion.collectAsState()
         // each tap is its own request object, so a second tap for the same block opens it again
         var opening by remember { mutableStateOf<WeaveWidgets.OpenRequest?>(null) }
         LaunchedEffect(request) {
@@ -99,13 +110,92 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
                 },
             )
         }
-        SettingsPageScaffold(title = "Made for you", subtitle = "Blocks you kept from chats", onBack = onBack) {
+        SettingsPageScaffold(title = "Made for you", subtitle = "Self-contained apps, motion labs & widgets", onBack = onBack) {
+            // Curated 1-tap flagship templates (motion labs, physics, !ai apps, modern widgets)
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(
+                    "Explore Studio templates",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                ) {
+                    val existingIds = rows.map { it.id }.toSet()
+                    WeaveStudioTemplates.all.forEach { tpl ->
+                        val added = tpl.id in existingIds
+                        OutlinedCard(
+                            onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
+                                    val now = System.currentTimeMillis()
+                                    if (dao.get(tpl.id) == null) {
+                                        dao.upsert(
+                                            WeaveLibraryRow(
+                                                id = tpl.id,
+                                                title = tpl.title,
+                                                icon = tpl.icon,
+                                                source = tpl.source,
+                                                stateJson = "{}",
+                                                lazyJson = "{}",
+                                                createdAt = now,
+                                                updatedAt = now,
+                                                pinnedWidgetId = null,
+                                            ),
+                                        )
+                                        WeaveWidgets.setStyle(context, tpl.id, tpl.defaultWidgetStyle)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        opening = WeaveWidgets.OpenRequest(tpl.id)
+                                    }
+                                }
+                            },
+                            colors = CardDefaults.outlinedCardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            modifier = Modifier.width(204.dp),
+                        ) {
+                            Column(Modifier.padding(Spacing.m), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(TokenResolver.icon(tpl.icon), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(tpl.category, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                                }
+                                Text(tpl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Text(tpl.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                                Spacer(Modifier.height(2.dp))
+                                Surface(
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (added) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                                ) {
+                                    Text(
+                                        if (added) "Open" else "Try & Add",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (added) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(Spacing.s))
             if (rows.isEmpty()) {
-                Text("Keep a block from its ⋯ menu to find it here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Keep a block from chat or tap any Studio template above to launch it here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 rows.forEach { row ->
                     var open by remember(row.id) { mutableStateOf(false) }
+                    val rowHeaderHint = remember(row.source) {
+                        runCatching {
+                            com.echoflow.weave.core.program.Compiler.compile(row.source, com.echoflow.weave.core.catalog.BuiltinCatalog).header.widgetStyle
+                        }.getOrNull()
+                    }
+                    val activeStyle = remember(row.id, rowHeaderHint, styleRev) {
+                        WeaveWidgets.styleFor(context, row.id, rowHeaderHint)
+                    }
                     val inView = remember(row.id) { BringIntoViewRequester() }
                     LaunchedEffect(opening) {
                         if (opening?.libraryId != row.id) return@LaunchedEffect
@@ -123,7 +213,23 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
                             IconButton({ open = !open }) { Icon(TokenResolver.icon(if (open) "expand_less" else "expand_more"), if (open) "Close" else "Open") }
                             IconButton({ runtime.deleteFromLibrary(row.id) }) { Icon(TokenResolver.icon("delete"), "Remove") }
                         }
-                        if (open) Column(Modifier.padding(horizontal = Spacing.base).padding(bottom = Spacing.base)) {
+                        if (open) Column(Modifier.padding(horizontal = Spacing.base).padding(bottom = Spacing.base), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Widget style:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                WidgetStyle.entries.forEach { st ->
+                                    FilterChip(
+                                        selected = activeStyle == st,
+                                        onClick = {
+                                            WeaveWidgets.setStyle(context, row.id, st)
+                                        },
+                                        label = { Text(st.label, style = MaterialTheme.typography.labelSmall) },
+                                    )
+                                }
+                            }
                             val key = WeaveRuntime.LIBRARY + row.id
                             WeaveBlock(runtime.controller(key, null, 0), MarkdownExtensionBlock(0, "weave", "weave", row.source, true))
                         }
