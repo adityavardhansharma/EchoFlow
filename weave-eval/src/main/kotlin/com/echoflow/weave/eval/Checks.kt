@@ -38,6 +38,9 @@ sealed interface Check {
 
     /** All of the alternatives in [any] — passes when any one passes. */
     data class AnyOf(val any: List<Check>) : Check
+
+    /** Verifies every Canvas compiles as a valid MotionScene and passes mobile 360dp/412dp MotionGeometryLint. */
+    data class MotionValid(val minBeats: Int = 0, val requireAdvanced: Boolean = true) : Check
 }
 
 /** Every chart component (04 §12): a pie chart is as good an answer to "show a chart" as a bar chart. */
@@ -130,6 +133,25 @@ class CheckRunner(private val s: Session) {
         is Check.AnyOf -> {
             val rs = c.any.map { runOne(it) }
             rs.firstOrNull { it.pass } ?: CheckResult(false, rs.joinToString(" | ") { it.detail })
+        }
+        is Check.MotionValid -> {
+            val canvases = s.nodes().filter { it.type == "Canvas" }
+            if (canvases.isEmpty()) return CheckResult(false, "no Canvas node found")
+            val ev = s.evaluator()
+            for (cv in canvases) {
+                if (c.requireAdvanced && !com.echoflow.weave.core.motion.MotionCompiler.isAdvanced(cv)) {
+                    return CheckResult(false, "Canvas is not an advanced motion scene")
+                }
+                val scene = com.echoflow.weave.core.motion.MotionCompiler.compile(cv, callFn = { fn, args -> ev.safeCall(fn, args) })
+                if (scene.beats.size < c.minBeats) {
+                    return CheckResult(false, "expected at least ${c.minBeats} beats, found ${scene.beats.size}")
+                }
+                val report = com.echoflow.weave.core.motion.MotionGeometryLint.lint(scene)
+                if (!report.passed) {
+                    return CheckResult(false, "MotionGeometryLint errors: ${report.errors.joinToString("; ") { it.message }}")
+                }
+            }
+            CheckResult(true, "motion ok")
         }
     }
 
