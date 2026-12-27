@@ -20,6 +20,7 @@ import com.echoflow.weave.core.program.StateCodec
 import com.echoflow.weave.core.widget.WidgetStyle
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.TimeUnit
 
 /**
@@ -175,6 +176,52 @@ object WeaveWidgets {
         val next = ((cur + delta) % count + count) % count
         prefs(context).edit().putInt("page:$libraryId:$key", next).apply()
         return next
+    }
+
+    // ---- live-linked chat edits → pinned widgets -------------------------------------------------
+
+    /** Links a chat block `(chatId, blockId)` to a kept [libraryId] so later `weave edit`s sync live to its widgets. */
+    fun linkChatBlock(context: Context, chatId: String, blockId: String, libraryId: String) {
+        val key = "link:$chatId:$blockId"
+        val cur = linkedLibraryIds(context, chatId, blockId).toMutableSet()
+        cur += libraryId
+        prefs(context).edit().putString(key, cur.sorted().joinToString(",")).apply()
+    }
+
+    fun linkedLibraryIds(context: Context, chatId: String, blockId: String): Set<String> =
+        prefs(context).getString("link:$chatId:$blockId", null)
+            ?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
+    /**
+     * Propagates an accepted chat `weave edit` directly to every linked kept block & pinned widget,
+     * keeping the user's home-screen widget live-synced with their chat conversation.
+     */
+    suspend fun syncLinkedChatEdit(
+        context: Context,
+        chatId: String,
+        blockId: String,
+        newSource: String,
+        newTitle: String? = null,
+    ): Int {
+        val ids = linkedLibraryIds(context, chatId, blockId)
+        if (ids.isEmpty()) return 0
+        val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
+        val now = System.currentTimeMillis()
+        var updated = 0
+        for (libId in ids) {
+            lock(libId).withLock {
+                val existing = dao.get(libId) ?: return@withLock
+                val next = existing.copy(
+                    source = newSource,
+                    title = newTitle?.takeIf { it.isNotBlank() } ?: existing.title,
+                    updatedAt = now,
+                )
+                dao.upsert(next)
+                updated++
+            }
+        }
+        if (updated > 0) redrawSoon(context)
+        return updated
     }
 
     // ---- pinning and scheduling ------------------------------------------------------------------
