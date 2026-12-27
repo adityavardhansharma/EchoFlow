@@ -414,7 +414,7 @@ class Parser private constructor(private val toks: List<Token>) {
                     e = Member(e, n.text, spanFrom(start))
                 }
                 isPunct("[") -> {
-                    val takesChildren = e is Call && (e.kind == CallKind.COMPONENT || (e.callee == "group" && e.kind == CallKind.FUNCTION)) && e.children == null
+                    val takesChildren = e is Call && (e.kind == CallKind.COMPONENT || (e.callee in setOf("group", "beat") && e.kind == CallKind.FUNCTION)) && e.children == null
                     next()
                     if (takesChildren) {
                         val items = exprList("]")

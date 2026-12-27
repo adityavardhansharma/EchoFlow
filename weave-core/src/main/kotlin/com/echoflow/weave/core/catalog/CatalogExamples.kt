@@ -175,6 +175,22 @@ object CatalogExamples {
         "Canvas.icon" to """icon(50, 30, "flag", tone: error)""",
         "Canvas.image" to """image(0, 0, 100, 60, "https://example.com/map.png")""",
         "Canvas.group" to """group(translate: [50, 30], rotate: 45) [rect(-5, -5, 10, 10, fill: primary)]""",
+        "Canvas.beat" to """beat("Step 1", dur: 1500ms) [box(10, 20, 24, 16, label: "Start", id: "n1")]""",
+        "Canvas.box" to """box(10, 20, 26, 16, label: "Client", tone: primary, id: "client")""",
+        "Canvas.arrow" to """arrow(15, 30, 85, 30, curve: -12, stroke: primary, label: "SYN")""",
+        "Canvas.connect" to """connect("a", "b", arrow: true, flow: true, label: "data")""",
+        "Canvas.axes" to """axes(x: [10, 90], y: [10, 50], origin: [10, 30], grid: true)""",
+        "Canvas.plot" to """plot(x => 30 - 14 * sin(x * 0.15), [10, 90], stroke: primary)""",
+        "Canvas.bracket" to """bracket("a", "b", label: "Active range", side: bottom)""",
+        "Canvas.pointer" to """pointer("a", label: "mid", side: top)""",
+        "Canvas.spotlight" to """spotlight("a", tone: success, pulse: true)""",
+        "Canvas.camera" to """camera(focus: ["a", "b"], zoom: 1.3, pad: 8)""",
+        "Canvas.handle" to """handle("puck", x: 50, y: 30, constraint: orbit, bounds: [50, 30, 18], tone: primary)""",
+        "Canvas.body" to """body("ball", 50, 15, r: 5, vx: 12, vy: 0, bounce: 0.85, fill: primary)""",
+        "Canvas.springLink" to """springLink("a", "b", rest: 22, stiffness: 120, damping: 8)""",
+        "Canvas.flow" to """flow(from: "a", to: "b", count: 4, speed: 0.7, tone: tertiary)""",
+        "Canvas.particles" to """particles(50, 30, rate: 18, speed: 20, gravity: 15, tone: primary)""",
+        "Canvas.field" to """field(x: 50, y: 30, mode: swirl, strength: 45, radius: 35, touch: true)""",
     )
 
     fun component(name: String): String? = components[name]
