@@ -598,7 +598,12 @@ fun MotionCanvas(
                             .clickable {
                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 val snap = state.snapshot()
-                                val badge = if (compiled.hasBeats) "Beat ${snap.beatIndex + 1}/${compiled.beats.size}" else null
+                                val frozenSnap = snap.copy(
+                                    particles = snap.particles.map { it.copy() },
+                                    trails = snap.trails.map { it.copy(points = it.points.toList()) },
+                                    impacts = snap.impacts.map { it.copy() },
+                                )
+                                val badge = if (compiled.hasBeats) "Beat ${frozenSnap.beatIndex + 1}/${compiled.beats.size}" else null
                                 val title = node.str("label") ?: "EchoFlow Visual"
                                 val palette = MotionCardExporter.paletteFromScheme(scheme)
                                 val liveCamera = com.echoflow.weave.core.motion.CameraTarget(
@@ -610,13 +615,13 @@ fun MotionCanvas(
                                         context = context,
                                         scene = state.scene,
                                         title = title,
-                                        caption = snap.caption,
+                                        caption = frozenSnap.caption,
                                         beatBadge = badge,
                                         timeMs = state.timelineMs,
                                         palette = palette,
-                                        liveMarks = snap.marks,
+                                        liveMarks = frozenSnap.marks,
                                         liveCamera = liveCamera,
-                                        liveSnapshot = snap,
+                                        liveSnapshot = frozenSnap,
                                     )
                                     if (!ok) ctx.controller.flashChip("Couldn't share visual card")
                                 }

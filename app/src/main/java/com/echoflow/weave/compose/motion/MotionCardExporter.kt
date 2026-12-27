@@ -202,6 +202,12 @@ object MotionCardExporter {
         liveCamera: com.echoflow.weave.core.motion.CameraTarget? = null,
         liveSnapshot: MotionRenderSnapshot? = null,
     ): Boolean {
+        // Snapshot mutable particle/trail state on caller thread before moving to background rendering
+        val frozenSnapshot = liveSnapshot?.copy(
+            particles = liveSnapshot.particles.map { it.copy() },
+            trails = liveSnapshot.trails.map { it.copy(points = it.points.toList()) },
+            impacts = liveSnapshot.impacts.map { it.copy() },
+        )
         val file = withContext(Dispatchers.Default) {
             runCatching {
                 val bmp = renderStudioCard(
@@ -213,7 +219,7 @@ object MotionCardExporter {
                     palette = palette,
                     liveMarks = liveMarks,
                     liveCamera = liveCamera,
-                    liveSnapshot = liveSnapshot,
+                    liveSnapshot = frozenSnapshot,
                 )
                 val dir = File(context.cacheDir, "shared_docs").apply { mkdirs() }
                 // Prune oldest share cards so cache remains bounded
