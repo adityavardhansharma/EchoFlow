@@ -12,11 +12,12 @@ import com.echoflow.kine.core.KineEase
 import com.echoflow.kine.runtime.AnchorKind
 import com.echoflow.kine.runtime.EvaluatedActor
 import com.echoflow.kine.runtime.TextRevealKind
+import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * Cinema Kinetic Typography & Odometer Renderer for KINE.
@@ -203,16 +204,31 @@ object KineTypeRenderer {
         val baselineOffset = -(fm.ascent + fm.descent) * 0.5f
         val digitW = paint.measureText("0")
 
+        // Derive displayed decimal precision so rolling reels align cleanly with the finest shown digit
+        val decimals = parseFormatDecimals(actor.format)
+        val precisionScale = 10.0.pow(decimals)
+        val isRolling = abs(actor.valueVelocity) > (0.5 / precisionScale)
+        val scaledMag = abs(actor.value) * precisionScale
+        val baseScaled = floor(scaledMag)
+        val rollFrac = if (isRolling) (scaledMag - baseScaled).toFloat().coerceIn(0f, 0.999f) else 0f
+        val displayVal = if (isRolling) {
+            val signed = baseScaled / precisionScale
+            if (actor.value < 0.0) -signed else signed
+        } else {
+            actor.value
+        }
+
+        // Format with Locale.ROOT so digits are always ASCII '0'..'9' regardless of device locale
         val formatted = try {
-            actor.format.format(actor.value)
+            String.format(Locale.ROOT, actor.format, displayVal)
         } catch (_: Throwable) {
-            "%.1f".format(actor.value)
+            String.format(Locale.ROOT, "%.1f", displayVal)
         }
 
         // Compute total width using fixed tabular digit cells
         var totalW = 0f
         for (ch in formatted) {
-            totalW += if (ch.isDigit()) digitW else paint.measureText(ch.toString())
+            totalW += if (ch in '0'..'9') digitW else paint.measureText(ch.toString())
         }
         var cursorX = alignedLeft(actor.anchor, totalW)
 
@@ -221,32 +237,27 @@ object KineTypeRenderer {
         canvas.clipRect(cursorX - 12f, -cellH * 0.55f, cursorX + totalW + 12f, cellH * 0.55f)
 
         // Subtle vertical blur smear when counter is rolling rapidly
-        val speed = abs(actor.valueVelocity)
+        val speed = abs(actor.valueVelocity) * precisionScale
         if (speed > 25.0) {
             paint.maskFilter = BlurMaskFilter(min(6f, (speed / 24.0).toFloat()), BlurMaskFilter.Blur.NORMAL)
         }
 
-        val fracPart = actor.value - floor(actor.value)
-        val lastDigitIndex = formatted.indexOfLast { it.isDigit() }
+        val lastDigitIndex = formatted.indexOfLast { it in '0'..'9' }
+        val stepDir = if (actor.valueVelocity >= 0.0) 1 else -1
 
         for (idx in formatted.indices) {
             val ch = formatted[idx]
-            if (!ch.isDigit()) {
+            if (ch !in '0'..'9') {
                 val cw = paint.measureText(ch.toString())
                 canvas.drawText(ch.toString(), cursorX, baselineOffset, paint)
                 cursorX += cw
             } else {
                 val d = ch - '0'
-                // Roll the finest digit smoothly with fractional value; higher digits stay crisp
-                val roll = if (idx == lastDigitIndex && abs(actor.valueVelocity) > 0.5) {
-                    fracPart.toFloat().coerceIn(0f, 0.999f)
-                } else {
-                    0f
-                }
+                val roll = if (idx == lastDigitIndex) rollFrac else 0f
                 if (roll > 0.01f) {
-                    val nextD = (d + 1) % 10
-                    val yCurr = baselineOffset - roll * cellH
-                    val yNext = yCurr + cellH
+                    val nextD = (d + stepDir + 10) % 10
+                    val yCurr = baselineOffset - roll * cellH * stepDir
+                    val yNext = yCurr + cellH * stepDir
                     paint.color = actor.fill.multiplyAlpha(alpha * (1f - roll * 0.65f)).argb
                     canvas.drawText(d.toString(), cursorX, yCurr, paint)
                     paint.color = actor.fill.multiplyAlpha(alpha * (0.35f + roll * 0.65f)).argb
@@ -259,6 +270,11 @@ object KineTypeRenderer {
             }
         }
         canvas.restore()
+    }
+
+    private fun parseFormatDecimals(fmt: String): Int {
+        val m = Regex("""%\d*\.(\d+)[fFeEgG]""").find(fmt)
+        return m?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 4) ?: 0
     }
 
     private fun drawGlowAndText(

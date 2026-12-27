@@ -3,8 +3,14 @@ package com.echoflow.kine.compose
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.echoflow.kine.core.KineColor
 import com.echoflow.kine.runtime.ParamValue
@@ -20,13 +26,15 @@ import com.echoflow.weave.core.eval.WValue
 
 /**
  * Renders standalone ```kine fenced code blocks directly in EchoFlow chat replies
- * as live 120fps interactive cinema stages.
+ * as live 120fps interactive cinema stages, automatically pausing & muting when scrolled off-screen.
  */
 class KineMarkdownExtension : MarkdownBlockExtension {
     override fun countsTowardLimit(block: MarkdownExtensionBlock): Boolean = false
 
     @Composable
     override fun Render(block: MarkdownExtensionBlock, modifier: Modifier) {
+        val rootView = LocalView.current
+        var visible by remember { mutableStateOf(true) }
         val headerTitle = remember(block.info) {
             val rest = block.info.trim().removePrefix("kine").trim()
             rest.ifEmpty { "KINE Motion" }
@@ -36,9 +44,16 @@ class KineMarkdownExtension : MarkdownBlockExtension {
             title = headerTitle,
             streaming = !block.complete,
             showControls = true,
+            isVisible = visible,
             modifier = modifier
                 .fillMaxWidth()
-                .padding(vertical = 6.dp),
+                .padding(vertical = 6.dp)
+                .onGloballyPositioned { coords ->
+                    val b = coords.boundsInWindow()
+                    val h = rootView.height.toFloat().coerceAtLeast(1f)
+                    val w = rootView.width.toFloat().coerceAtLeast(1f)
+                    visible = b.bottom > 0f && b.top < h && b.right > 0f && b.left < w && b.height > 1f
+                },
         )
     }
 }

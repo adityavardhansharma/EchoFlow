@@ -45,18 +45,33 @@ import kotlin.math.sin
  */
 object KineDrawRenderer {
 
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
+    /** Per-thread scratch paints and paths so offscreen PNG export never collides with 120fps UI drawing. */
+    private class RenderScratch {
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val scratchPath = Path()
+        val trimmedPath = Path()
+        val pathMeasure = PathMeasure()
+        val rectF = RectF()
     }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val scratchPath = Path()
-    private val trimmedPath = Path()
-    private val pathMeasure = PathMeasure()
-    private val rectF = RectF()
+
+    private val scratchTL: ThreadLocal<RenderScratch> = object : ThreadLocal<RenderScratch>() {
+        override fun initialValue(): RenderScratch = RenderScratch()
+    }
+    private val fillPaint: Paint get() = scratchTL.get()!!.fillPaint
+    private val strokePaint: Paint get() = scratchTL.get()!!.strokePaint
+    private val glowPaint: Paint get() = scratchTL.get()!!.glowPaint
+    private val shadowPaint: Paint get() = scratchTL.get()!!.shadowPaint
+    private val scratchPath: Path get() = scratchTL.get()!!.scratchPath
+    private val trimmedPath: Path get() = scratchTL.get()!!.trimmedPath
+    private val pathMeasure: PathMeasure get() = scratchTL.get()!!.pathMeasure
+    private val rectF: RectF get() = scratchTL.get()!!.rectF
 
     data class StageViewport(
         val scale: Float,

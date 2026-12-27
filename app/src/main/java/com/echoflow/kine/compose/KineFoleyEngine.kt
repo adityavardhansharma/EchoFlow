@@ -5,30 +5,74 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import com.echoflow.kine.core.KineRng
 import com.echoflow.kine.runtime.FoleyCue
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Procedural Real-Time Studio Foley Synthesizer for KINE.
+ * Procedural Real-Time Polyphonic Studio Foley Synthesizer for KINE.
  *
  * Synthesizes crisp, zero-asset PCM foley directly from `choreo` `foley` cues (`sub`, `whoosh`,
- * `click`, `tick`, `chime`, `thud`, `pop`, `shimmer`, `spark`) on a dedicated low-priority audio
- * thread so 120fps frame scheduling never stutters.
+ * `click`, `tick`, `chime`, `thud`, `pop`, `shimmer`, `spark`).
+ *
+ * - Runs on a bounded polyphonic pool (up to 4 simultaneous voices) so cues scheduled on the same
+ *   beat (e.g. `sub` + `chime`) sound together with zero serial delay.
+ * - Each [KinePlayer] owns a cancellable [FoleySession]; calling [FoleySession.stopAll] on mute,
+ *   pause, scroll-off, or disposal immediately cancels queued voices and stops/releases active tracks.
  */
 object KineFoleyEngine {
 
     private const val SAMPLE_RATE = 44_100
-    private val executor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "kine-foley-synth").apply { isDaemon = true }
+    private val threadSeq = AtomicInteger(1)
+    private val pool = Executors.newFixedThreadPool(4) { r ->
+        Thread(r, "kine-foley-${threadSeq.getAndIncrement()}").apply { isDaemon = true }
     }
 
-    fun play(cue: FoleyCue) {
-        if (cue.gain <= 0.01) return
-        executor.execute {
+    class FoleySession {
+        private val activeTracks = Collections.newSetFromMap(ConcurrentHashMap<AudioTrack, Boolean>())
+        private val pendingFutures = Collections.newSetFromMap(ConcurrentHashMap<Future<*>, Boolean>())
+        private val generation = AtomicInteger(0)
+
+        fun play(cue: FoleyCue) {
+            if (cue.gain <= 0.01) return
+            val gen = generation.get()
+            lateinit var future: Future<*>
+            future = pool.submit {
+                try {
+                    if (generation.get() != gen) return@submit
+                    playBlocking(cue, gen)
+                } finally {
+                    pendingFutures.remove(future)
+                }
+            }
+            pendingFutures.add(future)
+        }
+
+        /** Immediately cancels queued cues and halts every currently sounding track in this session. */
+        fun stopAll() {
+            generation.incrementAndGet()
+            val futures = pendingFutures.toList()
+            pendingFutures.clear()
+            for (f in futures) f.cancel(true)
+            val tracks = activeTracks.toList()
+            activeTracks.clear()
+            for (t in tracks) {
+                runCatching { t.pause() }
+                runCatching { t.flush() }
+                runCatching { t.stop() }
+                runCatching { t.release() }
+            }
+        }
+
+        private fun playBlocking(cue: FoleyCue, gen: Int) {
             runCatching {
                 val pcm = synthesize(cue.sound, cue.gain.coerceIn(0.05, 1.2), cue.pitch.coerceIn(0.35, 3.0))
+                if (generation.get() != gen || Thread.currentThread().isInterrupted) return
                 val byteLen = pcm.size * 2
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(
@@ -47,15 +91,27 @@ object KineFoleyEngine {
                     .setBufferSizeInBytes(byteLen.coerceAtLeast(2048))
                     .setTransferMode(AudioTrack.MODE_STATIC)
                     .build()
-                track.write(pcm, 0, pcm.size)
-                track.play()
-                val ms = ((pcm.size.toDouble() / SAMPLE_RATE) * 1000.0).toLong().coerceIn(30L, 900L)
-                Thread.sleep(ms + 40L)
-                track.stop()
-                track.release()
+                if (generation.get() != gen) {
+                    runCatching { track.release() }
+                    return
+                }
+                activeTracks.add(track)
+                try {
+                    track.write(pcm, 0, pcm.size)
+                    track.play()
+                    val ms = ((pcm.size.toDouble() / SAMPLE_RATE) * 1000.0).toLong().coerceIn(30L, 900L)
+                    Thread.sleep(ms + 25L)
+                } finally {
+                    if (activeTracks.remove(track)) {
+                        runCatching { track.stop() }
+                        runCatching { track.release() }
+                    }
+                }
             }
         }
     }
+
+    fun createSession(): FoleySession = FoleySession()
 
     internal fun synthesize(sound: String, gain: Double, pitch: Double): ShortArray {
         val durSec = when (sound.lowercase()) {

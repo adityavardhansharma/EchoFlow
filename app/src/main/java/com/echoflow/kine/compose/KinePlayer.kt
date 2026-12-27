@@ -79,14 +79,19 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.echoflow.kine.core.BeatGrid
 import com.echoflow.kine.core.KineColor
+import com.echoflow.kine.core.ScalarTrack
 import com.echoflow.kine.lang.KineDiagnostic
+import com.echoflow.kine.runtime.CameraRigCompiled
 import com.echoflow.kine.runtime.KineCompiler
 import com.echoflow.kine.runtime.KineEvaluator
 import com.echoflow.kine.runtime.KineFrame
 import com.echoflow.kine.runtime.KineInteractiveState
 import com.echoflow.kine.runtime.KineProgram
+import com.echoflow.kine.runtime.KineStageConfig
 import com.echoflow.kine.runtime.ParamValue
+import com.echoflow.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -96,19 +101,25 @@ import kotlin.math.roundToInt
  * expanding never resets playhead, speed, params, or active touch springs.
  */
 @Stable
-class KinePlayerState(initialProgram: KineProgram) {
+class KinePlayerState(
+    initialProgram: KineProgram,
+    initialPlaying: Boolean = true,
+    initialTimeSec: Double = 0.0,
+) {
     var program: KineProgram by mutableStateOf(initialProgram)
-    var timeSec: Double by mutableDoubleStateOf(0.0)
+    var timeSec: Double by mutableDoubleStateOf(initialTimeSec)
     var interactiveClockSec: Double = 0.0
-    var playing: Boolean by mutableStateOf(true)
+    var playing: Boolean by mutableStateOf(initialPlaying)
     var soundEnabled: Boolean by mutableStateOf(false)
     var speed: Double by mutableDoubleStateOf(1.0)
+    var touchActive: Boolean by mutableStateOf(false)
     var frameTick: Int by mutableIntStateOf(0)
     val interactive = KineInteractiveState()
     val paramOverrides = mutableStateMapOf<String, ParamValue>()
+    val foleySession = KineFoleyEngine.createSession()
 
     @Volatile
-    var latestFrame: KineFrame = KineEvaluator.evaluate(initialProgram, 0.0)
+    var latestFrame: KineFrame = KineEvaluator.evaluate(initialProgram, initialTimeSec)
         private set
 
     fun updateProgram(newProgram: KineProgram, resetTime: Boolean = false) {
@@ -116,6 +127,7 @@ class KinePlayerState(initialProgram: KineProgram) {
         if (resetTime) {
             timeSec = 0.0
             interactive.clear()
+            touchActive = false
         } else {
             val dur = newProgram.stage.durationSec.coerceAtLeast(0.01)
             if (timeSec > dur) timeSec = timeSec % dur
@@ -128,6 +140,26 @@ class KinePlayerState(initialProgram: KineProgram) {
         latestFrame = f
         frameTick++
         return f
+    }
+
+    fun dispatchTouch(event: String, sx: Double, sy: Double): Boolean {
+        val cues = KineEvaluator.dispatchInteraction(
+            program, event, sx, sy, timeSec, interactive, interactiveClockSec
+        )
+        if (soundEnabled) cues.forEach { foleySession.play(it) }
+        touchActive = interactive.hasActiveMotion(interactiveClockSec)
+        evaluateNow()
+        return cues.isNotEmpty() || touchActive
+    }
+
+    fun setSound(enabled: Boolean) {
+        soundEnabled = enabled
+        if (!enabled) foleySession.stopAll()
+    }
+
+    fun setPlayingState(play: Boolean) {
+        playing = play
+        if (!play) foleySession.stopAll()
     }
 
     fun step(dtSec: Double) {
@@ -150,8 +182,12 @@ class KinePlayerState(initialProgram: KineProgram) {
             timeSec = next
             if (soundEnabled && clampedDt > 0.0) {
                 val cues = KineEvaluator.collectFoleyBetween(program, prev, next)
-                for (c in cues) KineFoleyEngine.play(c)
+                for (c in cues) foleySession.play(c)
             }
+        }
+        if (touchActive) {
+            interactive.pruneExpiredPulses(interactiveClockSec)
+            touchActive = interactive.hasActiveMotion(interactiveClockSec)
         }
         evaluateNow()
     }
@@ -163,9 +199,16 @@ class KinePlayerState(initialProgram: KineProgram) {
     }
 
     fun restart() {
+        foleySession.stopAll()
         timeSec = 0.0
         interactive.clear()
+        touchActive = false
         playing = true
+        if (soundEnabled) {
+            for (c in program.foleyCues) {
+                if (c.timeSec == 0.0) foleySession.play(c)
+            }
+        }
         evaluateNow()
     }
 
@@ -177,6 +220,53 @@ class KinePlayerState(initialProgram: KineProgram) {
             else -> 0.5
         }
     }
+}
+
+private fun safeCompileKine(source: String, params: Map<String, ParamValue>): KineProgram =
+    runCatching { KineCompiler.compile(source, params) }.getOrElse { err ->
+        val stage = KineStageConfig(
+            width = 960.0,
+            height = 540.0,
+            grid = BeatGrid(),
+            durationSec = 4.0,
+            background = KineColor.INK_GROUND,
+            loop = true,
+            grain = 0.0,
+            vignette = 0.0,
+            shutterDeg = 0.0,
+            contrast = 1.0,
+            saturation = 1.0,
+            letterbox = 0.0,
+        )
+        KineProgram(
+            stage = stage,
+            params = emptyList(),
+            routes = emptyMap(),
+            actors = emptyList(),
+            camera = CameraRigCompiled(
+                x = ScalarTrack.constant(480.0),
+                y = ScalarTrack.constant(270.0),
+                zoom = ScalarTrack.constant(1.0),
+                rollDeg = ScalarTrack.constant(0.0),
+                shakes = emptyList(),
+            ),
+            foleyCues = emptyList(),
+            inkPulses = emptyList(),
+            handlers = emptyList(),
+            diagnostics = listOf(
+                KineDiagnostic(
+                    KineDiagnostic.Severity.ERROR,
+                    "compile_exception",
+                    err.message ?: "Failed to compile KINE source",
+                )
+            ),
+            source = source,
+        )
+    }
+
+private fun reducedMotionStillSec(program: KineProgram): Double {
+    val dur = program.stage.durationSec.coerceAtLeast(0.1)
+    return kotlin.math.min(dur * 0.65, kotlin.math.max(0.0, dur - 0.5))
 }
 
 private val STUDIO_SWATCHES = listOf(
@@ -223,19 +313,45 @@ fun KinePlayer(
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    val initialProgram = remember { KineCompiler.compile(source, externalParams) }
-    val state = remember { KinePlayerState(initialProgram) }
+    val reducedMotion = rememberReducedMotion()
+    val initialProgram = remember { safeCompileKine(source, externalParams) }
+    val state = remember {
+        KinePlayerState(
+            initialProgram = initialProgram,
+            initialPlaying = !reducedMotion,
+            initialTimeSec = if (reducedMotion) reducedMotionStillSec(initialProgram) else 0.0,
+        )
+    }
+
+    // Stop active foley voices whenever the player is disposed, backgrounded, or scrolled off-screen
+    DisposableEffect(state) {
+        onDispose { state.foleySession.stopAll() }
+    }
+    LaunchedEffect(resumed, isVisible) {
+        if (!resumed || !isVisible) state.foleySession.stopAll()
+    }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            state.setPlayingState(false)
+            state.timeSec = reducedMotionStillSec(state.program)
+            state.evaluateNow()
+        }
+    }
 
     // Recompile whenever source, externalParams, or user paramOverrides change
     val overrideSnapshot = state.paramOverrides.toMap()
     LaunchedEffect(source, externalParams, overrideSnapshot) {
         val merged = externalParams + overrideSnapshot
-        val compiled = KineCompiler.compile(source, merged)
+        val compiled = safeCompileKine(source, merged)
         state.updateProgram(compiled, resetTime = false)
+        if (reducedMotion && !state.playing) {
+            state.timeSec = reducedMotionStillSec(compiled)
+            state.evaluateNow()
+        }
     }
 
-    // Zero-recomposition 120fps frame loop (auto-pauses when backgrounded or off-screen)
-    val shouldRun = resumed && isVisible && (state.playing || state.interactive.overrides.isNotEmpty() || state.interactive.pulses.isNotEmpty())
+    // Zero-recomposition 120fps frame loop (reduced motion starts paused on a hero still frame; manual Play still works)
+    val shouldRun = resumed && isVisible && (state.playing || state.touchActive)
     LaunchedEffect(shouldRun) {
         if (!shouldRun) return@LaunchedEffect
         var lastNanos = 0L
@@ -435,14 +551,10 @@ private fun KineStageCanvas(
                         frame.camera.x, frame.camera.y, frame.camera.zoom, frame.camera.rollDeg,
                     )
                     if (hasTap) {
-                        val cues = KineEvaluator.dispatchInteraction(
-                            state.program, "tap", sx, sy, state.timeSec, state.interactive, state.interactiveClockSec
-                        )
-                        if (state.soundEnabled) cues.forEach { KineFoleyEngine.play(it) }
-                        state.evaluateNow()
+                        state.dispatchTouch("tap", sx, sy)
                         onHaptic()
                     } else {
-                        state.playing = !state.playing
+                        state.setPlayingState(!state.playing)
                     }
                 }
             }
@@ -462,10 +574,7 @@ private fun KineStageCanvas(
                                 offset.x, offset.y,
                                 frame.camera.x, frame.camera.y, frame.camera.zoom, frame.camera.rollDeg,
                             )
-                            KineEvaluator.dispatchInteraction(
-                                state.program, "drag", sx, sy, state.timeSec, state.interactive, state.interactiveClockSec
-                            )
-                            state.evaluateNow()
+                            state.dispatchTouch("drag", sx, sy)
                         }
                     }
                 } else {
@@ -606,7 +715,7 @@ private fun KineCinemaDock(
                 icon = if (state.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
                 desc = if (state.playing) "Pause" else "Play",
                 active = state.playing,
-                onClick = { state.playing = !state.playing },
+                onClick = { state.setPlayingState(!state.playing) },
             )
             DockIconButton(
                 icon = Icons.Default.Replay,
@@ -642,7 +751,7 @@ private fun KineCinemaDock(
                     icon = if (state.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                     desc = "Foley Sound",
                     active = state.soundEnabled,
-                    onClick = { state.soundEnabled = !state.soundEnabled },
+                    onClick = { state.setSound(!state.soundEnabled) },
                 )
             }
             if (program.params.isNotEmpty()) {
