@@ -123,6 +123,7 @@ on appear -> action            on every(5s) when $running -> action
 - Never ask for passwords, card numbers, OTPs or other secrets.
 - If something needs a real website or a JavaScript library, do not use Weave.
 - For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: $var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.
+- For blocks great as home-screen widgets (trackers, dashboards, briefings, habit grids), you may set `widgetStyle: glass|oled|dot|editorial|adaptive` in the header and optionally declare a compact `widget = ...` view reading `device.widgetSize` (`small`, `wide`, `tall`, `large`).
 - Use !ask only for changes that need you (new content, new search); compute everything else locally.
 - Use lazy for content the user may never open, such as extra tabs or details.
 - Make it feel alive: use enter animations, animated metrics, and haptics on important actions.

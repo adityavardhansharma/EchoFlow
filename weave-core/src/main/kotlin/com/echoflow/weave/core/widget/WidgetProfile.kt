@@ -201,7 +201,7 @@ object WidgetProfile {
             }
             in CHART_TYPES -> extractChart(n, f)
             "Heatcal", "Heatmap" -> {
-                val raw = (n.args["data"] as? WList)?.items ?: emptyList()
+                val raw = ((n.args["values"] ?: n.args["data"]) as? WList)?.items ?: emptyList()
                 val valKey = word(n.args["value"]) ?: "value"
                 val vals = raw.takeLast(28).mapNotNull { item ->
                     when (item) {
