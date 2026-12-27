@@ -305,7 +305,9 @@ private fun BlockChrome(
 ) {
     var menu by remember { mutableStateOf(false) }
     var quickRemix by remember { mutableStateOf(false) }
+    var showPinSheet by remember { mutableStateOf(false) }
     var kept by remember(controller) { mutableStateOf(false) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val loop = com.echoflow.weave.compose.LocalWeaveRuntime.current?.modelLoop as? com.echoflow.weave.runtime.ModelLoop
     val rt = com.echoflow.weave.compose.LocalWeaveRuntime.current
     val inLibrary = controller.messageId?.startsWith(com.echoflow.weave.runtime.WeaveRuntime.LIBRARY) == true
@@ -328,8 +330,15 @@ private fun BlockChrome(
                     IconButton({ quickRemix = true }) { Icon(TokenResolver.icon("auto_fix_high"), "Tweak") }
                 }
                 if (complete && rt != null && !inLibrary) {
+                    IconButton({ showPinSheet = true }) {
+                        Icon(
+                            TokenResolver.icon("widgets"),
+                            "Pin as widget",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     IconButton({
-                        rt.keep(controller)
+                        rt.keep(controller, ctx)
                         kept = true
                         controller.flashChip("Kept in Made for you")
                     }) {
@@ -374,6 +383,11 @@ private fun BlockChrome(
                             Icon(TokenResolver.icon("auto_fix_high"), "Tweak", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    if (complete && rt != null && !inLibrary) {
+                        IconButton({ showPinSheet = true }, Modifier.size(32.dp)) {
+                            Icon(TokenResolver.icon("widgets"), "Pin as widget", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     if (complete) {
                         IconButton(onExpand, Modifier.size(32.dp)) {
                             Icon(TokenResolver.icon("open_in_full"), "Expand", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -410,6 +424,38 @@ private fun BlockChrome(
                 }) { Text("Apply") }
             },
             dismissButton = { TextButton({ quickRemix = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showPinSheet && rt != null) {
+        val prog = controller.program
+        val stateJson = remember(controller.version) {
+            val s = controller.session
+            if (prog != null && s != null) com.echoflow.weave.core.program.StateCodec.encodeState(prog, s.state) else "{}"
+        }
+        val initStyle = com.echoflow.weave.core.widget.WidgetStyle.fromId(prog?.header?.widgetStyle)
+        com.echoflow.weave.widget.WidgetPinPreviewSheet(
+            title = title ?: prog?.header?.title ?: "Widget",
+            iconName = icon ?: prog?.header?.icon ?: "widgets",
+            source = controller.source(),
+            stateJson = stateJson,
+            initialStyle = initStyle,
+            onDismiss = { showPinSheet = false },
+            onConfirmPin = { chosenStyle, allowRefresh ->
+                val libId = rt.keep(controller, ctx)
+                if (libId != null) {
+                    com.echoflow.weave.widget.WeaveWidgets.setStyle(ctx, libId, chosenStyle)
+                    if (allowRefresh) {
+                        com.echoflow.weave.widget.WeaveWidgets.setConsent(ctx, libId, com.echoflow.weave.widget.WidgetRefresh.TOOLS)
+                    } else {
+                        com.echoflow.weave.widget.WeaveWidgets.setConsent(ctx, libId, emptySet())
+                    }
+                    com.echoflow.weave.widget.WeaveWidgets.requestPin(ctx, libId)
+                    kept = true
+                    controller.flashChip("Widget ready (${chosenStyle.label})")
+                }
+                showPinSheet = false
+            },
         )
     }
 }

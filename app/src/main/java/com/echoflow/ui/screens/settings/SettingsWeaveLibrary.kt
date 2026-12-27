@@ -69,30 +69,28 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
             if (r.libraryId.isNotEmpty()) opening = r
             WeaveWidgets.openRequest.value = null
         }
-        // pinning a block whose queries use tools asks first whether its widget may run them (05 §16.3)
-        var askPin by remember { mutableStateOf<Pair<WeaveLibraryRow, Set<String>>?>(null) }
-        val pin: (WeaveLibraryRow) -> Unit = { row ->
-            scope.launch {
-                val tools = withContext(Dispatchers.Default) { WeaveWidgets.queryTools(row) }
-                if (tools.isEmpty()) WeaveWidgets.requestPin(context, row.id) else askPin = row to tools
-            }
-        }
-        askPin?.let { (row, tools) ->
-            AlertDialog(
-                onDismissRequest = { askPin = null },
-                title = { Text("Keep it up to date?") },
-                text = {
-                    Text(
-                        "This widget can refresh itself about every 15 minutes: " +
-                            tools.sorted().joinToString(" and ") { if (it == "web.search") "search the web" else "read the web pages it links to" } +
-                            ". It only does this while the widget is on your home screen.",
-                    )
-                },
-                confirmButton = {
-                    TextButton({ WeaveWidgets.setConsent(context, row.id, tools); WeaveWidgets.requestPin(context, row.id); askPin = null }) { Text("Allow") }
-                },
-                dismissButton = {
-                    TextButton({ WeaveWidgets.setConsent(context, row.id, emptySet()); WeaveWidgets.requestPin(context, row.id); askPin = null }) { Text("Don't refresh") }
+        // Modern 1-tap Widget Studio preview & style sheet for any kept Library block
+        var studioRow by remember { mutableStateOf<WeaveLibraryRow?>(null) }
+        val pin: (WeaveLibraryRow) -> Unit = { row -> studioRow = row }
+        studioRow?.let { row ->
+            val currentStyle = WeaveWidgets.styleFor(context, row.id)
+            com.echoflow.weave.widget.WidgetPinPreviewSheet(
+                title = row.title,
+                iconName = row.icon,
+                source = row.source,
+                stateJson = row.stateJson,
+                initialStyle = currentStyle,
+                onDismiss = { studioRow = null },
+                onConfirmPin = { chosenStyle, allowRefresh ->
+                    WeaveWidgets.setStyle(context, row.id, chosenStyle)
+                    scope.launch {
+                        val tools = withContext(Dispatchers.Default) {
+                            WeaveWidgets.queryTools(row) + if (row.source.contains("!ai(")) setOf("ai.refresh") else emptySet()
+                        }
+                        WeaveWidgets.setConsent(context, row.id, if (allowRefresh) tools else emptySet())
+                        WeaveWidgets.requestPin(context, row.id)
+                    }
+                    studioRow = null
                 },
             )
         }
