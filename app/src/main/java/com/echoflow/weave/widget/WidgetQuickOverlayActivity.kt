@@ -54,17 +54,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.echoflow.data.AppDatabase
 import com.echoflow.ui.theme.EchoFlowTheme
-import com.echoflow.weave.core.program.AiSchema
 import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.WImage
-import com.echoflow.weave.core.eval.WNull
 import com.echoflow.weave.core.eval.WStr
-import com.echoflow.weave.core.eval.WSym
 import com.echoflow.weave.core.program.StateCodec
-import com.echoflow.weave.core.prompt.HiddenPrompts
 import com.echoflow.weave.core.widget.WidgetProfile
-import com.echoflow.weave.runtime.AiRequest
-import com.echoflow.weave.runtime.ModelLoop
 import com.echoflow.weave.runtime.WeaveAppAi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -357,37 +351,13 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
             val wVal = if (imageUri != null && node?.type == "PhotoPick") WImage(imageUri, 0, 0) else WStr(textValue)
             session.input(place, wVal, node?.args?.get("onChange"))
 
-            // Execute any !ai(...) effects triggered by onChange or on change($state)
-            val pendingAi = session.outbox.filter { it.kind == "ai" }.toList()
-            session.outbox.removeAll { it.kind == "ai" }
-            for (eff in pendingAi) {
-                val prompt = (eff.args.firstOrNull() as? WStr)?.v ?: continue
-                val intoPlace = eff.named["into"] as? Place ?: continue
-                val schema = eff.named["schema"]?.takeIf { it != WNull }
-                val customSys = (eff.named["system"] as? WStr)?.v
-                val effEngine = when (val eng = eff.named["engine"]) {
-                    is WSym -> eng.name
-                    is WStr -> eng.v
-                    else -> enginePreference
-                }
-                val finalEngine = if (enginePreference != "auto") enginePreference else effEngine
-                val req = AiRequest(
-                    prompt = prompt,
-                    systemPrompt = HiddenPrompts.aiSystemPrompt(customSys, schema?.let { AiSchema.describe(it) }),
-                    imageUri = imageUri ?: (eff.named["image"] as? WImage)?.uri,
-                    enginePreference = finalEngine,
-                )
-                val reply = ai.runAi(req) { partial ->
-                    onPartial(partial)
-                }
-                val rec = if (reply.error != null || reply.text == null) {
-                    ModelLoop.aiRecord(WNull, "", false, reply.error ?: "AI failed", reply.engine)
-                } else {
-                    val parsed = AiSchema.parseResponse(reply.text, schema, session.ctx.formatter)
-                    ModelLoop.aiRecord(parsed, reply.text.trim(), false, null, reply.engine)
-                }
-                session.completeAsync(intoPlace, rec, eff.named["then"]?.takeIf { it != WNull }, eff.named["onError"]?.takeIf { it != WNull })
-            }
+            WidgetRefresh.executePendingAi(
+                session = session,
+                runAi = { req, cb -> ai.runAi(req, cb) },
+                engineOverride = enginePreference,
+                extraImageUri = imageUri,
+                onPartial = onPartial,
+            )
 
             val json = StateCodec.encodeState(program, session.state)
             dao.updateState(libraryId, json, System.currentTimeMillis())
