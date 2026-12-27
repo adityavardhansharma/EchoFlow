@@ -175,7 +175,7 @@ object BuiltinCatalog : Catalog {
      * node, since only a lazy one can't answer.
      */
     val NO_INTRINSICS = setOf(
-        "Carousel", "Pager", "Tabs", "Wizard", "Gallery", "Table", "Calendar",
+        "Carousel", "Pager", "Tabs", "NavBar", "Wizard", "Gallery", "Table", "Calendar",
         "Grid", "Split", "Stat", "Image", "Select", "Sort", "Swipe",
     )
 
@@ -234,6 +234,8 @@ object BuiltinCatalog : Catalog {
         act("focus", "name: name", 1, true, 2, "focus a text field", nameLeads = true),
         act("after", "delay: dur, action: action", 2, false, 2, "run later"),
         act("haptic", "kind: token<haptic> = click", 1, false, 2, "vibrate"),
+        act("speak", "text: str, lang?: str, rate: num = 1", 1, false, 2, "speak text aloud with TTS", phase = 3),
+        act("tone", "freq: num, dur: dur = 180ms, wave: sine|triangle|square|saw = sine, volume: num = 0.4", 1, false, 2, "play a synthesized musical tone", phase = 3),
         act("toast", "text: str", 1, false, 2, "show a short message"),
         act("copy", "value: str | node", 1, false, 1, "copy to the clipboard"),
         act("confetti", "", 0, false, 2, "celebrate"),

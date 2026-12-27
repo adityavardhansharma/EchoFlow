@@ -941,6 +941,26 @@ a rounded (`shape: m`) `surfaceContainerHigh` area with 4×4 grid lines in `outl
 labels at the edges, and a 24 dp `primary` puck at the value. Drag or tap to move. Writes `{x, y}` in
 the given ranges (y increases **upwards**). One history entry per drag.
 
+### Knob
+
+`Knob(value: place, min = 0, max = 100, step?, label?, format?, suffix?, detents = true, size = m)` · tier 2 · phase 3 —
+rotary dial drawn natively with arc indicator and haptic detent ticks on step changes.
+
+### VoiceInput
+
+`VoiceInput(value: place, label = "Speak", lang?, onDone?)` · tier 2 · phase 3 —
+voice dictation input writing recognized speech into `value`.
+
+### PhotoPick
+
+`PhotoPick(value: place, label = "Add photo", camera = true, onPick?)` · tier 2 · phase 3 —
+gallery/camera photo picker writing a `WImage` into `value` for `!ai(..., image:)` vision flows.
+
+### NavBar
+
+`NavBar(index: place, labels: list<str>, icons: list<icon>) [pages]` · tier 2 · phase 3 —
+M3 bottom navigation bar for multi-screen full-screen mini-apps.
+
 ### Sketch
 
 `Sketch(value: place, h = l, tools: list = [pen, marker, eraser], tone = neutral)` · tier 2 · phase 3 —

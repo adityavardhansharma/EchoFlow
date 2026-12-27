@@ -77,9 +77,9 @@ The components above are all you need for most blocks. These others also exist; 
 Layout: Box Grid Flow Spacer Divider Surface Section Carousel Split Sticky
 Text: Markdown Icon Rich Avatar Badge Chip Link Quote Code Kbd Empty
 Numbers: Progress Gauge Rating Steps Timer Clock
-Inputs: IconButton Toggle Check Radio Chips Stepper Fab SplitButton ButtonGroup RangeSlider DatePicker DateRange TimePicker ColorPick RatingInput Pad2D Sketch Swipe Rank Sort Form
+Inputs: IconButton Toggle Check Radio Chips Stepper Fab SplitButton ButtonGroup RangeSlider DatePicker DateRange TimePicker ColorPick RatingInput Pad2D Knob VoiceInput PhotoPick Sketch Swipe Rank Sort Form
 Data: Tree Timeline Calendar Heatcal Diff Json
-Navigation: Pager Wizard Accordion Reveal Flip
+Navigation: Pager Wizard Accordion Reveal Flip NavBar
 Media: Image Gallery Video Audio Map Model3D Lottie Qr
 Overlays: Sheet Dialog Popover Menu
 Charts: PieChart DonutChart ScatterChart Sparkline Histogram Radar Funnel Treemap Sankey Candles BoxPlot Heatmap Waterfall
@@ -102,6 +102,7 @@ ai: !ai(prompt, into: $out, stream: true, schema?: {...}, image?: $img, messages
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [$data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)
+audio: !speak("text", lang?: "ja-JP", rate?: 1) !tone(freq, dur?: 180ms, wave?: sine|triangle|square|saw)
 model: !ask(prompt, update: [names], with: [values]) !refresh(lazyName) !regen
 data: !tool(name, args, into: $place)
 
