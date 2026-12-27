@@ -190,12 +190,16 @@ object Visual {
         val time = if (shader == null || reducedMotion || kotlin.math.abs(speed) < 0.01f) {
             0f
         } else {
-            val cycleMs = (62_832f / kotlin.math.abs(speed)).toInt().coerceIn(2_000, 120_000)
+            val absSpeed = kotlin.math.abs(speed)
+            val twoPi = 6.2831855f
+            val turns = maxOf(1, kotlin.math.round(10f * absSpeed).toInt())
+            val span = turns * twoPi
+            val cycleMs = ((span / absSpeed) * 1000f).toInt().coerceAtLeast(1_000)
             val sign = if (speed >= 0f) 1f else -1f
             val inf = rememberInfiniteTransition(label = "weave-shader-time")
             inf.animateFloat(
                 initialValue = 0f,
-                targetValue = 62.83185f * sign,
+                targetValue = span * sign,
                 animationSpec = infiniteRepeatable(tween(cycleMs, easing = LinearEasing), RepeatMode.Restart),
                 label = "shader-t",
             ).value
