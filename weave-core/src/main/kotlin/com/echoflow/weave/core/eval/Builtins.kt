@@ -426,7 +426,151 @@ object Builtins {
                 WNum.of(from + (to - from) * k)
             }
             "stagger" -> { val i = n(arg(0)) ?: return WNull; val base = (a.getOrNull(1) as? WDur)?.ms ?: 40; WDur(Math.round(i * base)) }
+            "wave" -> {
+                val t = n(arg(0)) ?: return WNull
+                val freq = n(a.getOrNull(1)) ?: 1.0
+                val amp = n(a.getOrNull(2)) ?: 1.0
+                val phase = n(a.getOrNull(3)) ?: 0.0
+                num(amp * Math.sin(2.0 * Math.PI * freq * t + phase))
+            }
+            "orbit" -> {
+                val cx = n(arg(0)) ?: return WNull
+                val cy = n(arg(1)) ?: return WNull
+                val rx = n(arg(2)) ?: return WNull
+                val ry = n(arg(3)) ?: rx
+                val angle = n(arg(4)) ?: return WNull
+                WRec.of("x" to num(cx + rx * Math.cos(angle)), "y" to num(cy + ry * Math.sin(angle)))
+            }
+            "pingpong" -> {
+                val from = n(arg(0)) ?: return WNull
+                val to = n(arg(1)) ?: return WNull
+                val t = n(arg(2)) ?: return WNull
+                val period = (n(a.getOrNull(3)) ?: 1.0).coerceAtLeast(1e-6)
+                val k = (1.0 - Math.cos(2.0 * Math.PI * (t / period))) / 2.0
+                num(from + (to - from) * k)
+            }
+            "noise" -> {
+                val x = n(arg(0)) ?: return WNull
+                val y = n(a.getOrNull(1)) ?: 0.0
+                num(valueNoise2D(x, y))
+            }
+            "ease" -> {
+                val t = (n(arg(0)) ?: return WNull).coerceIn(0.0, 1.0)
+                val kind = s(1) ?: "easeInOut"
+                num(applyEase(t, kind))
+            }
+            "rowLayout" -> {
+                val count = (n(arg(0))?.toInt() ?: return WNull).coerceIn(0, 64)
+                if (count == 0) return WList.EMPTY
+                val x0 = n(a.getOrNull(1)) ?: 6.0
+                val y0 = n(a.getOrNull(2)) ?: 26.0
+                val totalW = n(a.getOrNull(3)) ?: 88.0
+                val gap = n(a.getOrNull(4)) ?: 2.0
+                val cellW = ((totalW - gap * (count - 1)) / count).coerceAtLeast(1.0)
+                WList((0 until count).map { i ->
+                    val cx = x0 + i * (cellW + gap)
+                    WRec.of("x" to num(cx), "y" to num(y0), "w" to num(cellW), "cx" to num(cx + cellW / 2.0), "cy" to num(y0), "i" to WNum.of(i))
+                })
+            }
+            "gridLayout" -> {
+                val count = (n(arg(0))?.toInt() ?: return WNull).coerceIn(0, 128)
+                if (count == 0) return WList.EMPTY
+                val cols = (n(a.getOrNull(1))?.toInt() ?: 3).coerceIn(1, 12)
+                val x0 = n(a.getOrNull(2)) ?: 6.0
+                val y0 = n(a.getOrNull(3)) ?: 8.0
+                val totalW = n(a.getOrNull(4)) ?: 88.0
+                val totalH = n(a.getOrNull(5)) ?: 44.0
+                val gap = n(a.getOrNull(6)) ?: 3.0
+                val rows = (count + cols - 1) / cols
+                val cellW = ((totalW - gap * (cols - 1)) / cols).coerceAtLeast(1.0)
+                val cellH = ((totalH - gap * (rows - 1)) / rows).coerceAtLeast(1.0)
+                WList((0 until count).map { i ->
+                    val r = i / cols; val c = i % cols
+                    val x = x0 + c * (cellW + gap); val y = y0 + r * (cellH + gap)
+                    WRec.of("x" to num(x), "y" to num(y), "w" to num(cellW), "h" to num(cellH), "cx" to num(x + cellW / 2.0), "cy" to num(y + cellH / 2.0), "r" to WNum.of(r), "c" to WNum.of(c), "i" to WNum.of(i))
+                })
+            }
+            "ringLayout" -> {
+                val count = (n(arg(0))?.toInt() ?: return WNull).coerceIn(0, 64)
+                if (count == 0) return WList.EMPTY
+                val cx = n(a.getOrNull(1)) ?: 50.0
+                val cy = n(a.getOrNull(2)) ?: 30.0
+                val r = n(a.getOrNull(3)) ?: 20.0
+                val startDeg = n(a.getOrNull(4)) ?: -90.0
+                WList((0 until count).map { i ->
+                    val ang = Math.toRadians(startDeg + 360.0 * i / count)
+                    WRec.of("x" to num(cx + r * Math.cos(ang)), "y" to num(cy + r * Math.sin(ang)), "angle" to num(ang), "i" to WNum.of(i))
+                })
+            }
+            "treeLayout" -> {
+                val lvls = nums(list(arg(0)) ?: return WNull).map { it.toInt().coerceIn(1, 16) }.take(8)
+                if (lvls.isEmpty()) return WList.EMPTY
+                val x0 = n(a.getOrNull(1)) ?: 6.0
+                val y0 = n(a.getOrNull(2)) ?: 8.0
+                val totalW = n(a.getOrNull(3)) ?: 88.0
+                val totalH = n(a.getOrNull(4)) ?: 44.0
+                val out = ArrayList<WValue>()
+                var globalIdx = 0
+                lvls.forEachIndexed { lvl, cnt ->
+                    val y = if (lvls.size == 1) y0 + totalH / 2.0 else y0 + totalH * lvl / (lvls.size - 1)
+                    for (k in 0 until cnt) {
+                        val x = x0 + totalW * (k + 0.5) / cnt
+                        out += WRec.of("x" to num(x), "y" to num(y), "level" to WNum.of(lvl), "idx" to WNum.of(k), "i" to WNum.of(globalIdx++))
+                    }
+                }
+                WList(out)
+            }
             else -> WNull
+        }
+    }
+
+    /** Deterministic smooth 2D value noise in [-1, 1] for organic procedural motion. */
+    fun valueNoise2D(x: Double, y: Double): Double {
+        val ix = Math.floor(x).toInt()
+        val iy = Math.floor(y).toInt()
+        val fx = x - ix
+        val fy = y - iy
+        val u = fx * fx * (3.0 - 2.0 * fx)
+        val v = fy * fy * (3.0 - 2.0 * fy)
+        fun h(px: Int, py: Int): Double {
+            var z = (px.toLong() * 374761393L + py.toLong() * 668265263L) xor 0x5BF03635L
+            z = (z xor (z ushr 13)) * 1274126177L
+            z = z xor (z ushr 16)
+            return ((z and 0xFFFFFFL).toDouble() / 0x7FFFFFL) - 1.0
+        }
+        val a = h(ix, iy); val b = h(ix + 1, iy); val c = h(ix, iy + 1); val d = h(ix + 1, iy + 1)
+        return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v
+    }
+
+    /** Standard motion easing curves (GSAP / Material 3 Expressive inspired). */
+    fun applyEase(t0: Double, kind: String): Double {
+        val t = t0.coerceIn(0.0, 1.0)
+        return when (kind.lowercase()) {
+            "linear" -> t
+            "easein", "in" -> t * t * t
+            "easeout", "out" -> 1.0 - Math.pow(1.0 - t, 3.0)
+            "overshoot", "back" -> {
+                val c1 = 1.70158; val c3 = c1 + 1.0
+                1.0 + c3 * Math.pow(t - 1.0, 3.0) + c1 * Math.pow(t - 1.0, 2.0)
+            }
+            "anticipate" -> {
+                val c1 = 1.70158; val c3 = c1 + 1.0
+                c3 * t * t * t - c1 * t * t
+            }
+            "bounce" -> {
+                val n1 = 7.5625; val d1 = 2.75
+                when {
+                    t < 1.0 / d1 -> n1 * t * t
+                    t < 2.0 / d1 -> { val x = t - 1.5 / d1; n1 * x * x + 0.75 }
+                    t < 2.5 / d1 -> { val x = t - 2.25 / d1; n1 * x * x + 0.9375 }
+                    else -> { val x = t - 2.625 / d1; n1 * x * x + 0.984375 }
+                }
+            }
+            "elastic" -> {
+                if (t == 0.0 || t == 1.0) t
+                else Math.pow(2.0, -10.0 * t) * Math.sin((t * 10.0 - 0.75) * (2.0 * Math.PI / 3.0)) + 1.0
+            }
+            else -> if (t < 0.5) 4.0 * t * t * t else 1.0 - Math.pow(-2.0 * t + 2.0, 3.0) / 2.0
         }
     }
 

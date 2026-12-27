@@ -557,7 +557,7 @@ class Checker(
         /** Reserved names a `fn` or lambda may still use as a parameter (02 §2.3, spec 1.3). */
         val PARAM_OK = setOf("item", "index")
         val FORMAT_PARAMS = setOf("format", "deltaFormat")
-        val TOKEN_HELPERS = setOf("col", "axis", "aspect", "weight", "spring", "tween", "loop", "fmt")
+        val TOKEN_HELPERS = setOf("col", "axis", "aspect", "weight", "spring", "tween", "loop", "fmt", "ease")
         /** Functions that take any named argument: `lazy(prompt, …context)` (03 §9.3). */
         val OPEN_NAMED = setOf("lazy")
     }

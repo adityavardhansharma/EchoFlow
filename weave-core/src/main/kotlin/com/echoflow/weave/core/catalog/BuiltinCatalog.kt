@@ -328,9 +328,18 @@ object BuiltinCatalog : Catalog {
         fn("nodeText", "node"), fn("aspect", "r"), fn("weight", "n"),
         fn("col", "header, value, format?, align?, w?"),
         fn("axis", "title?, format?, min?, max?, ticks?, grid = true, log = false, hidden = false"),
-        // motion helpers (04 §13.1)
+        // motion helpers (04 §13.1) + procedural motion & mobile layout helpers
         fn("spring", "v, kind = smooth", tier = 4, phase = 3), fn("tween", "v, motion = default", tier = 4, phase = 3),
         fn("loop", "from, to, period, ease = sine", tier = 4, phase = 3), fn("stagger", "i, base = 40ms", tier = 4, phase = 3),
+        fn("wave", "t, freq = 1, amp = 1, phase = 0", tier = 2, phase = 3),
+        fn("orbit", "cx, cy, rx, ry, angle", tier = 2, phase = 3),
+        fn("pingpong", "a, b, t, period = 1", tier = 2, phase = 3),
+        fn("noise", "x, y = 0", tier = 2, phase = 3),
+        fn("ease", "t, kind = easeInOut", tier = 2, phase = 3),
+        fn("rowLayout", "n, x = 6, y = 26, w = 88, gap = 2", tier = 2, phase = 3),
+        fn("gridLayout", "n, cols = 3, x = 6, y = 8, w = 88, h = 44, gap = 3", tier = 2, phase = 3),
+        fn("ringLayout", "n, cx = 50, cy = 30, r = 20, startDeg = -90", tier = 2, phase = 3),
+        fn("treeLayout", "levels, x = 6, y = 8, w = 88, h = 44", tier = 2, phase = 3),
     )
 
     /** Functions whose arguments are all positional and may repeat (`min(a, b, c)`). */
