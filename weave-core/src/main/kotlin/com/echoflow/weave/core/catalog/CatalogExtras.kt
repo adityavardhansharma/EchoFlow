@@ -119,6 +119,7 @@ internal object CatalogExtras {
             "interactive canvas for drawings, live motion, physics, handles, and beat explainers", "Visual", ChildrenSpec.Marks("Canvas"), placeholder = PlaceholderKind.CHART),
 
         // ---- visual (04 §14)
+        comp("Kine", "source: str, title?: str, params?: rec, controls: bool = true", 1, 2, 3, "120fps KINE cinema motion language stage", "Visual", placeholder = PlaceholderKind.CHART),
         comp("Gradient", "tones: list = [primaryContainer, tertiaryContainer], angle: num = 135, h?: height, shape: shape = m", 0, 1, 2, "gradient background", "Visual", ChildrenSpec.Any, placeholder = PlaceholderKind.NONE),
         comp("Shader", "kind: aurora|mesh|grain|ripple|liquid|plasma|field, tones?: list, speed: num = 1, interactive: bool = true, intensity: num = 1, h: height = m, shape: shape = m", 1, 4, 3, "interactive animated shader background", "Visual", ChildrenSpec.Any, placeholder = PlaceholderKind.CHART),
         comp("Shape", "kind: shape, size: s|m|l|xl = m, tone: tone = primary, emphasis: low|medium|high = medium, morphTo?: shape, rotate?: num, icon?: icon", 1, 1, 2, "an expressive shape", "Visual", block = false),

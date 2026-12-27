@@ -1351,6 +1351,7 @@ are safe anywhere. Colour animation interpolates in sRGB.
 
 | Component | Signature | Renders · tier · phase |
 |---|---|---|
+| `Kine` | `(source: str, title?: str, params?: rec, controls = true)` | 120fps KINE motion language stage with BeatGrid choreography, analytic easing & springs, contour morphing, kinetic typography, 180° shutter motion blur, optical beams, ink-water ripples, foley & touch interactivity. · 2 · 3 |
 | `Gradient` | `(tones: list<color> = [primaryContainer, tertiaryContainer], angle = 135, h?, shape = m) [children]` | `Brush.linearGradient` at `angle` degrees through the colours; content colour `onPrimaryContainer`. · 1 · 2 |
 | `Shader` | `(kind: aurora\|mesh\|grain\|ripple\|liquid, tones?: list<color>, speed = 1, h = m, shape = m) [children]` | AGSL `RuntimeShader` (API 33+; source files in `weave-compose/src/main/assets/shaders/<kind>.agsl`), uniforms `time` (s × speed, paused off-screen), `resolution`, `c0..c3` (tones, default primary/tertiary/secondary/surface). Below API 33 or reduced motion → `Gradient` with the same tones. · 4 · 3 |
 | `Shape` | `(kind: token<shape>, size: s\|m\|l\|xl = m, tone = primary, emphasis = medium, morphTo?: token<shape>, rotate?: num, icon?: icon)` | The shape filled with the tone (sizes 32/48/72/112 dp); `morphTo` morphs on tap (and back); `rotate` in degrees; optional centred icon. · 1 · 2 |

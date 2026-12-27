@@ -42,7 +42,7 @@ class WorldClassPolishTest {
 
     @Test
     fun allSixStudioTemplatesCompilePassMobileMotionLintAndFitAllWidgetSizes() {
-        assertEquals(9, WeaveStudioTemplates.all.size)
+        assertEquals(15, WeaveStudioTemplates.all.size)
         for (tpl in WeaveStudioTemplates.all) {
             val program = Compiler.compile(tpl.source, BuiltinCatalog)
             assertEquals("Template '${tpl.id}' compile errors: ${program.errors}", emptyList<String>(), program.errors.map { it.toString() })

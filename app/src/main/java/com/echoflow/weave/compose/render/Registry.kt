@@ -144,6 +144,7 @@ object Registry {
         "Popover" to { _, _, _ -> },
         "Menu" to { _, _, _ -> },
         // canvas and visual
+        "Kine" to { n, c, m -> com.echoflow.kine.compose.KineWeaveComponent.KineR(n, c, m) },
         "Canvas" to { n, c, m -> WeaveCanvas.CanvasR(n, c, m) },
         "Gradient" to { n, c, m -> Visual.GradientR(n, c, m) },
         "Shader" to { n, c, m -> Visual.ShaderR(n, c, m) },
