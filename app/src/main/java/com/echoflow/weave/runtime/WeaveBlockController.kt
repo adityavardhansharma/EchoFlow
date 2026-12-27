@@ -722,7 +722,26 @@ class WeaveBlockController internal constructor(
 
     fun undo() { session?.let { fire(com.echoflow.weave.core.eval.WAction("undo", emptyList(), emptyList(), com.echoflow.weave.core.eval.Scope.EMPTY, com.echoflow.weave.core.parse.Span.NONE)) } }
 
-    val canUndo: Boolean get() = (session?.historySize ?: 0) > 0
+    fun redo() { session?.let { fire(com.echoflow.weave.core.eval.WAction("redo", emptyList(), emptyList(), com.echoflow.weave.core.eval.Scope.EMPTY, com.echoflow.weave.core.parse.Span.NONE)) } }
+
+    fun resetState(name: String) {
+        session?.let {
+            fire(
+                com.echoflow.weave.core.eval.WAction(
+                    "reset",
+                    listOf(com.echoflow.weave.core.parse.Expr.StateRef(name, com.echoflow.weave.core.parse.Span.NONE)),
+                    emptyList(),
+                    com.echoflow.weave.core.eval.Scope.EMPTY,
+                    com.echoflow.weave.core.parse.Span.NONE,
+                ),
+            )
+        }
+    }
+
+    val undoSteps: Int get() = session?.historySize ?: 0
+    val redoSteps: Int get() = session?.redoSize ?: 0
+    val canUndo: Boolean get() = undoSteps > 0
+    val canRedo: Boolean get() = redoSteps > 0
 
     fun resetAll() { session?.let { fire(com.echoflow.weave.core.eval.WAction("resetAll", emptyList(), emptyList(), com.echoflow.weave.core.eval.Scope.EMPTY, com.echoflow.weave.core.parse.Span.NONE)) } }
 
