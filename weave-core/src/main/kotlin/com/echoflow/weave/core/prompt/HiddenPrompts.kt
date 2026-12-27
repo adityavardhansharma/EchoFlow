@@ -36,4 +36,17 @@ object HiddenPrompts {
     fun regen(source: String, stateJson: String): String =
         "Rewrite this Weave block from scratch with the same purpose, fixing anything that does not work well. Keep the same id and state names.\n" +
             "${F}weave\n$source\n$F\nCurrent state: $stateJson\nReply with one fence: ${F}weave$F containing the complete new block."
+
+    /** System prompt for self-contained in-app `!ai(...)` calls. */
+    fun aiSystemPrompt(customSystem: String?, schemaDescription: String?): String = buildString {
+        if (!customSystem.isNullOrBlank()) {
+            append(customSystem.trim())
+        } else {
+            append("You are the embedded AI engine inside a mobile mini-app. Answer concisely, accurately, and directly with no preamble.")
+        }
+        if (!schemaDescription.isNullOrBlank()) {
+            append("\nReturn ONLY valid JSON matching this exact shape (no markdown commentary outside the JSON): ")
+            append(schemaDescription)
+        }
+    }
 }

@@ -210,6 +210,7 @@ helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)"""
 
     private const val ACTIONS = """### Actions
 local: !set(${'$'}x, v) !inc(${'$'}x, by: 1) !dec(${'$'}x) !toggle(${'$'}b) !reset(${'$'}x) !push(${'$'}list, item) !remove(${'$'}list, i) !patch(${'$'}rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
+ai: !ai(prompt, into: ${'$'}out, stream: true, schema?: {...}, image?: ${'$'}img, messages?: ${'$'}chat, engine?: auto|cloud|local, then?: action, onError?: action) -> writes {value, text, loading, error}
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [${'$'}data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)"""
@@ -243,6 +244,7 @@ on appear -> action            on every(5s) when ${'$'}running -> action"""
 - Name every argument except the leads shown in the signatures.
 - Keep the block under 120 lines. Reuse parts with `fn` instead of repeating them.
 - Use real, correct numbers and facts. Compute values with expressions instead of hard-coding results.
+- For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: ${'$'}var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.
 - Button text for !say must say exactly what will be sent.
 - Never ask for passwords, card numbers, OTPs or other secrets.
 - If something needs a real website or a JavaScript library, do not use Weave."""
