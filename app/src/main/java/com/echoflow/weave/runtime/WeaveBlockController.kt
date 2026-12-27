@@ -77,6 +77,9 @@ class WeaveBlockController internal constructor(
     /** Names with a hidden request in flight; `pending(name)` reads them (03 §9.2). */
     var pendingNames by mutableStateOf(emptySet<String>())
         private set
+    /** Number of active self-contained `!ai(...)` requests running inside this block. */
+    var aiActiveCount by mutableIntStateOf(0)
+        internal set
     /** "Stop" on the hourly budget banner: no more hidden requests until restart (05 §8.4). */
     var modelStopped = false
     var extraBudget = 0
@@ -179,7 +182,19 @@ class WeaveBlockController internal constructor(
             )
             val created = Session(next, withExtras, runtime.catalog)
             row?.let { r ->
-                created.restore(StateCodec.decodeState(next, r.stateJson, created.ctx.formatter))
+                val restored = StateCodec.decodeState(next, r.stateJson, created.ctx.formatter)
+                // Clear orphaned `loading: true` flags on persisted !ai records interrupted during shutdown
+                val cleaned = restored.mapValues { (_, v) ->
+                    val rec = v as? com.echoflow.weave.core.eval.WRec
+                    if (rec != null && rec["loading"] == com.echoflow.weave.core.eval.WBool.TRUE &&
+                        "text" in rec.fields && "engine" in rec.fields
+                    ) {
+                        val copy = LinkedHashMap(rec.fields)
+                        copy["loading"] = com.echoflow.weave.core.eval.WBool.FALSE
+                        com.echoflow.weave.core.eval.WRec(copy)
+                    } else v
+                }
+                created.restore(cleaned)
                 if (WeaveRuntime.hasFlag(r.firedJson, "appear")) created.markAppeared()
             }
             session = created
@@ -221,6 +236,19 @@ class WeaveBlockController internal constructor(
     fun input(place: Place, value: WValue, onChange: WValue? = null, drag: Boolean = false) {
         val s = session ?: return
         runCatching { s.input(place, value, onChange, drag) }
+        afterEvent()
+    }
+
+    /** Writes an async `!ai` / `!tool` completion record and triggers `then` or `onError`. */
+    fun completeAsync(
+        place: Place,
+        result: com.echoflow.weave.core.eval.WRec,
+        thenAction: WValue? = null,
+        onErrorAction: WValue? = null,
+        fromEffect: Boolean = false,
+    ) {
+        val s = session ?: return
+        runCatching { s.completeAsync(place, result, thenAction, onErrorAction, fromEffect = fromEffect) }
         afterEvent()
     }
 

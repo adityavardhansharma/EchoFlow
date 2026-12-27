@@ -28,7 +28,12 @@ import com.echoflow.weave.core.program.EditResult
 import com.echoflow.weave.core.program.WeaveProgram
 
 /** Something a deferred or outbound action asked the host to do (recorded; 03 §7.4). */
-data class HostEffect(val kind: String, val args: List<WValue>, val named: Map<String, WValue>)
+data class HostEffect(
+    val kind: String,
+    val args: List<WValue>,
+    val named: Map<String, WValue>,
+    val fromEffect: Boolean = false,
+)
 
 /**
  * A pure, single-threaded block runtime for the JVM: the part of `weave-runtime` (05 §4) that
@@ -339,9 +344,9 @@ class Session(
         try { inputTx(place, value, onChange) } finally { dragging = false }
     }
 
-    private fun inputTx(place: Place, value: WValue, onChange: WValue?) {
+    private fun inputTx(place: Place, value: WValue, onChange: WValue?, fromEffect: Boolean = false) {
         val chain = intArrayOf(0)
-        val tx = Tx(LinkedHashMap(state), ArrayList(), false)
+        val tx = Tx(LinkedHashMap(state), ArrayList(), fromEffect)
         val before = LinkedHashMap(state)
         writePlace(tx, place, value)
         if (onChange != null) {
@@ -530,28 +535,114 @@ class Session(
 
     private fun deferredArgs(a: WAction, ev: Evaluator): Deferred {
         // Names and places the host needs as names, not values: `!ask(update: [a, b])`,
-        // `!tool(into: $x)` (03 §9.2, §13.2).
+        // `!tool(into: $x)`, `!ai(..., into: $x)` (03 §9.2, §13.2).
         fun asNames(e: Expr): WValue = when (e) {
             is ListLit -> WList(e.items.map { (it as? Name)?.let { n -> WStr(n.name) } ?: ev.topLevel(it, a.scope) })
             is Name -> WList(listOf(WStr(e.name)))
             else -> ev.topLevel(e, a.scope)
         }
-        fun asPlace(e: Expr): WValue = (e as? StateRef)?.let { WStr("$" + it.name) } ?: ev.topLevel(e, a.scope)
+        val nb = NodeBuilder(ev)
+        fun formatPlace(p: Place): String = buildString {
+            append('$').append(p.state)
+            for (seg in p.path) {
+                when (seg) {
+                    is WNum -> {
+                        val i = seg.v.toLong()
+                        append('[').append(if (seg.v == i.toDouble()) i.toString() else seg.v.toString()).append(']')
+                    }
+                    is WStr -> {
+                        if (seg.v.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))) append('.').append(seg.v)
+                        else append("[\"").append(seg.v.replace("\\", "\\\\").replace("\"", "\\\"")).append("\"]")
+                    }
+                    else -> append('[').append(seg.toString()).append(']')
+                }
+            }
+        }
+        fun asPlace(e: Expr): WValue = nb.place(e, a.scope)?.let { WStr(formatPlace(it)) }
+            ?: (e as? StateRef)?.let { WStr("$" + it.name) }
+            ?: ev.topLevel(e, a.scope)
         val args = a.args.mapIndexed { i, e ->
             when {
                 a.kind == "ask" && i == 1 -> asNames(e)
                 a.kind == "tool" && i == 2 -> asPlace(e)
+                a.kind == "ai" && i == 1 -> asPlace(e)
                 else -> ev.topLevel(e, a.scope)
             }
         }
         val named = a.named.associate { (k, v) ->
             k to when {
                 a.kind == "ask" && k == "update" -> asNames(v)
-                a.kind == "tool" && k == "into" -> asPlace(v)
+                (a.kind == "tool" || a.kind == "ai") && k == "into" -> asPlace(v)
                 else -> ev.topLevel(v, a.scope)
             }
         }
         return Deferred(a, args, named)
+    }
+
+    /**
+     * Parses a serialized place string such as `$result`, `$form.output`, or `$items[0].text` back into a [Place].
+     */
+    fun parsePlace(raw: String): Place? {
+        val clean = raw.trim().removePrefix("$")
+        if (clean.isEmpty()) return null
+        val path = ArrayList<WValue>()
+        var i = 0
+        val rootStart = i
+        while (i < clean.length && clean[i] != '.' && clean[i] != '[') i++
+        val root = clean.substring(rootStart, i)
+        if (root.isEmpty()) return null
+        while (i < clean.length) {
+            when (clean[i]) {
+                '.' -> {
+                    i++
+                    val s = i
+                    while (i < clean.length && clean[i] != '.' && clean[i] != '[') i++
+                    val seg = clean.substring(s, i)
+                    if (seg.isNotEmpty()) path += WStr(seg)
+                }
+                '[' -> {
+                    i++
+                    if (i < clean.length && (clean[i] == '"' || clean[i] == '\'')) {
+                        val q = clean[i++]
+                        val sb = StringBuilder()
+                        while (i < clean.length && clean[i] != q) {
+                            if (clean[i] == '\\' && i + 1 < clean.length) i++
+                            sb.append(clean[i++])
+                        }
+                        if (i < clean.length && clean[i] == q) i++
+                        while (i < clean.length && clean[i] != ']') i++
+                        if (i < clean.length && clean[i] == ']') i++
+                        path += WStr(sb.toString())
+                    } else {
+                        val s = i
+                        while (i < clean.length && clean[i] != ']') i++
+                        val inner = clean.substring(s, i).trim()
+                        if (i < clean.length && clean[i] == ']') i++
+                        val num = inner.toDoubleOrNull()
+                        path += if (num != null) WNum.of(num) else WStr(inner)
+                    }
+                }
+                else -> i++
+            }
+        }
+        return Place(root, path)
+    }
+
+    /**
+     * Writes an async AI/tool completion result into [place] and runs [thenAction] (on success) or
+     * [onErrorAction] (on error) in a single transaction, preserving [fromEffect] restrictions.
+     */
+    fun completeAsync(
+        place: Place,
+        result: WRec,
+        thenAction: WValue? = null,
+        onErrorAction: WValue? = null,
+        fromEffect: Boolean = false,
+    ) {
+        val hasError = result["error"] != WNull && result["error"].truthy()
+        val followUp = if (hasError) onErrorAction else thenAction
+        dragging = false
+        inputTx(place, result, onChange = followUp, fromEffect = fromEffect)
     }
 
     private fun deferred(d: Deferred, fromEffect: Boolean, chain: IntArray) {
@@ -568,7 +659,7 @@ class Session(
             schedule(delay, "after@${a.origin.start}@$clock") { runEvent(act, null, fromEffect = fromEffect, chain = chain) }
             return
         }
-        outbox += HostEffect(a.kind, args, named)
+        outbox += HostEffect(a.kind, args, named, fromEffect = fromEffect)
     }
 
     // ---- effects, 03 §8 -------------------------------------------------------------------------

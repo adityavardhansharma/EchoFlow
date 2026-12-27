@@ -269,7 +269,13 @@ class Checker(
         val outNamed = named.mapNotNull { (k, v) ->
             val p = spec.param(k)
             if (p == null) { diags += Diag.unknownArg(v.span, label, k, stmtName); null }
-            else slotValue(v, p, label, ctx)?.let { k to it }
+            else if (p.type == TypeSpec.STATE) {
+                val fixed = fixStatePlaceString(v)
+                if (!isPlace(fixed)) {
+                    diags += Diag.badType(v.span, label, p.name, "a state like \$x", typeWord(v), stmtName)
+                    null
+                } else k to expr(fixed, ctx.copy(tokenSlot = false))
+            } else slotValue(v, p, label, ctx)?.let { k to it }
         }
         for ((i, p) in spec.leads.withIndex()) {
             if (p.required && i >= outLeads.size && outNamed.none { it.first == p.name }) {
@@ -277,7 +283,28 @@ class Checker(
                 return Lit(WNull, c.span)
             }
         }
+        for (p in spec.params) {
+            if (p.required && outNamed.none { it.first == p.name }) {
+                diags += Diag.missingRequired(c.span, label, p.name, stmtName)
+                return Lit(WNull, c.span)
+            }
+        }
         return c.copy(leads = outLeads, named = outNamed)
+    }
+
+    /** Auto-fix: models occasionally write `into: "$out"` as a string literal instead of `$out`. */
+    private fun fixStatePlaceString(e: Expr): Expr {
+        val raw = when {
+            e is Lit && e.value is WStr -> (e.value as WStr).v
+            e is Str && e.parts.size == 1 && e.parts[0] is TextPart -> (e.parts[0] as TextPart).text
+            else -> null
+        } ?: return e
+        if (raw.startsWith("$") && raw.length > 1 && raw.substring(1).all { it.isLetterOrDigit() || it == '_' }) {
+            val name = raw.substring(1)
+            diags += Diag.autofix(e.span, "\"$raw\" written as $raw", stmtName)
+            return StateRef(name, e.span)
+        }
+        return e
     }
 
     private fun mark(c: Call, container: String, ctx: Ctx): Expr {

@@ -141,11 +141,19 @@ class SettingsViewModel(
     fun dismissIntelligentUiIntro() = repository.dismissIntelligentUiIntro()
     val echoUiAutoFix: StateFlow<Boolean> = repository.echoUiAutoFix
     val echoUiModel: StateFlow<String?> = repository.echoUiModel
+    val echoUiAppEngine: StateFlow<String> = repository.echoUiAppEngine
+    val echoUiLocalModel: StateFlow<String?> = repository.echoUiLocalModel
+    val echoUiCloudModels: StateFlow<List<CustomModel>> = customModelDao.getAllCustomModels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val echoUiLocalModels: StateFlow<List<LocalModel>> = localModelDao.getAllLocalModels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     fun setIntelligentUiLevel(level: com.echoflow.weave.core.prompt.IntelligentUiLevel) = repository.setIntelligentUiLevel(level)
     fun setEchoUiAutoFix(on: Boolean) = repository.setEchoUiAutoFix(on)
     val echoUiScripts: StateFlow<Boolean> = repository.echoUiScripts
     fun setEchoUiScripts(on: Boolean) = repository.setEchoUiScripts(on)
     fun setEchoUiModel(id: String?) = repository.setEchoUiModel(id)
+    fun setEchoUiAppEngine(engine: String) = repository.setEchoUiAppEngine(engine)
+    fun setEchoUiLocalModel(id: String?) = repository.setEchoUiLocalModel(id)
     fun echoUiTierOverride(modelId: String): Int? = repository.getEchoUiTierOverride(modelId)
     fun setEchoUiTierOverride(modelId: String, tier: Int?) = repository.setEchoUiTierOverride(modelId, tier)
 

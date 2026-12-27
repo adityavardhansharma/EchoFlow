@@ -33,7 +33,7 @@ import kotlinx.coroutines.sync.withLock
  */
 object WidgetRefresh {
     /** Tools a widget query may run in the background, after consent at pin time. */
-    val TOOLS = setOf("web.search", "web.read")
+    val TOOLS = setOf("web.fetch", "web.search", "web.read")
 
     /** Shown in place of a query's value when it has never run in the widget. */
     const val NOT_LOADED = "Open EchoFlow to load"
@@ -127,6 +127,7 @@ object WidgetRefresh {
     private fun defaultTools(context: Context): Map<String, WeaveTool> {
         val settings = SettingsRepository(context.applicationContext)
         return mapOf(
+            "web.fetch" to WeaveTools.webFetch,
             "web.read" to WeaveTools.webRead,
             "web.search" to WeaveTools.webSearch { q ->
                 val provider = settings.getWebSearchProviderDirect()

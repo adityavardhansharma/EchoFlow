@@ -241,6 +241,16 @@ object BuiltinCatalog : Catalog {
         act("expand", "", 0, false, 2, "full screen"),
         act("collapse", "", 0, false, 2, "leave full screen"),
         act("say", "text: str, attach?: list", 1, false, 2, "send a message as the user", confirm = false),
+        act(
+            "ai",
+            "prompt: str, into: state, stream: bool = true, schema?: rec | list, system?: str, image?: image | str, messages?: list, engine: auto|cloud|local = auto, then?: action, onError?: action",
+            1,
+            false,
+            2,
+            "run AI inside the app and write into state",
+            confirm = false,
+            phase = 1,
+        ),
         act("ask", "prompt: str, update: list, with?: list", 1, false, 3, "ask the model to rewrite parts", phase = 2),
         act("refresh", "name: name", 1, false, 3, "regenerate a lazy part", phase = 2, nameLeads = true),
         act("regen", "", 0, false, 3, "rewrite the block", phase = 2),
@@ -255,7 +265,7 @@ object BuiltinCatalog : Catalog {
         act("email", "to: str, subject?: str, body?: str", 1, false, 2, "compose an email", confirm = true),
         act("map", "query: str | rec", 1, false, 2, "show on a map", confirm = true),
         act("directions", "to: str | rec", 1, false, 2, "directions", confirm = true),
-        act("tool", "name: str, args: rec, into: state", 2, false, 3, "run a tool", confirm = true, phase = 2),
+        act("tool", "name: str, args: rec, into: state, then?: action, onError?: action", 2, false, 3, "run a tool", confirm = true, phase = 2),
     )
 
     /** Actions an effect may never run (03 §7.4). */

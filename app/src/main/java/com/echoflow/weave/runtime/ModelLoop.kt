@@ -4,11 +4,15 @@ import com.echoflow.weave.core.eval.HostEffect
 import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.WBool
 import com.echoflow.weave.core.eval.WDateTime
+import com.echoflow.weave.core.eval.WImage
 import com.echoflow.weave.core.eval.WList
 import com.echoflow.weave.core.eval.WNull
 import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.eval.WStr
+import com.echoflow.weave.core.eval.WSym
 import com.echoflow.weave.core.eval.WValue
+import com.echoflow.weave.core.eval.truthy
+import com.echoflow.weave.core.program.AiSchema
 import com.echoflow.weave.core.program.Compiler
 import com.echoflow.weave.core.program.Edits
 import com.echoflow.weave.core.program.ModelResponses
@@ -19,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.time.Instant
 
@@ -26,8 +31,15 @@ import java.time.Instant
 interface HiddenModel {
     /** The streamed text of one hidden request, or null on failure. */
     suspend fun complete(systemPrompt: String, userText: String, timeoutMs: Long = 60_000, onPartial: (String) -> Unit = {}): String?
-    /** Whether hidden requests are possible now (a cloud model is selected). */
+    /** Whether cloud hidden UI-edit requests (`!ask`, `lazy`, remix, repair) are possible now. */
     val available: Boolean
+    /** Self-contained in-app `!ai(...)` completion (cloud OR on-device LiteRT). */
+    suspend fun completeAi(request: AiRequest, onPartial: (String) -> Unit = {}): AiReply {
+        val text = complete(request.systemPrompt, request.prompt, request.timeoutMs, onPartial)
+        return if (text != null) AiReply(text, "cloud") else AiReply(null, "cloud", "AI model unavailable")
+    }
+    /** Whether `!ai(...)` can run (true when either a cloud model or a local on-device model is available). */
+    val aiAvailable: Boolean get() = available
 }
 
 /** A block-safe tool (05 §8.7). */
@@ -51,6 +63,7 @@ class ModelLoop(
 ) : WeaveModelLoop {
 
     private val inFlight = HashMap<WeaveBlockController, Job>()
+    private val aiJobs = HashMap<Pair<WeaveBlockController, String>, Job>()
     private val hourly = HashMap<WeaveBlockController, ArrayDeque<Long>>()
 
     private fun allow(block: WeaveBlockController): Boolean {
@@ -76,9 +89,100 @@ class ModelLoop(
     override fun handle(block: WeaveBlockController, effect: HostEffect) {
         when (effect.kind) {
             "ask" -> ask(block, effect)
+            "ai" -> ai(block, effect)
             "regen" -> regen(block)
             "refresh" -> (effect.args.firstOrNull() as? WStr)?.v?.let { block.refreshLazy(it) }
             "tool" -> tool(block, effect)
+        }
+    }
+
+    /** Self-contained in-app `!ai(...)`: streams or parses structured JSON directly into `$place`. */
+    private fun ai(block: WeaveBlockController, e: HostEffect) {
+        val prompt = (e.args.getOrNull(0) ?: e.named["prompt"])?.let { (it as? WStr)?.v }?.trim().orEmpty()
+        if (prompt.isEmpty()) return
+        val intoRaw = (e.named["into"] ?: e.args.getOrNull(1))?.let { (it as? WStr)?.v } ?: return
+        val place = block.session?.parsePlace(intoRaw) ?: Place(intoRaw.removePrefix("$"), emptyList())
+        val stream = e.named["stream"]?.truthy() ?: true
+        val schema = e.named["schema"]?.takeIf { it != WNull }
+        val customSystem = (e.named["system"] as? WStr)?.v
+        // Security: only accept user-picked or app-generated WImage objects, never arbitrary block-authored path strings
+        val imageUri = (e.named["image"] as? WImage)?.uri
+        val messages = ((e.named["messages"] as? WList)?.items ?: emptyList()).mapNotNull { item ->
+            when (item) {
+                is WRec -> {
+                    val role = (item["role"] as? WStr)?.v ?: (item["role"] as? WSym)?.name ?: "user"
+                    val content = (item["content"] as? WStr)?.v ?: (item["text"] as? WStr)?.v ?: return@mapNotNull null
+                    role to content
+                }
+                is WStr -> "user" to item.v
+                else -> null
+            }
+        }
+        val enginePref = when (val eng = e.named["engine"]) {
+            is WSym -> eng.name
+            is WStr -> eng.v
+            else -> "auto"
+        }
+        val thenAction = e.named["then"]?.takeIf { it != WNull }
+        val onErrorAction = e.named["onError"]?.takeIf { it != WNull }
+
+        if (!model.aiAvailable) {
+            block.completeAsync(place, aiRecord(WNull, "", false, "No AI model configured", enginePref), thenAction, onErrorAction, fromEffect = e.fromEffect)
+            return
+        }
+        if (!allow(block)) {
+            block.completeAsync(place, aiRecord(WNull, "", false, "Hourly AI limit reached", enginePref), thenAction, onErrorAction, fromEffect = e.fromEffect)
+            return
+        }
+
+        val jobKey = block to place.toString()
+        aiJobs[jobKey]?.cancel()
+        val prevVal = (block.session?.state?.get(place.state) as? WRec)?.get("value") ?: WNull
+        block.input(place, aiRecord(prevVal, "", true, null, enginePref))
+        block.aiActiveCount++
+
+        val systemPrompt = HiddenPrompts.aiSystemPrompt(customSystem, schema?.let { AiSchema.describe(it) })
+        val request = AiRequest(
+            prompt = prompt,
+            systemPrompt = systemPrompt,
+            messages = messages,
+            imageUri = imageUri,
+            enginePreference = enginePref,
+        )
+        val formatter = block.session?.ctx?.formatter ?: com.echoflow.weave.core.eval.Formatter()
+        aiJobs[jobKey] = runtime.scope.launch {
+            var lastEmitMs = 0L
+            try {
+                val reply = model.completeAi(request) { partial ->
+                    if (stream && schema == null) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitMs >= 60L) {
+                            lastEmitMs = now
+                            runtime.scope.launch(Dispatchers.Main) {
+                                block.input(place, aiRecord(WStr(partial), partial, true, null, enginePref))
+                            }
+                        }
+                    }
+                }
+                val finalRec = if (reply.error != null || reply.text == null) {
+                    aiRecord(WNull, "", false, reply.error ?: "AI request failed", reply.engine)
+                } else {
+                    val checked = AiSchema.parseChecked(reply.text, schema, formatter)
+                    if (checked.error != null) {
+                        aiRecord(WNull, reply.text.trim(), false, checked.error, reply.engine)
+                    } else {
+                        aiRecord(checked.value, reply.text.trim(), false, null, reply.engine)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    block.completeAsync(place, finalRec, thenAction, onErrorAction, fromEffect = e.fromEffect)
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    block.aiActiveCount = maxOf(0, block.aiActiveCount - 1)
+                }
+                if (aiJobs[jobKey] == coroutineContext[Job]) aiJobs.remove(jobKey)
+            }
         }
     }
 
@@ -206,17 +310,20 @@ class ModelLoop(
     private fun tool(block: WeaveBlockController, e: HostEffect) {
         val name = (e.args.getOrNull(0) as? WStr)?.v ?: return
         val args = e.args.getOrNull(1) ?: e.named["args"] ?: WRec(LinkedHashMap())
-        val into = ((e.args.getOrNull(2) ?: e.named["into"]) as? WStr)?.v?.removePrefix("$") ?: return
-        val place = Place(into, emptyList())
+        val intoRaw = ((e.args.getOrNull(2) ?: e.named["into"]) as? WStr)?.v ?: return
+        val place = block.session?.parsePlace(intoRaw) ?: Place(intoRaw.removePrefix("$"), emptyList())
+        val thenAction = e.named["then"]?.takeIf { it != WNull }
+        val onErrorAction = e.named["onError"]?.takeIf { it != WNull }
         val t = tools[name]
-        if (t == null) { block.input(place, queryRecord(WNull, false, "Unknown tool")); return }
-        if (!provenanceOk(block, t, args)) { block.input(place, queryRecord(WNull, false, LINK_NOT_IN_BLOCK)); return }
+        if (t == null) { block.completeAsync(place, queryRecord(WNull, false, "Unknown tool"), thenAction, onErrorAction); return }
+        if (!provenanceOk(block, t, args)) { block.completeAsync(place, queryRecord(WNull, false, LINK_NOT_IN_BLOCK), thenAction, onErrorAction); return }
         block.requestConsent(t, args) { granted ->
-            if (!granted) { block.input(place, queryRecord(WNull, false, "Not allowed")); return@requestConsent }
+            if (!granted) { block.completeAsync(place, queryRecord(WNull, false, "Not allowed"), thenAction, onErrorAction); return@requestConsent }
             block.input(place, queryRecord(WNull, true, null))
             runtime.scope.launch {
                 val v = runCatching { t.run(args) }
-                block.input(place, v.fold({ queryRecord(it, false, null) }, { queryRecord(WNull, false, it.message?.take(120) ?: "Failed") }))
+                val rec = v.fold({ queryRecord(it, false, null) }, { queryRecord(WNull, false, it.message?.take(120) ?: "Failed") })
+                block.completeAsync(place, rec, thenAction, onErrorAction)
             }
         }
     }
@@ -258,6 +365,15 @@ class ModelLoop(
 
         fun queryRecord(value: WValue, loading: Boolean, error: String?) = WRec.of(
             "value" to value, "loading" to WBool.of(loading), "error" to (error?.let { WStr(it) } ?: WNull),
+            "at" to if (!loading && error == null) WDateTime(Instant.now()) else WNull,
+        )
+
+        fun aiRecord(value: WValue, text: String, loading: Boolean, error: String?, engine: String?) = WRec.of(
+            "value" to value,
+            "text" to WStr(text),
+            "loading" to WBool.of(loading),
+            "error" to (error?.let { WStr(it) } ?: WNull),
+            "engine" to (engine?.let { WStr(it) } ?: WNull),
             "at" to if (!loading && error == null) WDateTime(Instant.now()) else WNull,
         )
 

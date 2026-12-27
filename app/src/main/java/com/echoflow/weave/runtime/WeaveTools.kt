@@ -1,11 +1,26 @@
 package com.echoflow.weave.runtime
 
+import android.content.Context
+import com.echoflow.data.AppDatabase
+import com.echoflow.data.ClientSearchProviders
+import com.echoflow.data.GeneratedImageStore
 import com.echoflow.data.HttpClients
+import com.echoflow.data.ImageGenerationEvent
+import com.echoflow.data.ImageGenerationRequest
+import com.echoflow.data.OpenRouterImageGenerationEngine
+import com.echoflow.data.OpenRouterService
+import com.echoflow.data.SettingsRepository
+import com.echoflow.data.WebSearchService
+import com.echoflow.weave.core.eval.WImage
 import com.echoflow.weave.core.eval.WList
+import com.echoflow.weave.core.eval.WNull
+import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.eval.WStr
 import com.echoflow.weave.core.eval.WValue
+import com.echoflow.weave.core.program.AiSchema
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -123,6 +138,113 @@ object WeaveTools {
     }
 
     private const val MAX_BYTES = 2_000_000L
+    private const val MAX_FETCH_BYTES = 512_000L
+
+    /**
+     * `web.fetch`: SSRF-safe public HTTPS GET for JSON/RSS/plain-text feeds (e.g., FX rates,
+     * weather APIs, Hacker News, GitHub) so apps and widgets get live data without burning LLM
+     * tokens. Returns `{status, url, body, json}`.
+     */
+    val webFetch: WeaveTool = object : WeaveTool {
+        override val name = "web.fetch"
+        override fun consentText(args: WValue) = "fetch live data from ${str(args, "url").take(80)}"
+        override suspend fun run(args: WValue): WValue = withContext(Dispatchers.IO) {
+            val url = str(args, "url")
+            require(url.startsWith("https://")) { "Only https URLs" }
+            val host = url.toHttpUrlOrNull()?.host ?: error("Not a valid address")
+            require(!isPrivateHost(host)) { "Only public pages" }
+            val req = Request.Builder().url(url).header("Accept", "application/json, text/plain, */*").build()
+            val call = bytesClient.newCall(req)
+            kotlinx.coroutines.coroutineScope {
+                val watcher = launch { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
+                try {
+                    call.execute().use { r ->
+                        if (!r.isSuccessful) error("HTTP ${r.code}")
+                        val text = r.body?.let { body ->
+                            val buf = okio.Buffer()
+                            val src = body.source()
+                            while (buf.size < MAX_FETCH_BYTES && src.read(buf, MAX_FETCH_BYTES - buf.size) != -1L) Unit
+                            buf.readString(body.contentType()?.charset() ?: Charsets.UTF_8)
+                        }.orEmpty()
+                        val parsedJson = parseJsonValue(text)
+                        WRec.of(
+                            "status" to WNum.of(r.code),
+                            "url" to WStr(url),
+                            "body" to WStr(text.take(40_000)),
+                            "json" to parsedJson,
+                        )
+                    }
+                } finally { watcher.cancel() }
+            }
+        }
+    }
+
+    /** Parses raw JSON text into a Weave `WRec`/`WList` value, or [WNull] when not JSON. */
+    fun parseJsonValue(raw: String): WValue {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return WNull
+        val v = AiSchema.parseResponse(trimmed, WRec(LinkedHashMap()))
+        return if (v is WRec || v is WList) v else WNull
+    }
+
+    /** `image.generate`: generates an image via EchoFlow's configured cloud image model. */
+    fun imageGenerate(generate: suspend (prompt: String, aspectRatio: String?) -> String?): WeaveTool = object : WeaveTool {
+        override val name = "image.generate"
+        override fun consentText(args: WValue) = "generate an image for \"${str(args, "prompt", "q").take(80)}\""
+        override suspend fun run(args: WValue): WValue {
+            val prompt = str(args, "prompt", "q").trim()
+            require(prompt.isNotEmpty()) { "Missing image prompt" }
+            val aspect = str(args, "aspect", "aspectRatio").takeIf { it.isNotBlank() }
+            val uri = generate(prompt, aspect) ?: error("Image generation isn't configured")
+            return WRec.of("url" to WStr(uri), "image" to WImage(uri, 1024, 1024))
+        }
+    }
+
+    /** Standard tool bundle usable from Chat, Library apps, and background widgets. */
+    fun defaultTools(
+        context: Context,
+        searchOverride: (suspend (String) -> List<Triple<String, String, String?>>?)? = null,
+    ): Map<String, WeaveTool> {
+        val app = context.applicationContext
+        val settings = SettingsRepository(app)
+        val searchFn: suspend (String) -> List<Triple<String, String, String?>>? = searchOverride ?: { q ->
+            val provider = settings.getWebSearchProviderDirect()
+            val key = settings.getSearchApiKeyDirect(provider)
+            if (!ClientSearchProviders.isReady(provider, key)) null
+            else runCatching { WebSearchService().search(provider, key, q).map { Triple(it.title, it.url, it.snippet) } }.getOrNull()
+        }
+        return mapOf(
+            "web.search" to webSearch(searchFn),
+            "web.read" to webRead,
+            "web.fetch" to webFetch,
+            "image.generate" to imageGenerate { prompt, aspect ->
+                val apiKey = settings.getApiKeyDirect()
+                if (apiKey.isBlank()) return@imageGenerate null
+                val db = AppDatabase.getDatabase(app)
+                val modelId = settings.getImageGenModelDirect().takeIf { it.isNotBlank() }
+                    ?: return@imageGenerate null
+                val engine = OpenRouterImageGenerationEngine(OpenRouterService(app), GeneratedImageStore(app, db.generatedImageDao()))
+                val userMsg = com.echoflow.data.ChatMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    chatId = "weave-image",
+                    role = "user",
+                    content = prompt,
+                    createdAt = System.currentTimeMillis(),
+                )
+                val ev = engine.generate(
+                    ImageGenerationRequest(
+                        chatId = "weave-image",
+                        prompt = prompt,
+                        modelId = modelId,
+                        apiKey = apiKey,
+                        history = listOf(userMsg),
+                        aspectRatio = aspect,
+                    ),
+                ).firstOrNull { it is ImageGenerationEvent.ImageFile } as? ImageGenerationEvent.ImageFile
+                ev?.image?.filePath
+            },
+        )
+    }
 
     /** Loopback, private, link-local and `.local` hosts are never read by a block. */
     fun isPrivateHost(host: String): Boolean {

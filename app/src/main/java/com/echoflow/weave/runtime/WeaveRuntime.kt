@@ -413,7 +413,7 @@ class WeaveRuntime(
         fun archivedKey(messageId: String, version: Int) = "$messageId$ARCHIVED$version"
         fun isArchived(messageId: String?) = messageId?.contains(ARCHIVED) == true
         const val LIBRARY = "library:"
-        private val MODEL_ACTIONS = setOf("ask", "refresh", "regen", "tool")
+        private val MODEL_ACTIONS = setOf("ask", "refresh", "regen", "tool", "ai")
         private val HEADER = Regex("""^@weave\s+(\d+)([^\n]*)""")
 
         /** Ensures the stored source's header carries the thread id, so later edits can target it. */

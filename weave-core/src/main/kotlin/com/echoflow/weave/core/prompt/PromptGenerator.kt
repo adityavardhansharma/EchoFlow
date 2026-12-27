@@ -210,6 +210,7 @@ helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)"""
 
     private const val ACTIONS = """### Actions
 local: !set(${'$'}x, v) !inc(${'$'}x, by: 1) !dec(${'$'}x) !toggle(${'$'}b) !reset(${'$'}x) !push(${'$'}list, item) !remove(${'$'}list, i) !patch(${'$'}rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)
+ai: !ai(prompt, into: ${'$'}out, stream: true, schema?: {...}, image?: ${'$'}img, messages?: ${'$'}chat, engine?: auto|cloud|local, then?: action, onError?: action) -> writes {value, text, loading, error}
 feedback: !haptic(tick|click|confirm|reject|heavy) !toast("text") !copy(value) !confetti
 conversation: !say("text the user sends", attach: [${'$'}data])
 device (the user confirms each): !url("https://…") !share(value) !export(value, as: csv) !calendar(title, start, end?) !remind(text, at) !dial(number) !map(place)"""
@@ -249,6 +250,9 @@ on appear -> action            on every(5s) when ${'$'}running -> action"""
 
     private fun rules(tier: Int, level: IntelligentUiLevel, c: Catalog): String {
         val sb = StringBuilder(RULES)
+        if (tier >= 2 && c.action("ai") != null) {
+            sb.append("\n- For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: \$var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.")
+        }
         if (tier >= 3 && c.action("ask") != null && c.function("lazy") != null) {
             sb.append("\n- Use !ask only for changes that need you (new content, new search); compute everything else locally.")
             sb.append("\n- Use lazy for content the user may never open, such as extra tabs or details.")
