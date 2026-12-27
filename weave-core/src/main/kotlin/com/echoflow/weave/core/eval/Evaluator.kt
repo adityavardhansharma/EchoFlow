@@ -228,9 +228,9 @@ class Evaluator(
             is Name -> name(e.name, scope)
             is StateRef -> state(e.name)
             is Qualified -> ctx.exports(e.block, e.name) ?: WNull
-            is Member -> member(eval(e.target, scope), e.name)
-            is Index -> Places.access(eval(e.target, scope), eval(e.index, scope)) { charge() }
-            is Unary -> unary(e.op, eval(e.operand, scope))
+            is Member -> member(eval(e.target, scope).unwrapAnim(), e.name)
+            is Index -> Places.access(eval(e.target, scope).unwrapAnim(), eval(e.index, scope).unwrapAnim()) { charge() }
+            is Unary -> unary(e.op, eval(e.operand, scope).unwrapAnim())
             is BinaryOp -> binary(e, scope)
             is Ternary -> if (eval(e.cond, scope).truthy()) eval(e.then, scope) else eval(e.otherwise, scope)
             is ListLit -> WList(e.items.map { eval(it, scope) })
@@ -288,16 +288,19 @@ class Evaluator(
 
     // ---- operators, 03 §6 -----------------------------------------------------------------------
 
-    private fun unary(op: String, v: WValue): WValue = when (op) {
-        "not" -> WBool.of(!v.truthy())
-        else -> when (v) { is WNum -> WNum.of(-v.v); is WDur -> WDur(-v.ms); else -> WNull }
+    private fun unary(op: String, raw: WValue): WValue {
+        val v = raw.unwrapAnim()
+        return when (op) {
+            "not" -> WBool.of(!v.truthy())
+            else -> when (v) { is WNum -> WNum.of(-v.v); is WDur -> WDur(-v.ms); else -> WNull }
+        }
     }
 
     private fun binary(e: BinaryOp, scope: Scope): WValue {
         when (e.op) {
             "and" -> { val a = eval(e.left, scope); return if (!a.truthy()) a else eval(e.right, scope) }
             "or" -> { val a = eval(e.left, scope); return if (a.truthy()) a else eval(e.right, scope) }
-            "??" -> { val a = eval(e.left, scope); return if (a != WNull) a else eval(e.right, scope) }
+            "??" -> { val a = eval(e.left, scope); return if (a.unwrapAnim() != WNull) a else eval(e.right, scope) }
         }
         val a = eval(e.left, scope)
         val b = eval(e.right, scope)
@@ -459,7 +462,7 @@ class Evaluator(
                 rekey(ch, "$key/$seg", stmt)
             } else ch
         }
-        return WNode(n.type, n.args, kids, key, stmt, n.places, n.waiting, n.error)
+        return WNode(n.type, n.args, kids, key, stmt, n.places, n.waiting, n.error, n.anims)
     }
 
     internal fun currentStmt(): String = inProgress.lastOrNull() ?: ""

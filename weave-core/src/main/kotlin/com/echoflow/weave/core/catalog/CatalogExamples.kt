@@ -74,6 +74,9 @@ object CatalogExamples {
         "ColorPick" to "\$accent = \"primary\"\n" + """ColorPick(${'$'}accent)""",
         "RatingInput" to "\$stars = 0\n" + """RatingInput(${'$'}stars)""",
         "Pad2D" to "\$taste = {x: 0.5, y: 0.5}\n" + """Pad2D(${'$'}taste, x: {min: 0, max: 1, label: "Sweet"}, y: {min: 0, max: 1, label: "Sour"})""",
+        "Knob" to "\$tempo = 120\n" + """Knob(${'$'}tempo, min: 40, max: 220, step: 1, label: "BPM", suffix: " bpm")""",
+        "VoiceInput" to "\$spoken = \"\"\n" + """VoiceInput(${'$'}spoken, label: "Speak phrase")""",
+        "PhotoPick" to "\$photo = null\n" + """PhotoPick(${'$'}photo, label: "Snap menu")""",
         "Sketch" to "\$drawing = null\n" + """Sketch(${'$'}drawing)""",
         "Swipe" to "\$deck = [\"Goa\", \"Manali\", \"Ooty\"]\n" + """Swipe(${'$'}deck, render: i => Card [Title(i)], onRight: i => !toast("Saved {i}"))""",
         "Rank" to "\$order = [\"Rent\", \"Food\", \"Travel\"]\n" + """Rank(${'$'}order, render: i => Text(i))""",
@@ -95,6 +98,7 @@ object CatalogExamples {
         "Accordion" to """Accordion [Section(title: "Fees") [Text("No joining fee")], Section(title: "Rewards") [Text("2% back")]]""",
         "Reveal" to """Reveal(lines: 2) [Text("A long paragraph that is clamped until the user taps Show more.")]""",
         "Flip" to """Flip(back: Text("Bonjour")) [Text("Hello")]""",
+        "NavBar" to "\$page = 0\n" + """NavBar(${'$'}page, labels: ["Translate", "Saved"], icons: ["translate", "bookmark"]) [Text("Translate view"), Text("Saved phrases")]""",
         // media
         "Image" to """Image("https://example.com/fort.jpg", "Amber Fort at sunset", h: l)""",
         "Gallery" to """Gallery(["https://example.com/a.jpg", "https://example.com/b.jpg"])""",

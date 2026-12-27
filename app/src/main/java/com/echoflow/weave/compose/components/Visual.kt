@@ -2,7 +2,13 @@ package com.echoflow.weave.compose.components
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,6 +42,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
@@ -43,6 +50,7 @@ import androidx.graphics.shapes.toPath
 import com.echoflow.weave.compose.render.Placeholders
 import com.echoflow.weave.compose.render.RenderChildren
 import com.echoflow.weave.compose.render.RenderCtx
+import com.echoflow.weave.compose.render.bool
 import com.echoflow.weave.compose.render.list
 import com.echoflow.weave.compose.render.num
 import com.echoflow.weave.compose.render.str
@@ -79,27 +87,81 @@ object Visual {
 
     private val SHADERS = mapOf(
         "aurora" to """
-            uniform float2 resolution; uniform float time; layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
-            half4 main(float2 p) { float2 uv = p / resolution; float w = 0.5 + 0.5 * sin(uv.x * 6.0 + time * 0.8 + sin(uv.y * 4.0 + time));
-              float v = 0.5 + 0.5 * sin(uv.y * 5.0 - time * 0.6); return mix(mix(c0, c1, w), c2, v * 0.6); }""",
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float d = distance(uv, touch);
+              float warp = pressed * 0.25 * exp(-d * 5.0);
+              float w = 0.5 + 0.5 * sin(uv.x * 6.0 + time * 0.8 + sin(uv.y * 4.0 + time) + warp * 8.0);
+              float v = 0.5 + 0.5 * sin(uv.y * 5.0 - time * 0.6 + warp * 6.0);
+              return mix(mix(c0, c1, w), c2, clamp(v * 0.6 * intensity + warp, 0.0, 1.0));
+            }""",
         "mesh" to """
-            uniform float2 resolution; uniform float time; layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
-            half4 main(float2 p) { float2 uv = p / resolution; float2 a = float2(0.3 + 0.2 * sin(time * 0.5), 0.3); float2 b = float2(0.7, 0.7 + 0.2 * cos(time * 0.4));
-              float da = distance(uv, a); float db = distance(uv, b); return mix(mix(c0, c1, smoothstep(0.0, 0.8, da)), c2, smoothstep(0.6, 0.0, db)); }""",
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float2 a = mix(float2(0.3 + 0.2 * sin(time * 0.5), 0.3), touch, pressed * 0.65);
+              float2 b = float2(0.7, 0.7 + 0.2 * cos(time * 0.4));
+              float da = distance(uv, a); float db = distance(uv, b);
+              return mix(mix(c0, c1, smoothstep(0.0, 0.85, da)), c2, smoothstep(0.65, 0.0, db) * intensity);
+            }""",
         "grain" to """
-            uniform float2 resolution; uniform float time; layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
             float h(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233)) + time) * 43758.5453); }
-            half4 main(float2 p) { float2 uv = p / resolution; half4 base = mix(c0, c1, uv.y); return base + half4((h(p) - 0.5) * 0.08); }""",
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float glow = pressed * exp(-distance(uv, touch) * 4.5) * 0.35;
+              half4 base = mix(mix(c0, c1, uv.y), c2, glow);
+              return base + half4((h(p) - 0.5) * 0.08 * intensity);
+            }""",
         "ripple" to """
-            uniform float2 resolution; uniform float time; layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
-            half4 main(float2 p) { float2 uv = p / resolution - 0.5; float r = length(uv); float w = 0.5 + 0.5 * sin(r * 30.0 - time * 3.0); return mix(c0, c1, w * (1.0 - r)); }""",
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float2 origin = mix(float2(0.5, 0.5), touch, pressed);
+              float r = length(uv - origin);
+              float w = 0.5 + 0.5 * sin(r * 28.0 - time * 3.2);
+              return mix(mix(c0, c1, w * clamp(1.0 - r, 0.0, 1.0)), c2, pressed * exp(-r * 6.0) * 0.5 * intensity);
+            }""",
         "liquid" to """
-            uniform float2 resolution; uniform float time; layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
-            half4 main(float2 p) { float2 uv = p / resolution; float n = sin(uv.x * 3.0 + time) * cos(uv.y * 4.0 - time * 0.7) + sin((uv.x + uv.y) * 5.0 + time * 0.5);
-              return mix(mix(c0, c1, 0.5 + 0.25 * n), c2, 0.5 + 0.5 * sin(n + time * 0.3)); }""",
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float pull = pressed * exp(-distance(uv, touch) * 5.0);
+              float n = sin(uv.x * 3.0 + time + pull * 4.0) * cos(uv.y * 4.0 - time * 0.7) + sin((uv.x + uv.y) * 5.0 + time * 0.5);
+              return mix(mix(c0, c1, 0.5 + 0.25 * n), c2, clamp((0.5 + 0.5 * sin(n + time * 0.3)) * intensity + pull * 0.4, 0.0, 1.0));
+            }""",
+        "plasma" to """
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float2 d = uv - touch;
+              float v1 = sin(uv.x * 8.0 + time);
+              float v2 = sin(8.0 * (uv.x * sin(time * 0.5) + uv.y * cos(time * 0.3)) + time);
+              float v3 = sin(sqrt(dot(d, d) * 64.0) - time * (2.0 + pressed * 2.5));
+              float m = (v1 + v2 + v3) / 6.0 + 0.5;
+              return mix(mix(c0, c1, m), c2, clamp(0.5 + 0.5 * cos(m * 6.28318) * intensity, 0.0, 1.0));
+            }""",
+        "field" to """
+            uniform float2 resolution; uniform float time; uniform float2 touch; uniform float pressed; uniform float intensity;
+            layout(color) uniform half4 c0; layout(color) uniform half4 c1; layout(color) uniform half4 c2;
+            half4 main(float2 p) {
+              float2 uv = p / resolution;
+              float2 a = mix(float2(0.3, 0.5), touch, pressed * 0.85);
+              float2 b = float2(0.72, 0.5 + 0.15 * sin(time * 0.8));
+              float f = (1.0 / (distance(uv, a) + 0.08)) - (1.0 / (distance(uv, b) + 0.08));
+              float lines = 0.5 + 0.5 * sin(f * 3.2 - time * 1.6);
+              return mix(mix(c0, c1, lines * 0.7), c2, clamp(abs(sin(f * 1.5)) * 0.5 * intensity, 0.0, 1.0));
+            }""",
     )
 
-    /** AGSL shaders on API 33+ (04 §14); older devices get the gradient fallback. */
+    /** Interactive AGSL shaders on API 33+ (04 §14); older devices or reduced motion get a smooth gradient. */
     @Composable
     fun ShaderR(node: WNode, ctx: RenderCtx, modifier: Modifier) {
         val scheme = MaterialTheme.colorScheme
@@ -107,20 +169,61 @@ object Visual {
         val c = (tones + listOf(scheme.primaryContainer, scheme.tertiaryContainer, scheme.secondaryContainer)).take(3)
         val h = TokenResolver.heightOr(node.args["h"], "m", ctx.screenHeight)
         val shape = TokenResolver.shape(node.args["shape"], MaterialTheme.shapes.medium)
-        if (Build.VERSION.SDK_INT < 33) {
+        val reducedMotion = com.echoflow.ui.theme.rememberReducedMotion()
+        if (Build.VERSION.SDK_INT < 33 || reducedMotion) {
             Box(modifier.fillMaxWidth().height(h).clip(shape).background(Brush.linearGradient(c)).padding(16.dp)) { Column { RenderChildren(node.children, ctx) } }
             return
         }
         val src = SHADERS[node.word("kind")] ?: SHADERS.getValue("aurora")
         val shader = remember(src) { runCatching { RuntimeShader(src) }.getOrNull() }
-        var time by remember { mutableFloatStateOf(0f) }
-        val speed = (node.num("speed") ?: 1.0).toFloat()
-        LaunchedEffect(speed) { val start = withFrameNanos { it }; while (true) withFrameNanos { time = (it - start) / 1e9f * speed } }
+        var touchX by remember { mutableFloatStateOf(0.5f) }
+        var touchY by remember { mutableFloatStateOf(0.5f) }
+        var pressedTarget by remember { mutableFloatStateOf(0f) }
+        val pressed by animateFloatAsState(
+            targetValue = pressedTarget,
+            animationSpec = tween(durationMillis = 360),
+            label = "shader-press",
+        )
+        val interactive = node.bool("interactive", default = true)
+        val speed = (node.num("speed") ?: 1.0).toFloat().coerceIn(-8f, 8f)
+        val intensity = (node.num("intensity") ?: 1.0).toFloat().coerceIn(0.1f, 2.0f)
+        val time = if (shader == null || reducedMotion || kotlin.math.abs(speed) < 0.01f) {
+            0f
+        } else {
+            val absSpeed = kotlin.math.abs(speed).coerceAtLeast(0.01f)
+            // 20π (10 full 2π turns) is a common repeat period for all AGSL shader harmonics (0.6..1.4)
+            val span = 62.831853f
+            val cycleMs = ((span / absSpeed) * 1000.0).toInt().coerceAtLeast(1_000)
+            val sign = if (speed >= 0f) 1f else -1f
+            val inf = rememberInfiniteTransition(label = "weave-shader-time")
+            inf.animateFloat(
+                initialValue = 0f,
+                targetValue = span * sign,
+                animationSpec = infiniteRepeatable(tween(cycleMs, easing = LinearEasing), RepeatMode.Restart),
+                label = "shader-t",
+            ).value
+        }
+        val touchMod = if (!interactive) Modifier else Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val pos = event.changes.firstOrNull()?.position
+                    if (pos != null && size.width > 0 && size.height > 0) {
+                        touchX = (pos.x / size.width).coerceIn(0f, 1f)
+                        touchY = (pos.y / size.height).coerceIn(0f, 1f)
+                        pressedTarget = if (event.changes.any { it.pressed }) 1f else 0f
+                    }
+                }
+            }
+        }
         Box(
-            modifier.fillMaxWidth().height(h).clip(shape).drawBehind {
+            modifier.fillMaxWidth().height(h).clip(shape).then(touchMod).drawBehind {
                 val s = shader ?: run { drawRect(Brush.linearGradient(c)); return@drawBehind }
                 s.setFloatUniform("resolution", size.width, size.height)
                 s.setFloatUniform("time", time)
+                s.setFloatUniform("touch", touchX, touchY)
+                s.setFloatUniform("pressed", pressed)
+                s.setFloatUniform("intensity", intensity)
                 s.setColorUniform("c0", c[0].toArgb()); s.setColorUniform("c1", c[1].toArgb()); s.setColorUniform("c2", c[2].toArgb())
                 drawRect(ShaderBrush(s))
             }.padding(16.dp),

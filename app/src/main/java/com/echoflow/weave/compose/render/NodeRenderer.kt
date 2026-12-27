@@ -175,14 +175,18 @@ fun commonModifier(node: WNode, ctx: RenderCtx): Modifier {
     TokenResolver.height(node.args["minH"], ctx.screenHeight)?.let { m = m.heightIn(min = it) }
     // clip + background + border
     val shapeArg = node.args["shape"]
-    val bg = TokenResolver.color(node.args["bg"], scheme, ctx.dark, fill = true)
+    val rawBg = TokenResolver.color(node.args["bg"], scheme, ctx.dark, fill = true)
+    val bg = com.echoflow.weave.compose.motion.WeaveAnimValues.animatedColor(node, "bg", rawBg)
     val border = node.args["border"]
     if (shapeArg != null && shapeArg != WNull && node.type !in OWN_SHAPE) m = m.clip(TokenResolver.shape(shapeArg))
     val shape = TokenResolver.shape(shapeArg)
     if (bg != null) m = m.background(bg, shape)
     when {
         border == WBool.TRUE -> m = m.border(1.dp, scheme.outlineVariant, shape)
-        border != null && border !is WBool && border != WNull -> TokenResolver.color(border, scheme, ctx.dark)?.let { m = m.border(1.dp, it, shape) }
+        border != null && border !is WBool && border != WNull -> TokenResolver.color(border, scheme, ctx.dark)?.let { rawBorder ->
+            val animBorder = com.echoflow.weave.compose.motion.WeaveAnimValues.animatedColor(node, "border", rawBorder) ?: rawBorder
+            m = m.border(1.dp, animBorder, shape)
+        }
     }
     // gestures
     val tap = node.args["onTap"]; val long = node.args["onLongPress"]; val dbl = node.args["onDoubleTap"]

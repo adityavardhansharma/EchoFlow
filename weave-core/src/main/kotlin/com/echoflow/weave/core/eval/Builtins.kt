@@ -22,10 +22,10 @@ object Builtins {
         else -> WNum(0.0)
     }
 
-    private fun n(v: WValue?): Double? = (v as? WNum)?.v
+    private fun n(v: WValue?): Double? = (v?.unwrapAnim() as? WNum)?.v
     private fun num(d: Double?): WValue = d?.let { WNum.of(it) } ?: WNull
-    private fun list(v: WValue?): List<WValue>? = (v as? WList)?.items
-    private fun nums(l: List<WValue>): List<Double> = l.mapNotNull { (it as? WNum)?.v }
+    private fun list(v: WValue?): List<WValue>? = (v?.unwrapAnim() as? WList)?.items
+    private fun nums(l: List<WValue>): List<Double> = l.mapNotNull { (it.unwrapAnim() as? WNum)?.v }
 
     fun call(name: String, a: List<WValue?>, ev: Evaluator, span: Span): WValue {
         val f = ev.f
@@ -413,7 +413,8 @@ object Builtins {
             "pending" -> WBool.FALSE
             "loading" -> WBool.of((arg(0) as? WRec)?.get("loading")?.truthy() == true)
             "failed" -> WBool.of(((arg(0) as? WRec)?.get("error") ?: WNull) != WNull)
-            "spring", "tween" -> arg(0)
+            "spring" -> WAnimated(arg(0).unwrapAnim(), AnimSpec("spring", s(1) ?: "smooth"))
+            "tween" -> WAnimated(arg(0).unwrapAnim(), AnimSpec("tween", s(1) ?: "default"))
             "loop" -> {
                 val from = n(arg(0)) ?: return arg(0)
                 val to = n(arg(1)) ?: return arg(0)

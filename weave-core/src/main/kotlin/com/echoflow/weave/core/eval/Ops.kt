@@ -6,7 +6,10 @@ import java.time.temporal.ChronoUnit
 
 /** Binary operators, 03 §6. Anything not listed is `null`. */
 object Ops {
-    fun binary(op: String, a: WValue, b: WValue, f: Formatter, limit: (String) -> Nothing): WValue = when (op) {
+    fun binary(op: String, a0: WValue, b0: WValue, f: Formatter, limit: (String) -> Nothing): WValue {
+        val a = a0.unwrapAnim()
+        val b = b0.unwrapAnim()
+        return when (op) {
         "+" -> plus(a, b, f)
         "-" -> minus(a, b, f)
         "*" -> when {
@@ -32,6 +35,7 @@ object Ops {
         "in" -> WBool.of(contains(b, a, f))
         ".." -> if (a is WNum && b is WNum) range(a.v, b.v, limit) else WNull
         else -> WNull
+        }
     }
 
     fun contains(container: WValue, x: WValue, f: Formatter): Boolean = when (container) {

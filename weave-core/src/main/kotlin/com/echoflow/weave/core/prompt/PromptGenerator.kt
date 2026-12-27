@@ -218,6 +218,9 @@ device (the user confirms each): !url("https://…") !share(value) !export(value
     internal fun actions(tier: Int, c: Catalog): String {
         if (tier == 1) return "### Actions\n!copy(value) !share(value) !url(\"https://…\")"
         val sb = StringBuilder(ACTIONS)
+        if (c.action("speak") != null || c.action("tone") != null) {
+            sb.append("\naudio: !speak(\"text\", lang?: \"ja-JP\", rate?: 1) !tone(freq, dur?: 180ms, wave?: sine|triangle|square|saw)")
+        }
         if (tier >= 3 && c.action("ask") != null) sb.append("\nmodel: !ask(prompt, update: [names], with: [values]) !refresh(lazyName) !regen")
         if (tier >= 3 && c.action("tool") != null) sb.append("\ndata: !tool(name, args, into: \$place)")
         return sb.toString()

@@ -75,6 +75,18 @@ object WeaveCanvas {
         val h = TokenResolver.heightOr(node.args["h"], "l", ctx.screenHeight)
         val measurer = rememberTextMeasurer()
         val marks = node.children
+        val animatedMarkNums = LinkedHashMap<WNode, Map<String, Double>>()
+        @Composable
+        fun collectAnims(list: List<WNode>) {
+            list.forEach { m ->
+                androidx.compose.runtime.key(m.key) {
+                    val resolved = com.echoflow.weave.compose.motion.WeaveAnimValues.resolveAnimatedNumbers(m)
+                    if (resolved.isNotEmpty()) animatedMarkNums[m] = resolved
+                    if (m.children.isNotEmpty()) collectAnims(m.children)
+                }
+            }
+        }
+        collectAnims(marks)
         val painters = marks.filter { it.type == "icon" }.associate { it.str("name").orEmpty() to rememberVectorPainter(TokenResolver.icon(it.str("name") ?: it.word("name"))) }
         fun call(key: String, p: WRec) {
             val f = node.args[key] as? WFn ?: return
@@ -87,7 +99,11 @@ object WeaveCanvas {
                         val m = mapping(view, size.width.toFloat(), size.height.toFloat(), cover)
                         val (x, y) = m.toViewD(off)
                         // topmost mark with onTap whose bounds (at least 48 dp) contain the point
-                        val hit = marks.asReversed().firstOrNull { it.args["onTap"] != null && bounds(it, m).inflate(max(0f, (48.dp.toPx() - bounds(it, m).width) / 2)).contains(off) }
+                        val hit = marks.asReversed().firstOrNull {
+                            it.args["onTap"] != null && bounds(it, m, animatedMarkNums).let { b ->
+                                b.inflate(max(0f, (48.dp.toPx() - b.width) / 2))
+                            }.contains(off)
+                        }
                         if (hit != null) ctx.fire(hit.args["onTap"]) else call("onTap", WRec.of("x" to WNum.of(x), "y" to WNum.of(y)))
                     }
                 }
@@ -119,35 +135,44 @@ object WeaveCanvas {
                 },
         ) {
             val m = mapping(view, size.width, size.height, cover)
-            marks.forEach { drawMark(it, m, ctx, scheme, measurer, painters) }
+            marks.forEach { drawMark(it, m, ctx, scheme, measurer, painters, animatedMarkNums) }
         }
     }
 
-    private fun d(n: WNode, k: String, def: Double = 0.0) = n.num(k) ?: def
+    private fun d(n: WNode, k: String, def: Double = 0.0, anims: Map<WNode, Map<String, Double>> = emptyMap()) =
+        anims[n]?.get(k) ?: n.num(k) ?: def
 
-    private fun bounds(n: WNode, m: Mapping): Rect = when (n.type) {
-        "circle" -> Rect(Offset(m.x(d(n, "x")), m.y(d(n, "y"))), m.len(d(n, "r")))
-        "rect", "image" -> Rect(m.x(d(n, "x")), m.y(d(n, "y")), m.x(d(n, "x") + d(n, "w")), m.y(d(n, "y") + d(n, "h")))
-        "line" -> Rect(min(m.x(d(n, "x1")), m.x(d(n, "x2"))), min(m.y(d(n, "y1")), m.y(d(n, "y2"))), max(m.x(d(n, "x1")), m.x(d(n, "x2"))), max(m.y(d(n, "y1")), m.y(d(n, "y2"))))
-        else -> Rect(Offset(m.x(d(n, "x")), m.y(d(n, "y"))), 12f)
+    private fun bounds(n: WNode, m: Mapping, anims: Map<WNode, Map<String, Double>> = emptyMap()): Rect = when (n.type) {
+        "circle" -> Rect(Offset(m.x(d(n, "x", 0.0, anims)), m.y(d(n, "y", 0.0, anims))), m.len(d(n, "r", 0.0, anims)))
+        "rect", "image" -> Rect(m.x(d(n, "x", 0.0, anims)), m.y(d(n, "y", 0.0, anims)), m.x(d(n, "x", 0.0, anims) + d(n, "w", 0.0, anims)), m.y(d(n, "y", 0.0, anims) + d(n, "h", 0.0, anims)))
+        "line" -> Rect(min(m.x(d(n, "x1", 0.0, anims)), m.x(d(n, "x2", 0.0, anims))), min(m.y(d(n, "y1", 0.0, anims)), m.y(d(n, "y2", 0.0, anims))), max(m.x(d(n, "x1", 0.0, anims)), m.x(d(n, "x2", 0.0, anims))), max(m.y(d(n, "y1", 0.0, anims)), m.y(d(n, "y2", 0.0, anims))))
+        else -> Rect(Offset(m.x(d(n, "x", 0.0, anims)), m.y(d(n, "y", 0.0, anims))), 12f)
     }
 
-    private fun DrawScope.drawMark(n: WNode, m: Mapping, ctx: RenderCtx, scheme: androidx.compose.material3.ColorScheme, measurer: TextMeasurer, painters: Map<String, androidx.compose.ui.graphics.vector.VectorPainter>) {
+    private fun DrawScope.drawMark(
+        n: WNode,
+        m: Mapping,
+        ctx: RenderCtx,
+        scheme: androidx.compose.material3.ColorScheme,
+        measurer: TextMeasurer,
+        painters: Map<String, androidx.compose.ui.graphics.vector.VectorPainter>,
+        anims: Map<WNode, Map<String, Double>> = emptyMap(),
+    ) {
         fun color(v: WValue?) = TokenResolver.color(v, scheme, ctx.dark, fill = true)
         val fill = color(n.args["fill"]); val stroke = color(n.args["stroke"])
-        val strokeW = when (val w = n.args["width"]) { is WNum -> m.len(w.v); else -> when (w.word()) { "m" -> 2.dp.toPx(); "l" -> 3.dp.toPx(); else -> 1.dp.toPx() } }
+        val strokeW = when (val w = n.args["width"]) { is WNum -> m.len(anims[n]?.get("width") ?: w.v); else -> when (w.word()) { "m" -> 2.dp.toPx(); "l" -> 3.dp.toPx(); else -> 1.dp.toPx() } }
         val defFill = if (fill == null && stroke == null) scheme.primary else fill
         when (n.type) {
             "circle" -> {
-                val c = Offset(m.x(d(n, "x")), m.y(d(n, "y"))); val r = m.len(d(n, "r"))
+                val c = Offset(m.x(d(n, "x", 0.0, anims)), m.y(d(n, "y", 0.0, anims))); val r = m.len(d(n, "r", 0.0, anims))
                 defFill?.let { drawCircle(it, r, c) }; stroke?.let { drawCircle(it, r, c, style = Stroke(strokeW)) }
             }
             "rect" -> {
-                val tl = Offset(m.x(d(n, "x")), m.y(d(n, "y"))); val sz = Size(m.len(d(n, "w")), m.len(d(n, "h"))); val r = CornerRadius(m.len(d(n, "radius")))
+                val tl = Offset(m.x(d(n, "x", 0.0, anims)), m.y(d(n, "y", 0.0, anims))); val sz = Size(m.len(d(n, "w", 0.0, anims)), m.len(d(n, "h", 0.0, anims))); val r = CornerRadius(m.len(d(n, "radius", 0.0, anims)))
                 defFill?.let { drawRoundRect(it, tl, sz, r) }; stroke?.let { drawRoundRect(it, tl, sz, r, style = Stroke(strokeW)) }
             }
             "line" -> drawLine(
-                stroke ?: scheme.onSurface, Offset(m.x(d(n, "x1")), m.y(d(n, "y1"))), Offset(m.x(d(n, "x2")), m.y(d(n, "y2"))), strokeW,
+                stroke ?: scheme.onSurface, Offset(m.x(d(n, "x1", 0.0, anims)), m.y(d(n, "y1", 0.0, anims))), Offset(m.x(d(n, "x2", 0.0, anims)), m.y(d(n, "y2", 0.0, anims))), strokeW,
                 cap = if (n.word("cap") == "butt") StrokeCap.Butt else StrokeCap.Round,
                 pathEffect = if (n.args["dashed"] == WBool.TRUE) PathEffect.dashPathEffect(floatArrayOf(8f, 8f)) else null,
             )
@@ -169,24 +194,24 @@ object WeaveCanvas {
                 val c = color(n.args["color"]) ?: TokenResolver.toneText(n.word("tone"), scheme, ctx.dark) ?: scheme.onSurface
                 val t = measurer.measure(ctx.fmt(n.args["content"]), style.copy(color = c))
                 val ax = when (n.word("anchor")) { "start" -> 0f; "end" -> t.size.width.toFloat(); else -> t.size.width / 2f }
-                drawText(t, topLeft = Offset(m.x(d(n, "x")) - ax, m.y(d(n, "y")) - t.size.height / 2f))
+                drawText(t, topLeft = Offset(m.x(d(n, "x", 0.0, anims)) - ax, m.y(d(n, "y", 0.0, anims)) - t.size.height / 2f))
             }
             "icon" -> {
                 val p = painters[n.str("name").orEmpty()] ?: return
                 val s = when (n.word("size")) { "s" -> 18.dp; "l" -> 32.dp; else -> 24.dp }.toPx()
-                translate(m.x(d(n, "x")) - s / 2, m.y(d(n, "y")) - s / 2) {
+                translate(m.x(d(n, "x", 0.0, anims)) - s / 2, m.y(d(n, "y", 0.0, anims)) - s / 2) {
                     with(p) { draw(Size(s, s), colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(TokenResolver.toneText(n.word("tone"), scheme, ctx.dark) ?: scheme.onSurface)) }
                 }
             }
-            "image" -> drawRoundRect(scheme.surfaceContainerHigh, Offset(m.x(d(n, "x")), m.y(d(n, "y"))), Size(m.len(d(n, "w")), m.len(d(n, "h"))), CornerRadius(4f))
+            "image" -> drawRoundRect(scheme.surfaceContainerHigh, Offset(m.x(d(n, "x", 0.0, anims)), m.y(d(n, "y", 0.0, anims))), Size(m.len(d(n, "w", 0.0, anims)), m.len(d(n, "h", 0.0, anims))), CornerRadius(4f))
             "group" -> {
                 val t = (n.args["translate"] as? WList)?.items?.mapNotNull { (it as? WNum)?.v } ?: listOf(0.0, 0.0)
                 val o = (n.args["origin"] as? WList)?.items?.mapNotNull { (it as? WNum)?.v } ?: listOf(0.0, 0.0)
                 val pivot = Offset(m.x(o.getOrElse(0) { 0.0 }), m.y(o.getOrElse(1) { 0.0 }))
                 translate(m.len(t.getOrElse(0) { 0.0 }), m.len(t.getOrElse(1) { 0.0 })) {
-                    rotate(d(n, "rotate").toFloat(), pivot) {
-                        scale(d(n, "scale", 1.0).toFloat(), d(n, "scale", 1.0).toFloat(), pivot) {
-                            n.children.forEach { drawMark(it, m, ctx, scheme, measurer, painters) }
+                    rotate(d(n, "rotate", 0.0, anims).toFloat(), pivot) {
+                        scale(d(n, "scale", 1.0, anims).toFloat(), d(n, "scale", 1.0, anims).toFloat(), pivot) {
+                            n.children.forEach { drawMark(it, m, ctx, scheme, measurer, painters, anims) }
                         }
                     }
                 }

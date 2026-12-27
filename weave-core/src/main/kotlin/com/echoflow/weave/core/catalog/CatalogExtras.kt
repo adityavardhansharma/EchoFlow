@@ -58,6 +58,9 @@ internal object CatalogExtras {
         comp("ColorPick", "value: place, options: list = [primary, secondary, tertiary, error, success, warning, neutral]", 1, 2, 2, "pick a theme colour", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.INPUT),
         comp("RatingInput", "value: place, max: num = 5, half: bool = false", 1, 2, 2, "tap stars to rate", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.INPUT),
         comp("Pad2D", "value: place, x: rec, y: rec, h: height = l", 1, 2, 3, "drag a point on a 2D pad", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.CHART),
+        comp("Knob", "value: place, min: num = 0, max: num = 100, step?: num, label?: str, format?: str, suffix?: str, detents: bool = true, size: s|m|l = m", 1, 2, 3, "rotary dial with haptic detents", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.INPUT, block = false),
+        comp("VoiceInput", "value: place, label: str = \"Speak\", lang?: str, onDone?: action", 1, 2, 3, "voice dictation input into state", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.INPUT),
+        comp("PhotoPick", "value: place, label: str = \"Add photo\", camera: bool = true, onPick?: action", 1, 2, 3, "pick or snap a photo into state for vision AI", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.INPUT),
         comp("Sketch", "value: place, h: height = l, tools: list = [pen, marker, eraser], tone: tone = neutral", 1, 2, 3, "drawing surface", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.CHART),
         comp("Swipe", "deck: place, render: fn(item) → node, onLeft?: fn(item) → action, onRight?: fn(item) → action, h: height = l", 1, 2, 3, "swipe cards left or right", "Inputs", placeholder = PlaceholderKind.CHART),
         comp("Rank", "value: place, render?: fn(item) → node", 1, 2, 3, "drag to reorder", "Inputs", aliases = INPUT, placeholder = PlaceholderKind.TABLE),
@@ -78,6 +81,7 @@ internal object CatalogExtras {
         comp("Accordion", "open?: place, single: bool = true", 0, 2, 2, "collapsible sections", "Navigation", ChildrenSpec.Only(setOf("Section"))),
         comp("Reveal", "label: str = \"Show more\", lines: num = 3", 0, 1, 1, "clamped content with Show more", "Navigation", ChildrenSpec.Any, placeholder = PlaceholderKind.TEXT),
         comp("Flip", "side?: place, back: node", 0, 2, 2, "card that flips on tap", "Navigation", ChildrenSpec.Any),
+        comp("NavBar", "index: place, labels: list<str>, icons: list<icon>", 1, 2, 3, "bottom navigation bar for multi-screen apps", "Navigation", ChildrenSpec.Any, placeholder = PlaceholderKind.BAR),
 
         // ---- media (04 §10)
         comp("Image", "src: str | image, alt: str, fit: cover|contain = cover, h?: height, shape: shape = m, zoom: bool = false", 2, 1, 1, "an image from an https URL", "Media", placeholder = PlaceholderKind.CHART),
@@ -116,7 +120,7 @@ internal object CatalogExtras {
 
         // ---- visual (04 §14)
         comp("Gradient", "tones: list = [primaryContainer, tertiaryContainer], angle: num = 135, h?: height, shape: shape = m", 0, 1, 2, "gradient background", "Visual", ChildrenSpec.Any, placeholder = PlaceholderKind.NONE),
-        comp("Shader", "kind: aurora|mesh|grain|ripple|liquid, tones?: list, speed: num = 1, h: height = m, shape: shape = m", 1, 4, 3, "animated shader background", "Visual", ChildrenSpec.Any, placeholder = PlaceholderKind.CHART),
+        comp("Shader", "kind: aurora|mesh|grain|ripple|liquid|plasma|field, tones?: list, speed: num = 1, interactive: bool = true, intensity: num = 1, h: height = m, shape: shape = m", 1, 4, 3, "interactive animated shader background", "Visual", ChildrenSpec.Any, placeholder = PlaceholderKind.CHART),
         comp("Shape", "kind: shape, size: s|m|l|xl = m, tone: tone = primary, emphasis: low|medium|high = medium, morphTo?: shape, rotate?: num, icon?: icon", 1, 1, 2, "an expressive shape", "Visual", block = false),
         comp("Blob", "seed: any, tone: tone = primary, h: height = m", 1, 1, 3, "organic blob", "Visual"),
         comp("Skeleton", "kind: text|card|chart|list = card", 0, 1, 1, "loading placeholder", "Visual"),

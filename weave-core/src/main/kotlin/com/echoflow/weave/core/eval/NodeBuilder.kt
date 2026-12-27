@@ -35,6 +35,7 @@ internal class NodeBuilder(private val ev: Evaluator) {
         c: Call, scope: Scope, leads: List<ParamSpec>, param: (String) -> ParamSpec?, all: List<ParamSpec>, marksOf: String? = ev.markContainer,
     ): WValue {
         val args = LinkedHashMap<String, WValue>()
+        val anims = LinkedHashMap<String, AnimSpec>()
         val places = HashMap<String, Place>()
         var error: String? = null
         var readOnly = false
@@ -49,12 +50,14 @@ internal class NodeBuilder(private val ev: Evaluator) {
                     } else {
                         // 04 §7: a lead that is not a place shows its value read-only (the checker
                         // reports E210), so the control must not look writable
-                        args[p.name] = ev.eval(e, scope)
+                        args[p.name] = ev.eval(e, scope).unwrapAnim()
                         readOnly = true
                     }
                     continue
                 }
-                val r = ev.coerce.slot(ev.eval(e, scope), p.type)
+                val raw = ev.eval(e, scope)
+                if (raw is WAnimated) anims[p.name] = raw.anim
+                val r = ev.coerce.slot(raw, p.type)
                 if (!r.ok) {
                     ev.report(Diag.badType(e.span, c.callee, p.name, p.type.display, "another type"))
                     error = "${c.callee} needs ${p.name}"
@@ -69,6 +72,7 @@ internal class NodeBuilder(private val ev: Evaluator) {
                     continue
                 }
                 val raw = ev.eval(e, scope)
+                if (raw is WAnimated) anims[k] = raw.anim
                 val r = ev.coerce.slot(raw, p.type)
                 if (!r.ok) ev.report(Diag.badType(e.span, c.callee, k, p.type.display, raw.typeName)) else args[k] = r.value
             }
@@ -90,7 +94,7 @@ internal class NodeBuilder(private val ev: Evaluator) {
         } finally {
             ev.markContainer = outer
         }
-        return WNode(c.callee, args, children, "", ev.currentStmt(), places, waiting, error)
+        return WNode(c.callee, args, children, "", ev.currentStmt(), places, waiting, error, anims)
     }
 
     private fun flatten(v: WValue, out: MutableList<WNode>) {

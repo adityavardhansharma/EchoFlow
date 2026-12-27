@@ -1,9 +1,21 @@
 package com.echoflow.weave.compose
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.combinedClickable
@@ -279,7 +291,7 @@ fun WeaveBlock(controller: WeaveBlockController, block: MarkdownExtensionBlock, 
     if (expanded) FullScreen(controller, program.header.title, { expanded = false }, content)
 }
 
-/** 05 §7.1 chrome by `size`. */
+/** 05 §7.1 chrome by `size`, upgraded with live AI pulse and 1-tap actions. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BlockChrome(
@@ -292,6 +304,14 @@ private fun BlockChrome(
     content: @Composable () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var quickRemix by remember { mutableStateOf(false) }
+    var kept by remember(controller) { mutableStateOf(false) }
+    val loop = com.echoflow.weave.compose.LocalWeaveRuntime.current?.modelLoop as? com.echoflow.weave.runtime.ModelLoop
+    val rt = com.echoflow.weave.compose.LocalWeaveRuntime.current
+    val inLibrary = controller.messageId?.startsWith(com.echoflow.weave.runtime.WeaveRuntime.LIBRARY) == true
+    val liveBusy = controller.aiActiveCount > 0 || controller.pendingNames.isNotEmpty()
+    val complete = controller.program?.complete == true
+
     when (size) {
         "card", "full" -> OutlinedCard(
             modifier.fillMaxWidth().padding(vertical = 4.dp), shape = MaterialTheme.shapes.large,
@@ -300,7 +320,26 @@ private fun BlockChrome(
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(TokenResolver.icon(icon ?: "widgets"), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
-                Text(title ?: "", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(title ?: "", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                AnimatedVisibility(visible = liveBusy, enter = fadeIn(), exit = fadeOut()) {
+                    LiveStatusPill(if (controller.aiActiveCount > 0) "AI" else "Updating")
+                }
+                if (complete && loop != null) {
+                    IconButton({ quickRemix = true }) { Icon(TokenResolver.icon("auto_fix_high"), "Tweak") }
+                }
+                if (complete && rt != null && !inLibrary) {
+                    IconButton({
+                        rt.keep(controller)
+                        kept = true
+                        controller.flashChip("Kept in Made for you")
+                    }) {
+                        Icon(
+                            TokenResolver.icon(if (kept) "bookmark_added" else "bookmark_add"),
+                            if (kept) "Kept" else "Keep",
+                            tint = if (kept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 IconButton(onExpand) { Icon(TokenResolver.icon("open_in_full"), "Expand") }
                 Box {
                     IconButton({ menu = true }) { Icon(TokenResolver.icon("more_vert"), "Block menu") }
@@ -312,17 +351,94 @@ private fun BlockChrome(
                     content()
                     Box(Modifier.matchParentSize().background(Brush.verticalGradient(0.7f to androidx.compose.ui.graphics.Color.Transparent, 1f to MaterialTheme.colorScheme.surfaceContainerLow)))
                 }
-                Button(onExpand, Modifier.padding(16.dp)) { Text("Open") }
+                Button(onExpand, Modifier.padding(16.dp)) { Text("Open app") }
             } else Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) { content() }
         }
-        else -> Box(modifier.fillMaxWidth().padding(vertical = 4.dp).combinedClickable(onClick = {}, onLongClick = { menu = true }, indication = null, interactionSource = null)) {
+        else -> Column(
+            modifier.fillMaxWidth().padding(vertical = 4.dp)
+                .combinedClickable(onClick = {}, onLongClick = { menu = true }, indication = null, interactionSource = null),
+        ) {
             content()
-            if (menu) Box(Modifier.align(Alignment.TopEnd)) {
-                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Icon(TokenResolver.icon("more_horiz"), "Block menu", Modifier.size(24.dp))
+            if (complete || liveBusy) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    AnimatedVisibility(visible = liveBusy, enter = fadeIn(), exit = fadeOut()) {
+                        LiveStatusPill(if (controller.aiActiveCount > 0) "AI" else "Updating")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (complete && loop != null) {
+                        IconButton({ quickRemix = true }, Modifier.size(32.dp)) {
+                            Icon(TokenResolver.icon("auto_fix_high"), "Tweak", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (complete) {
+                        IconButton(onExpand, Modifier.size(32.dp)) {
+                            Icon(TokenResolver.icon("open_in_full"), "Expand", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Box {
+                            IconButton({ menu = true }, Modifier.size(32.dp)) {
+                                Icon(TokenResolver.icon("more_horiz"), "Block menu", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            BlockMenu(controller, menu) { menu = false }
+                        }
+                    }
                 }
-                BlockMenu(controller, true) { menu = false }
             }
+        }
+    }
+
+    if (quickRemix && loop != null) {
+        var text by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { quickRemix = false },
+            title = { Text("Tweak this block") },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    text,
+                    { text = it },
+                    placeholder = { Text("Add voice input, dark chart, or a reset button…") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton({
+                    if (text.isNotBlank()) loop.remix(controller, text.trim())
+                    quickRemix = false
+                }) { Text("Apply") }
+            },
+            dismissButton = { TextButton({ quickRemix = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Pulsing expressive dot-orb badge shown while `!ai` or `!ask` is running inside a block. */
+@Composable
+private fun LiveStatusPill(label: String) {
+    val reduced = com.echoflow.ui.theme.rememberReducedMotion()
+    val scale = if (reduced) 1f else {
+        val pulse = rememberInfiniteTransition(label = "live-dot")
+        pulse.animateFloat(
+            initialValue = 0.72f,
+            targetValue = 1.18f,
+            animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+            label = "dot-scale",
+        ).value
+    }
+    Surface(
+        shape = MaterialTheme.shapes.small,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.padding(end = 4.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(Modifier.size(7.dp).scale(scale).background(MaterialTheme.colorScheme.primary, CircleShape))
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
     }
 }
@@ -436,38 +552,83 @@ private fun BlockMenu(controller: WeaveBlockController, open: Boolean, onDismiss
     }
 }
 
-/** 05 §7.3: the same session full screen, with the block title in the top app bar. */
+/** 05 §7.3: full-screen native app shell with a collapsible floating Co-Pilot pill. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FullScreen(controller: WeaveBlockController, title: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
     val loop = com.echoflow.weave.compose.LocalWeaveRuntime.current?.modelLoop as? com.echoflow.weave.runtime.ModelLoop
     val say = com.echoflow.weave.compose.LocalWeaveSay.current
+    var menuOpen by remember { mutableStateOf(false) }
+    var copilotExpanded by remember { mutableStateOf(false) }
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(topBar = {
             TopAppBar(
-                title = { Text(title ?: "Block") },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(title ?: "App", maxLines = 1)
+                        if (controller.aiActiveCount > 0 || controller.pendingNames.isNotEmpty()) {
+                            LiveStatusPill(if (controller.aiActiveCount > 0) "AI" else "Updating")
+                        }
+                    }
+                },
                 navigationIcon = { IconButton(onClose) { Icon(TokenResolver.icon("arrow_back"), "Back") } },
+                actions = {
+                    if (controller.canUndo) {
+                        IconButton({ controller.undo() }) { Icon(TokenResolver.icon("undo"), "Undo") }
+                    }
+                    Box {
+                        IconButton({ menuOpen = true }) { Icon(TokenResolver.icon("more_vert"), "Menu") }
+                        BlockMenu(controller, menuOpen) { menuOpen = false }
+                    }
+                },
             )
         }, bottomBar = {
-            // 05 §7.4 co-pilot: "Change this…" remixes the block; "Send to chat" sends a message instead
             if (loop != null) {
                 var text by remember { mutableStateOf("") }
                 var toChat by remember { mutableStateOf(false) }
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp).androidxImePadding()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.FilterChip(toChat, { toChat = !toChat }, { Text("Send to chat") })
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.material3.OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text(if (toChat) "Message" else "Change this…") }, maxLines = 4)
-                            IconButton({
-                                val t = text.trim()
-                                if (t.isNotEmpty()) {
-                                    if (toChat) { say?.invoke(t + "\n\n" + com.echoflow.weave.core.program.StateCodec.encode(com.echoflow.weave.core.eval.WRec(LinkedHashMap(controller.session?.state ?: emptyMap())))); onClose() }
-                                    else loop.remix(controller, t)
-                                    text = ""
+                AnimatedContent(
+                    targetState = copilotExpanded,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "copilot-pill",
+                ) { expanded ->
+                    if (!expanded) {
+                        Box(Modifier.fillMaxWidth().padding(bottom = 12.dp, top = 4.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                onClick = { copilotExpanded = true },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tonalElevation = 3.dp,
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(TokenResolver.icon("auto_fix_high"), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("Tweak this app…", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
                                 }
-                            }) { Icon(TokenResolver.icon("send"), "Send") }
+                            }
+                        }
+                    } else {
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp).androidxImePadding()) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    androidx.compose.material3.FilterChip(toChat, { toChat = !toChat }, { Text("Send to chat") })
+                                    IconButton({ copilotExpanded = false }) { Icon(TokenResolver.icon("close"), "Hide") }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    androidx.compose.material3.OutlinedTextField(text, { text = it }, Modifier.weight(1f), placeholder = { Text(if (toChat) "Message" else "Change this…") }, maxLines = 4)
+                                    IconButton({
+                                        val t = text.trim()
+                                        if (t.isNotEmpty()) {
+                                            if (toChat) { say?.invoke(t + "\n\n" + com.echoflow.weave.core.program.StateCodec.encode(com.echoflow.weave.core.eval.WRec(LinkedHashMap(controller.session?.state ?: emptyMap())))); onClose() }
+                                            else loop.remix(controller, t)
+                                            text = ""
+                                            copilotExpanded = false
+                                        }
+                                    }) { Icon(TokenResolver.icon("send"), "Send") }
+                                }
+                            }
                         }
                     }
                 }

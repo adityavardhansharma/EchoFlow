@@ -16,7 +16,9 @@ data class Coerced(val value: WValue, val ok: Boolean)
 /** Coercion table, 03 §2.3, plus string parsing rules 03 §2.4–2.5. */
 class Coercion(private val f: Formatter) {
 
-    fun toType(v: WValue, t: WType): Coerced = when (t) {
+    fun toType(v0: WValue, t: WType): Coerced {
+        val v = v0.unwrapAnim()
+        return when (t) {
         WType.ANY -> Coerced(v, true)
         WType.NUM -> num(v)
         WType.STR -> str(v)
@@ -27,9 +29,12 @@ class Coercion(private val f: Formatter) {
         WType.DATE -> date(v)
         WType.TIME -> time(v)
         WType.DATETIME -> datetime(v)
+        }
     }
 
-    fun slot(v: WValue, t: TypeSpec): Coerced = when (t) {
+    fun slot(v0: WValue, t: TypeSpec): Coerced {
+        val v = v0.unwrapAnim()
+        return when (t) {
         is TypeSpec.Simple -> when (t.name) {
             "any", "field", "state", "name", "action", "fn", "nodes", "node" -> Coerced(v, true)
             "num" -> num(v)
@@ -55,6 +60,7 @@ class Coercion(private val f: Formatter) {
         is TypeSpec.Union -> {
             val exact = t.options.firstOrNull { exactly(v, it) }
             if (exact != null) slot(v, exact) else t.options.map { slot(v, it) }.firstOrNull { it.ok } ?: Coerced(WNull, false)
+        }
         }
     }
 

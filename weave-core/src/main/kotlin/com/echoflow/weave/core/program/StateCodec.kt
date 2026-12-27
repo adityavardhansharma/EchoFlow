@@ -3,6 +3,7 @@ package com.echoflow.weave.core.program
 import com.echoflow.weave.core.eval.Coercion
 import com.echoflow.weave.core.eval.Formatter
 import com.echoflow.weave.core.eval.WAction
+import com.echoflow.weave.core.eval.WAnimated
 import com.echoflow.weave.core.eval.WBool
 import com.echoflow.weave.core.eval.WDate
 import com.echoflow.weave.core.eval.WDateTime
@@ -46,6 +47,7 @@ object StateCodec {
         is WNode -> "\"[node]\""
         is WAction -> "\"[action]\""
         is WFn -> "\"[function]\""
+        is WAnimated -> encode(v.target, zone)
         else -> "null"
     }
 
