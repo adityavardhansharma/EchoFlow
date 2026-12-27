@@ -123,8 +123,8 @@ object WidgetProfile {
     /** Interactive widget controls. */
     data class Tap(val label: String, val key: String, val local: Boolean, val tone: String? = null, val icon: String? = null, val disabled: Boolean = false) : W
     data class IconTap(val icon: String, val label: String, val key: String, val local: Boolean, val tone: String? = null, val disabled: Boolean = false) : W
-    data class CheckItem(val label: String, val checked: Boolean, val key: String, val isToggle: Boolean, val disabled: Boolean = false) : W
-    data class StepControl(val label: String, val valueText: String, val key: String, val min: Double?, val max: Double?, val step: Double, val disabled: Boolean = false) : W
+    data class CheckItem(val label: String, val checked: Boolean, val key: String, val isToggle: Boolean, val disabled: Boolean = false, val placeState: String? = null) : W
+    data class StepControl(val label: String, val valueText: String, val key: String, val min: Double?, val max: Double?, val step: Double, val disabled: Boolean = false, val placeState: String? = null) : W
     data class QuickInput(val label: String, val placeholder: String, val key: String, val placeState: String?, val mode: InputMode, val disabled: Boolean = false) : W
     data class PagerDeck(
         val pages: List<W>,
@@ -314,6 +314,7 @@ object WidgetProfile {
                 key = n.key,
                 isToggle = n.type == "Toggle",
                 disabled = n.args["disabled"]?.truthy() == true,
+                placeState = n.places["value"]?.state,
             )
             "Stepper" -> {
                 val v = (n.args["value"] as? WNum)?.v ?: 0.0
@@ -329,6 +330,7 @@ object WidgetProfile {
                     max = mx,
                     step = step,
                     disabled = n.args["disabled"]?.truthy() == true,
+                    placeState = n.places["value"]?.state,
                 )
             }
             "TextField", "VoiceInput", "PhotoPick" -> {
