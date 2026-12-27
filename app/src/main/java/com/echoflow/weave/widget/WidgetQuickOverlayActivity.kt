@@ -435,7 +435,11 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
                         return@withContext "EchoFlow blocks can't ask for secrets."
                     }
                 }
-                val place = node?.places?.get("value") ?: placeState.takeIf { it.isNotBlank() }?.let { Place(it, emptyList()) }
+                val boundPlace = node?.places?.get("value")
+                if (placeState.isNotBlank() && boundPlace != null && boundPlace.state != placeState) {
+                    return@withContext "This widget field changed. Tap the updated widget to retry."
+                }
+                val place = boundPlace ?: placeState.takeIf { it.isNotBlank() }?.let { Place(it, emptyList()) }
                     ?: return@withContext "No editable state bound on this widget."
 
                 val kindWord = when (val k = node?.args?.get("kind")) { is WSym -> k.name; is WStr -> k.v; else -> null }

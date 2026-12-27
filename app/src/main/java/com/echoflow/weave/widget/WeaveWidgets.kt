@@ -287,9 +287,7 @@ object WeaveWidgets {
                     updatedAt = now,
                 )
                 dao.upsert(next)
-                if (nextStateJson != existing.stateJson) {
-                    com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libId, nextStateJson)
-                }
+                com.echoflow.weave.runtime.WeaveRuntime.libraryRowUpdated(libId, newSource, nextStateJson)
                 updated++
             }
         }

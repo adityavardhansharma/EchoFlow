@@ -83,6 +83,11 @@ class WeaveRuntime(
         controllers.values.filter { it.messageId == LIBRARY + libraryId }.forEach { it.reloadState(stateJson) }
     }
 
+    /** A linked chat edit updated a kept block's source/state: an open Library copy reloads its program and state. */
+    private fun reloadLibrarySource(libraryId: String, source: String, stateJson: String) {
+        controllers.values.filter { it.messageId == LIBRARY + libraryId }.forEach { it.reloadLibraryRow(source, stateJson) }
+    }
+
     private val controllers = object : LinkedHashMap<String, WeaveBlockController>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, WeaveBlockController>): Boolean {
             val evict = size > 64
@@ -445,6 +450,13 @@ class WeaveRuntime(
         fun libraryStateWritten(libraryId: String, stateJson: String) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 synchronized(LIVE) { LIVE.toList() }.forEach { it.reloadLibrary(libraryId, stateJson) }
+            }
+        }
+
+        /** Called after a linked chat edit updates a kept block's source/state; delivered on the main thread. */
+        fun libraryRowUpdated(libraryId: String, source: String, stateJson: String) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                synchronized(LIVE) { LIVE.toList() }.forEach { it.reloadLibrarySource(libraryId, source, stateJson) }
             }
         }
         private const val ARCHIVED = "#version:"
