@@ -783,10 +783,19 @@ class Session(
         return runs.size
     }
 
-    /** Fires each widget-eligible `every` effect once immediately (for manual 1-tap widget refresh). */
+    /** Fires each widget-eligible `every` effect containing an `!ai` call once immediately (for manual 1-tap widget refresh). */
     fun triggerScheduledEveryOnce(minPeriodMs: Long): Int {
+        fun hasAiAction(expr: Expr): Boolean = when (expr) {
+            is Call -> (expr.kind == CallKind.ACTION && expr.callee == "ai") ||
+                expr.leads.any(::hasAiAction) || expr.named.any { hasAiAction(it.second) } || (expr.children?.any(::hasAiAction) == true)
+            is ListLit -> expr.items.any(::hasAiAction)
+            is RecLit -> expr.fields.any { hasAiAction(it.second) }
+            is Ternary -> hasAiAction(expr.cond) || hasAiAction(expr.then) || hasAiAction(expr.otherwise)
+            is Lambda -> hasAiAction(expr.body)
+            else -> false
+        }
         var ran = 0
-        for (e in program.effects.values.filter { it.trigger.callee == "every" }) {
+        for (e in program.effects.values.filter { it.trigger.callee == "every" && hasAiAction(it.action) }) {
             val iv = (Evaluator(program, HashMap(state), ctx, catalog).topLevel(e.trigger.leads.firstOrNull() ?: continue) as? WDur)?.ms ?: continue
             val period = maxOf(iv, Limits.MIN_TIMER_MS)
             if (period < minPeriodMs) continue
