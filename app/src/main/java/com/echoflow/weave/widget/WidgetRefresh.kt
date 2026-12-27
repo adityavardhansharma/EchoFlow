@@ -42,13 +42,17 @@ object WidgetRefresh {
     fun session(
         row: WeaveLibraryRow,
         cache: Map<String, WValue>,
+        widgetSize: String? = null,
         onQuery: (stmt: String, tool: String, args: WValue, everyMs: Long?) -> Unit = { _, _, _, _ -> },
     ): Pair<WeaveProgram, Session> {
         val program = Compiler.compile(row.source, BuiltinCatalog)
-        val ctx = EvalContext(queryValue = { stmt, tool, args, every ->
-            onQuery(stmt, tool, args, every)
-            ((cache[stmt] as? WRec)?.get("rec") as? WRec) ?: ModelLoop.queryRecord(WNull, false, NOT_LOADED)
-        })
+        val ctx = EvalContext(
+            widgetSize = widgetSize,
+            queryValue = { stmt, tool, args, every ->
+                onQuery(stmt, tool, args, every)
+                ((cache[stmt] as? WRec)?.get("rec") as? WRec) ?: ModelLoop.queryRecord(WNull, false, NOT_LOADED)
+            },
+        )
         val session = Session(program, ctx)
         session.restore(StateCodec.decodeState(program, row.stateJson))
         session.markAppeared()
