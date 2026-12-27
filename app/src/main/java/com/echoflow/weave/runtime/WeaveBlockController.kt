@@ -447,11 +447,17 @@ class WeaveBlockController internal constructor(
         val next = com.echoflow.weave.core.program.Compiler.compile(source, runtime.catalog)
         val s = session
         if (s != null) {
+            val wasAppeared = s.hasAppeared
             program = next
             val created = Session(next, s.ctx, runtime.catalog)
             runCatching { created.restore(StateCodec.decodeState(next, stateJson, created.ctx.formatter)) }
+            if (wasAppeared) {
+                created.markAppeared()
+                runCatching { created.appear() }
+            }
             session = created
             version++
+            afterEvent()
         } else {
             publish(next)
         }

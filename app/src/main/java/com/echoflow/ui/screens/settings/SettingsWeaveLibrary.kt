@@ -90,7 +90,7 @@ internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
                     WeaveWidgets.setStyle(context, row.id, chosenStyle)
                     scope.launch {
                         val tools = withContext(Dispatchers.Default) {
-                            WeaveWidgets.queryTools(row) + if (row.source.contains("!ai(")) setOf("ai.refresh") else emptySet()
+                            WeaveWidgets.requestedBackgroundTools(row.source) + WeaveWidgets.queryTools(row)
                         }
                         WeaveWidgets.setConsent(context, row.id, if (allowRefresh) tools else emptySet())
                         WeaveWidgets.requestPin(context, row.id)
