@@ -1,0 +1,262 @@
+package com.echoflow.weave.core.motion
+
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Live rendered particle dot. */
+data class ParticleDot(
+    var x: Double,
+    var y: Double,
+    var vx: Double,
+    var vy: Double,
+    var age: Double,
+    val life: Double,
+    val gravity: Double,
+    val r: Double,
+    val tone: String,
+) {
+    val alpha: Double get() = (1.0 - (age / life.coerceAtLeast(0.05))).coerceIn(0.0, 1.0)
+}
+
+/** Motion ribbon recorded behind moving `circle(trail: N)` or `body(trail: N)` marks. */
+data class TrailRibbon(
+    val id: String,
+    val points: List<Vec2>,
+    val tone: String,
+    val radius: Double,
+)
+
+/** Animated packet/pulse traveling along a `flow` or `connect(flow: true)`. */
+data class FlowDot(
+    val x: Double,
+    val y: Double,
+    val r: Double,
+    val tone: String,
+    val alpha: Double,
+)
+
+/**
+ * Deterministic 120fps particle emitter, motion-trail ring buffer, and connector flow pulse engine.
+ */
+class MotionParticlesEngine(seed: Long = 0x5EED1234L) {
+    private val particles = ArrayList<ParticleDot>(128)
+    private val emitCarry = HashMap<String, Double>()
+    private val trails = LinkedHashMap<String, ArrayDeque<Vec2>>()
+    private var rngState: Long = seed
+
+    companion object {
+        const val MAX_PARTICLES = 320
+    }
+
+    fun clear() {
+        particles.clear()
+        emitCarry.clear()
+        trails.clear()
+    }
+
+    fun activeParticles(): List<ParticleDot> = particles
+
+    fun activeTrails(marks: List<MotionMark>): List<TrailRibbon> {
+        val out = ArrayList<TrailRibbon>()
+        fun walk(list: List<MotionMark>) {
+            for ((idx, m) in list.withIndex()) {
+                when (m) {
+                    is CircleMark -> if (m.trail > 0) {
+                        val key = m.id ?: "circle#$idx"
+                        val q = trails[key]
+                        if (q != null && q.size >= 2) {
+                            out += TrailRibbon(key, q.toList(), m.fill ?: m.stroke ?: "primary", m.r * 0.7)
+                        }
+                    }
+                    is BodyMark -> if (m.trail > 0) {
+                        val q = trails[m.id]
+                        if (q != null && q.size >= 2) {
+                            out += TrailRibbon(m.id, q.toList(), m.fill, m.r * 0.65)
+                        }
+                    }
+                    is GroupMark -> walk(m.children)
+                    else -> Unit
+                }
+            }
+        }
+        walk(marks)
+        return out
+    }
+
+    /** Steps particle emission, field forces, particle lifetimes, and motion trails forward by [dtSec]. */
+    fun step(
+        dtSec: Double,
+        marks: List<MotionMark>,
+        fields: List<FieldMark>,
+        touchPos: Vec2? = null,
+    ) {
+        val dt = dtSec.coerceIn(0.0, 0.05)
+        if (dt <= 0.0) return
+
+        // 1. Update trails
+        val seenTrails = HashSet<String>()
+        fun recordTrails(list: List<MotionMark>) {
+            for ((idx, m) in list.withIndex()) {
+                when (m) {
+                    is CircleMark -> if (m.trail > 0) {
+                        val key = m.id ?: "circle#$idx"
+                        seenTrails += key
+                        pushTrail(key, Vec2(m.x, m.y), m.trail)
+                    }
+                    is BodyMark -> if (m.trail > 0) {
+                        seenTrails += m.id
+                        pushTrail(m.id, Vec2(m.x, m.y), m.trail)
+                    }
+                    is GroupMark -> recordTrails(m.children)
+                    else -> Unit
+                }
+            }
+        }
+        recordTrails(marks)
+        trails.keys.retainAll(seenTrails)
+
+        // 2. Emit new particles
+        fun emitFrom(list: List<MotionMark>) {
+            for ((idx, m) in list.withIndex()) {
+                when (m) {
+                    is ParticlesMark -> {
+                        val key = m.id ?: "emit#$idx@${m.x.toInt()},${m.y.toInt()}"
+                        val carry = (emitCarry[key] ?: 0.0) + m.rate * dt
+                        val count = carry.toInt()
+                        emitCarry[key] = carry - count
+                        val spreadRad = m.spreadDeg * PI / 180.0
+                        val baseAngle = -PI * 0.5 // upward cone when spread < 360
+                        for (i in 0 until count) {
+                            if (particles.size >= MAX_PARTICLES) particles.removeAt(0)
+                            val angle = baseAngle + (nextRand() - 0.5) * spreadRad
+                            val spd = m.speed * (0.65 + 0.7 * nextRand())
+                            particles += ParticleDot(
+                                x = m.x,
+                                y = m.y,
+                                vx = cos(angle) * spd,
+                                vy = sin(angle) * spd,
+                                age = 0.0,
+                                life = m.life * (0.8 + 0.4 * nextRand()),
+                                gravity = m.gravity,
+                                r = m.r * (0.75 + 0.5 * nextRand()),
+                                tone = m.tone,
+                            )
+                        }
+                    }
+                    is GroupMark -> emitFrom(m.children)
+                    else -> Unit
+                }
+            }
+        }
+        emitFrom(marks)
+
+        // 3. Integrate particles & apply fields
+        val it = particles.iterator()
+        while (it.hasNext()) {
+            val p = it.next()
+            p.age += dt
+            if (p.age >= p.life) {
+                it.remove()
+                continue
+            }
+            var ax = 0.0
+            var ay = p.gravity
+            for (f in fields) {
+                val origin = if (f.touch && touchPos != null) touchPos else Vec2(f.x, f.y)
+                val force = fieldForce(f, origin, Vec2(p.x, p.y))
+                ax += force.x
+                ay += force.y
+            }
+            p.vx = (p.vx + ax * dt) * 0.992
+            p.vy = (p.vy + ay * dt) * 0.992
+            p.x += p.vx * dt
+            p.y += p.vy * dt
+        }
+    }
+
+    /** Evaluates animated packet pulses along all `flow` marks and `connect(flow: true)` links at [timeSec]. */
+    fun evaluateFlows(
+        timeSec: Double,
+        marks: List<MotionMark>,
+        boundsById: Map<String, Bounds>,
+    ): List<FlowDot> {
+        val out = ArrayList<FlowDot>()
+        fun walk(list: List<MotionMark>) {
+            for (m in list) {
+                when (m) {
+                    is FlowMark -> {
+                        val a = m.from?.let { boundsById[it] } ?: continue
+                        val b = m.to?.let { boundsById[it] } ?: continue
+                        val start = a.edgeToward(b.center, clearance = 1.0)
+                        val end = b.edgeToward(a.center, clearance = 1.0)
+                        emitFlowDots(out, start, end, curve = 0.0, count = m.count, speed = m.speed, timeSec = timeSec, r = m.r, tone = m.tone)
+                    }
+                    is ConnectMark -> if (m.flow) {
+                        val a = boundsById[m.from] ?: continue
+                        val b = boundsById[m.to] ?: continue
+                        val start = a.edgeToward(b.center, clearance = 1.0)
+                        val end = b.edgeToward(a.center, clearance = 1.0)
+                        emitFlowDots(out, start, end, curve = m.curve, count = 3, speed = 0.55, timeSec = timeSec, r = 1.5, tone = m.stroke)
+                    }
+                    is GroupMark -> walk(m.children)
+                    else -> Unit
+                }
+            }
+        }
+        walk(marks)
+        return out
+    }
+
+    private fun emitFlowDots(
+        out: MutableList<FlowDot>,
+        start: Vec2,
+        end: Vec2,
+        curve: Double,
+        count: Int,
+        speed: Double,
+        timeSec: Double,
+        r: Double,
+        tone: String,
+    ) {
+        val mid = Vec2((start.x + end.x) * 0.5, (start.y + end.y) * 0.5)
+        val dir = (end - start).normalized()
+        val normal = Vec2(-dir.y, dir.x)
+        val ctrl = mid + normal * curve
+        val base = ((timeSec * speed) % 1.0 + 1.0) % 1.0
+        for (i in 0 until count) {
+            val t = (base + i.toDouble() / count.coerceAtLeast(1)) % 1.0
+            val pos = quadBezier(start, ctrl, end, t)
+            // Soft fade in/out near connector endpoints
+            val edgeFade = when {
+                t < 0.12 -> t / 0.12
+                t > 0.88 -> (1.0 - t) / 0.12
+                else -> 1.0
+            }.coerceIn(0.0, 1.0)
+            out += FlowDot(pos.x, pos.y, r, tone, edgeFade)
+        }
+    }
+
+    private fun pushTrail(key: String, pos: Vec2, maxLen: Int) {
+        val q = trails.getOrPut(key) { ArrayDeque(maxLen) }
+        val last = q.lastOrNull()
+        if (last != null && (pos - last).length() < 0.25) return
+        q.addLast(pos)
+        while (q.size > maxLen) q.removeFirst()
+    }
+
+    private fun nextRand(): Double {
+        rngState = (rngState * 6364136223846793005L + 1442695040888963407L)
+        val bits = (rngState ushr 11) and ((1L shl 53) - 1L)
+        return bits.toDouble() / (1L shl 53).toDouble()
+    }
+}
+
+/** Evaluates a quadratic Bezier curve `B(t)` for `t in [0, 1]`. */
+fun quadBezier(p0: Vec2, p1: Vec2, p2: Vec2, t: Double): Vec2 {
+    val u = 1.0 - t
+    return Vec2(
+        u * u * p0.x + 2.0 * u * t * p1.x + t * t * p2.x,
+        u * u * p0.y + 2.0 * u * t * p1.y + t * t * p2.y,
+    )
+}
