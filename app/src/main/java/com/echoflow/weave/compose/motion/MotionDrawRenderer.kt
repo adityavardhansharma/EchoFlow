@@ -531,7 +531,7 @@ object MotionDrawRenderer {
             start = a,
             end = b,
             strokeWidth = max(1.2f, m.len(mark.width * 0.45)),
-            cap = StrokeCap.Round,
+            cap = if (mark.cap == "butt") StrokeCap.Butt else StrokeCap.Round,
             pathEffect = effect,
         )
     }

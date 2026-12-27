@@ -337,29 +337,33 @@ fun MotionCanvas(
                                                 state.camera.panByViewDelta(delta.x / curPpu, delta.y / curPpu, state.scene.view)
                                                 state.refreshNow(reducedMotion)
                                                 primary.consume()
-                                            } else if (node.args["onDrag"] != null && delta != Offset.Zero) {
+                                            } else if ((node.args["onDrag"] != null || node.args["onDragEnd"] != null) && delta != Offset.Zero) {
                                                 if (!canvasDragStarted) {
                                                     val moved = (primary.position - down.position).getDistance()
                                                     if (moved >= touchSlop) {
                                                         canvasDragStarted = true
-                                                        fireCanvasFn(
-                                                            "onDrag",
-                                                            WRec.of("x" to WNum.of(downView.x), "y" to WNum.of(downView.y), "dx" to WNum(0.0), "dy" to WNum(0.0), "start" to WBool.TRUE),
-                                                        )
+                                                        if (node.args["onDrag"] != null) {
+                                                            fireCanvasFn(
+                                                                "onDrag",
+                                                                WRec.of("x" to WNum.of(downView.x), "y" to WNum.of(downView.y), "dx" to WNum(0.0), "dy" to WNum(0.0), "start" to WBool.TRUE),
+                                                            )
+                                                        }
                                                     }
                                                 }
                                                 if (canvasDragStarted) {
-                                                    val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
-                                                    fireCanvasFn(
-                                                        "onDrag",
-                                                        WRec.of(
-                                                            "x" to WNum.of(curView.x),
-                                                            "y" to WNum.of(curView.y),
-                                                            "dx" to WNum.of(delta.x / curPpu),
-                                                            "dy" to WNum.of(delta.y / curPpu),
-                                                            "start" to WBool.FALSE,
-                                                        ),
-                                                    )
+                                                    if (node.args["onDrag"] != null) {
+                                                        val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
+                                                        fireCanvasFn(
+                                                            "onDrag",
+                                                            WRec.of(
+                                                                "x" to WNum.of(curView.x),
+                                                                "y" to WNum.of(curView.y),
+                                                                "dx" to WNum.of(delta.x / curPpu),
+                                                                "dy" to WNum.of(delta.y / curPpu),
+                                                                "start" to WBool.FALSE,
+                                                            ),
+                                                        )
+                                                    }
                                                     primary.consume()
                                                 }
                                             }
