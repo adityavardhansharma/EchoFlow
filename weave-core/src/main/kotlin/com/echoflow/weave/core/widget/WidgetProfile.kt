@@ -380,7 +380,11 @@ object WidgetProfile {
         }
         val rows = (n.args["data"] as? WList)?.items ?: emptyList()
         val xKey = word(n.args["x"]) ?: word(n.args["label"]) ?: "name"
-        val yKey = word(n.args["y"]) ?: word(n.args["value"]) ?: "value"
+        val yArg = n.args["y"]
+        val yKey = when (yArg) {
+            is WList -> yArg.items.firstNotNullOfOrNull { word(it) }
+            else -> word(yArg)
+        } ?: word(n.args["value"]) ?: "value"
         val values = ArrayList<Double>()
         val labels = ArrayList<String>()
         for (item in rows.take(MAX_SPARK_POINTS)) {
@@ -390,7 +394,7 @@ object WidgetProfile {
                     val v = (item[yKey] as? WNum)?.v ?: item.fields.values.filterIsInstance<WNum>().firstOrNull()?.v
                     if (v != null && v.isFinite()) {
                         values += v
-                        labels += item[xKey]?.let { f.auto(it) } ?: ""
+                        labels += item.fields[xKey]?.let { f.auto(it) } ?: ""
                     }
                 }
                 else -> Unit

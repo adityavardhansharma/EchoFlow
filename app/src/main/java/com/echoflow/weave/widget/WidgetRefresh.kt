@@ -177,12 +177,55 @@ object WidgetRefresh {
         val cache = LinkedHashMap(WeaveWidgets.queryCache(context, libraryId).fields)
         val allowed = WeaveWidgets.consented(context, libraryId)
 
-        // 1. effects (+ consented scheduled !ai refreshes), under the block's lock
+        val ran = HashSet<String>()
+        val maxEntries = Limits.QUERIES_PER_BLOCK * (WidgetSizeClass.entries.size + 1)
+
+        suspend fun runDueQueries(): Boolean {
+            var didQuery = false
+            while (ran.size < maxEntries) {
+                val row = dao.get(libraryId) ?: break
+                val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
+                val (prog, baseSession) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id) { stmt, tool, args, every ->
+                    requests[stmt] = Triple(tool, args, every)
+                }
+                baseSession.nodes()
+                if ("widget" in prog.bindings || row.source.contains("widgetSize")) {
+                    for (sc in WidgetSizeClass.entries) {
+                        val (_, ws) = session(row, cache, widgetSize = sc.id) { stmt, tool, args, every ->
+                            val baseReq = requests[stmt]
+                            // Store a separate size-keyed entry whenever widgetSize alters the query arguments or query only exists in widget
+                            val key = if (baseReq == null || !weaveEquals(baseReq.second, args)) queryCacheKey(stmt, sc.id) else stmt
+                            requests[key] = Triple(tool, args, every)
+                        }
+                        ws.widgetRoot()
+                    }
+                }
+                val next = requests.entries.firstOrNull { (cacheKey, req) ->
+                    cacheKey !in ran && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
+                } ?: break
+                val (cacheKey, req) = next.key to next.value
+                ran += cacheKey
+                val (toolName, args, _) = req
+                if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
+                val previous = ((cache[cacheKey] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
+                val result = runCatching { tools.getValue(toolName).run(args) }
+                if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
+                val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
+                cache[cacheKey] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
+                didQuery = true
+            }
+            return didQuery
+        }
+
+        // 1. Run due queries FIRST so scheduled `!ai` briefings summarize fresh web data rather than stale cache
+        var queried = runDueQueries()
+
+        // 2. Effects (+ consented scheduled !ai refreshes), under the block's lock with device.isWidget == true
         val stateChanged = WeaveWidgets.lock(libraryId).withLock {
             val row = dao.get(libraryId) ?: return false
             val anchor = prefs.getLong("anchor:$libraryId", now)
             val last = prefs.getLong("last:$libraryId", anchor).coerceAtLeast(anchor)
-            val (program, session) = session(row, cache)
+            val (program, session) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id)
             val before = StateCodec.encodeState(program, session.state)
             session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
 
@@ -241,38 +284,8 @@ object WidgetRefresh {
             after != before
         }
 
-        // 2. queries (`web.fetch`, `web.search`, `web.read`), discovering from BOTH `root` and `widget` views across size classes
-        val ran = HashSet<String>()
-        var queried = false
-        val maxEntries = Limits.QUERIES_PER_BLOCK * (WidgetSizeClass.entries.size + 1)
-        while (ran.size < maxEntries) {
-            val row = dao.get(libraryId) ?: break
-            val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
-            val (prog, baseSession) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
-            baseSession.nodes()
-            if ("widget" in prog.bindings || row.source.contains("widgetSize")) {
-                for (sc in WidgetSizeClass.entries) {
-                    val (_, ws) = session(row, cache, widgetSize = sc.id) { stmt, tool, args, every ->
-                        val baseReq = requests[stmt]
-                        // Store a separate size-keyed entry whenever widgetSize alters the query arguments or query only exists in widget
-                        val key = if (baseReq == null || !weaveEquals(baseReq.second, args)) queryCacheKey(stmt, sc.id) else stmt
-                        requests[key] = Triple(tool, args, every)
-                    }
-                    ws.widgetRoot()
-                }
-            }
-            val next = requests.entries.firstOrNull { (cacheKey, req) ->
-                cacheKey !in ran && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
-            } ?: break
-            val (cacheKey, req) = next.key to next.value
-            ran += cacheKey
-            val (toolName, args, _) = req
-            if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
-            val previous = ((cache[cacheKey] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
-            val result = runCatching { tools.getValue(toolName).run(args) }
-            if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
-            val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
-            cache[cacheKey] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
+        // 3. If scheduled effects changed state, re-check for any newly due state-dependent queries
+        if (stateChanged && runDueQueries()) {
             queried = true
         }
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))
