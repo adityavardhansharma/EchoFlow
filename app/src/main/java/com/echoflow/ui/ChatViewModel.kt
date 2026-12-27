@@ -2796,11 +2796,17 @@ class ChatViewModel(
         if (ok && sb.isNotBlank()) sb.toString() else null
     }
 
-    /** The model loop's view of hidden requests (05 §8). */
+    /** The model loop's view of hidden requests (05 §8) plus self-contained `!ai` (cloud + local LiteRT). */
     fun echoUiHiddenModel(): com.echoflow.weave.runtime.HiddenModel = object : com.echoflow.weave.runtime.HiddenModel {
+        private val appAi by lazy { com.echoflow.weave.runtime.WeaveAppAi(getApplication()) }
         override suspend fun complete(systemPrompt: String, userText: String, timeoutMs: Long, onPartial: (String) -> Unit) =
             echoUiHidden(systemPrompt, userText, timeoutMs, onPartial)
         override val available: Boolean get() = !echoUiCurrentModel().startsWith("local/")
+        override suspend fun completeAi(
+            request: com.echoflow.weave.runtime.AiRequest,
+            onPartial: (String) -> Unit,
+        ): com.echoflow.weave.runtime.AiReply = appAi.runAi(request, onPartial)
+        override val aiAvailable: Boolean get() = true
     }
 
     fun echoUiCurrentModel(): String = settingsRepository.echoUiModel.value ?: settingsRepository.getSelectedModelDirect()

@@ -305,7 +305,7 @@ object WeaveEffects {
             }
             "expand", "collapse" -> block.requestExpanded(e.kind == "expand")
             "open", "close", "go", "focus", "scrollTo" -> block.localNavigation(e.kind, e.args)
-            "ask", "refresh", "regen", "tool" -> block.modelAction(e)
+            "ask", "refresh", "regen", "tool", "ai" -> block.modelAction(e)
         }
     }
 

@@ -77,6 +77,9 @@ class WeaveBlockController internal constructor(
     /** Names with a hidden request in flight; `pending(name)` reads them (03 §9.2). */
     var pendingNames by mutableStateOf(emptySet<String>())
         private set
+    /** Number of active self-contained `!ai(...)` requests running inside this block. */
+    var aiActiveCount by mutableIntStateOf(0)
+        internal set
     /** "Stop" on the hourly budget banner: no more hidden requests until restart (05 §8.4). */
     var modelStopped = false
     var extraBudget = 0
@@ -221,6 +224,18 @@ class WeaveBlockController internal constructor(
     fun input(place: Place, value: WValue, onChange: WValue? = null, drag: Boolean = false) {
         val s = session ?: return
         runCatching { s.input(place, value, onChange, drag) }
+        afterEvent()
+    }
+
+    /** Writes an async `!ai` / `!tool` completion record and triggers `then` or `onError`. */
+    fun completeAsync(
+        place: Place,
+        result: com.echoflow.weave.core.eval.WRec,
+        thenAction: WValue? = null,
+        onErrorAction: WValue? = null,
+    ) {
+        val s = session ?: return
+        runCatching { s.completeAsync(place, result, thenAction, onErrorAction) }
         afterEvent()
     }
 
