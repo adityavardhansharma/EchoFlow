@@ -131,6 +131,7 @@ object WidgetProfile {
         val key: String,
         val initialIndex: Int = 0,
         val hasBoundIndex: Boolean = false,
+        val pageIndices: List<Int> = pages.indices.toList(),
     ) : W
 
     data class Items(val lines: List<String>, val more: Int) : W
@@ -355,11 +356,24 @@ object WidgetProfile {
                 QuickInput(lbl, ph, n.key, n.places["value"]?.state, mode, disabled = n.args["disabled"]?.truthy() == true)
             }
             "Pager", "Carousel" -> {
-                val pages = n.children.take(6).mapNotNull { node(it, s, f, budget, sizeClass) }
-                if (pages.isEmpty()) Open else {
+                val visible = n.children.take(6).mapIndexedNotNull { origIdx, child ->
+                    node(child, s, f, budget, sizeClass)?.let { origIdx to it }
+                }
+                if (visible.isEmpty()) Open else {
                     val bound = n.type == "Pager" && n.places["index"] != null
-                    val idx = if (n.type == "Pager") ((n.args["index"] as? WNum)?.v?.toInt() ?: 0).coerceIn(0, pages.lastIndex) else 0
-                    PagerDeck(pages, n.key, initialIndex = idx, hasBoundIndex = bound)
+                    val origIndices = visible.map { it.first }
+                    val rawIdx = (n.args["index"] as? WNum)?.v?.toInt() ?: 0
+                    val visiblePos = if (n.type == "Pager") {
+                        val exact = origIndices.indexOf(rawIdx)
+                        if (exact >= 0) exact else origIndices.indexOfFirst { it >= rawIdx }.takeIf { it >= 0 } ?: visible.lastIndex
+                    } else 0
+                    PagerDeck(
+                        pages = visible.map { it.second },
+                        key = n.key,
+                        initialIndex = visiblePos,
+                        hasBoundIndex = bound,
+                        pageIndices = origIndices,
+                    )
                 }
             }
             "List" -> {

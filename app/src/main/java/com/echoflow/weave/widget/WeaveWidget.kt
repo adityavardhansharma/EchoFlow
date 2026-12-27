@@ -234,14 +234,16 @@ class WeaveWidget : GlanceAppWidget() {
             label: String? = null,
             widgetSize: String? = null,
             expectedType: String? = null,
-        ): Boolean = WeaveWidgets.lock(libraryId).withLock {
+        ): Boolean {
+            if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) return false
+            return WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
-            val row = dao.get(libraryId) ?: return false
+            val row = dao.get(libraryId) ?: return@withLock false
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
-            val node = WidgetProfile.findByKey(session, key) ?: return false
-            if (node.type != "Button" && node.type != "IconButton") return false
-            if (expectedType != null && node.type != expectedType) return false
-            if (node.args["disabled"]?.truthy() == true) return false
+            val node = WidgetProfile.findByKey(session, key) ?: return@withLock false
+            if (node.type != "Button" && node.type != "IconButton") return@withLock false
+            if (expectedType != null && node.type != expectedType) return@withLock false
+            if (node.args["disabled"]?.truthy() == true) return@withLock false
             if (label != null) {
                 val actualLabel = when (node.type) {
                     "Button" -> node.args["label"]?.let { session.ctx.formatter.auto(it) }
@@ -251,9 +253,9 @@ class WeaveWidget : GlanceAppWidget() {
                         ?: "Action"
                     else -> null
                 }
-                if (actualLabel != label) return false
+                if (actualLabel != label) return@withLock false
             }
-            val action = node.args["onTap"]?.takeIf { WidgetProfile.isLocal(it) } ?: return false
+            val action = node.args["onTap"]?.takeIf { WidgetProfile.isLocal(it) } ?: return@withLock false
             session.fire(action)
             if (session.outbox.any { it.kind == "ai" }) {
                 val ai = com.echoflow.weave.runtime.WeaveAppAi(context)
@@ -264,6 +266,7 @@ class WeaveWidget : GlanceAppWidget() {
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
+        }
 
         /** Toggles a `Check` or `Toggle` widget control directly in place (and runs any triggered `!ai`). */
         suspend fun toggleControl(
@@ -272,15 +275,17 @@ class WeaveWidget : GlanceAppWidget() {
             key: String,
             widgetSize: String? = null,
             expectedPlace: String? = null,
-        ): Boolean = WeaveWidgets.lock(libraryId).withLock {
+        ): Boolean {
+            if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) return false
+            return WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
-            val row = dao.get(libraryId) ?: return false
+            val row = dao.get(libraryId) ?: return@withLock false
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
-            val node = WidgetProfile.findByKey(session, key) ?: return false
-            if (node.type != "Check" && node.type != "Toggle") return false
-            if (node.args["disabled"]?.truthy() == true) return false
-            val place = node.places["value"] ?: return false
-            if (expectedPlace != null && place.state != expectedPlace) return false
+            val node = WidgetProfile.findByKey(session, key) ?: return@withLock false
+            if (node.type != "Check" && node.type != "Toggle") return@withLock false
+            if (node.args["disabled"]?.truthy() == true) return@withLock false
+            val place = node.places["value"] ?: return@withLock false
+            if (expectedPlace != null && place.state != expectedPlace) return@withLock false
             val next = !(node.args["value"]?.truthy() ?: false)
             session.input(place, WBool.of(next), node.args["onChange"])
             if (session.outbox.any { it.kind == "ai" }) {
@@ -292,6 +297,7 @@ class WeaveWidget : GlanceAppWidget() {
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
+        }
 
         /** Increments or decrements a `Stepper` widget control directly in place (honoring only declared min/max & triggered `!ai`). */
         suspend fun stepControl(
@@ -301,15 +307,17 @@ class WeaveWidget : GlanceAppWidget() {
             direction: Int,
             widgetSize: String? = null,
             expectedPlace: String? = null,
-        ): Boolean = WeaveWidgets.lock(libraryId).withLock {
+        ): Boolean {
+            if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) return false
+            return WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
-            val row = dao.get(libraryId) ?: return false
+            val row = dao.get(libraryId) ?: return@withLock false
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
-            val node = WidgetProfile.findByKey(session, key) ?: return false
-            if (node.type != "Stepper") return false
-            if (node.args["disabled"]?.truthy() == true) return false
-            val place = node.places["value"] ?: return false
-            if (expectedPlace != null && place.state != expectedPlace) return false
+            val node = WidgetProfile.findByKey(session, key) ?: return@withLock false
+            if (node.type != "Stepper") return@withLock false
+            if (node.args["disabled"]?.truthy() == true) return@withLock false
+            val place = node.places["value"] ?: return@withLock false
+            if (expectedPlace != null && place.state != expectedPlace) return@withLock false
             val cur = (node.args["value"] as? WNum)?.v ?: 0.0
             val mn = (node.args["min"] as? WNum)?.v
             val mx = (node.args["max"] as? WNum)?.v
@@ -327,8 +335,9 @@ class WeaveWidget : GlanceAppWidget() {
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
+        }
 
-        /** Advances a bound `Pager($idx)` control in place on saved state (or falls back to preference paging for `Carousel`). */
+        /** Advances a bound `Pager($idx)` control in place on saved state (mapping over visible child indices so hidden pages never shift saved values). */
         suspend fun stepPagerControl(
             context: Context,
             libraryId: String,
@@ -342,17 +351,28 @@ class WeaveWidget : GlanceAppWidget() {
                 WeaveWidgets.stepPager(context, libraryId, key, direction, count)
                 return true
             }
+            if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) return false
             return WeaveWidgets.lock(libraryId).withLock {
                 val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
-                val row = dao.get(libraryId) ?: return false
+                val row = dao.get(libraryId) ?: return@withLock false
                 val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
-                val node = WidgetProfile.findByKey(session, key) ?: return false
-                if (node.type != "Pager") return false
-                val place = node.places["index"] ?: return false
-                val total = count.coerceAtLeast(1)
-                val cur = ((node.args["index"] as? WNum)?.v?.toInt() ?: 0).coerceIn(0, total - 1)
-                val next = ((cur + direction) % total + total) % total
-                session.input(place, WNum.of(next), node.args["onChange"])
+                val node = WidgetProfile.findByKey(session, key) ?: return@withLock false
+                if (node.type != "Pager") return@withLock false
+                val place = node.places["index"] ?: return@withLock false
+                val visibleIndices = node.children.take(6).mapIndexedNotNull { origIdx, child ->
+                    if (!child.args.containsKey("show") || (child.args["show"] ?: WBool.TRUE).truthy()) origIdx else null
+                }
+                if (visibleIndices.isEmpty()) return@withLock false
+                val curOrig = (node.args["index"] as? WNum)?.v?.toInt() ?: visibleIndices.first()
+                val curPos = visibleIndices.indexOf(curOrig).takeIf { it >= 0 }
+                    ?: visibleIndices.indexOfFirst { it >= curOrig }.takeIf { it >= 0 }
+                    ?: 0
+                val nextPos = ((curPos + direction) % visibleIndices.size + visibleIndices.size) % visibleIndices.size
+                session.input(place, WNum.of(visibleIndices[nextPos]), node.args["onChange"])
+                if (session.outbox.any { it.kind == "ai" }) {
+                    val ai = com.echoflow.weave.runtime.WeaveAppAi(context)
+                    WidgetRefresh.executePendingAi(session, runAi = { req, cb -> ai.runAi(req, cb) })
+                }
                 val json = StateCodec.encodeState(program, session.state)
                 dao.updateState(libraryId, json, System.currentTimeMillis())
                 com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
@@ -928,6 +948,10 @@ class WidgetTap : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
+        if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) {
+            context.startActivity(WeaveWidgets.openIntent(context, libraryId))
+            return
+        }
         WeaveWidget.tap(context, libraryId, key, parameters[LABEL], parameters[SIZE], parameters[NODE_TYPE])
         WeaveWidget.redrawAll(context)
     }
@@ -945,6 +969,10 @@ class WidgetToggle : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
+        if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) {
+            context.startActivity(WeaveWidgets.openIntent(context, libraryId))
+            return
+        }
         val place = parameters[PLACE]?.takeIf { it.isNotEmpty() }
         WeaveWidget.toggleControl(context, libraryId, key, parameters[SIZE], place)
         WeaveWidget.redrawAll(context)
@@ -962,6 +990,10 @@ class WidgetStep : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
+        if (com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) {
+            context.startActivity(WeaveWidgets.openIntent(context, libraryId))
+            return
+        }
         val dir = parameters[DIR] ?: 1
         val place = parameters[PLACE]?.takeIf { it.isNotEmpty() }
         WeaveWidget.stepControl(context, libraryId, key, dir, parameters[SIZE], place)
@@ -981,9 +1013,13 @@ class WidgetPageStep : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
+        val bound = parameters[BOUND] ?: false
+        if (bound && com.echoflow.ui.lock.AppLockState.isCurrentlyLocked(context)) {
+            context.startActivity(WeaveWidgets.openIntent(context, libraryId))
+            return
+        }
         val dir = parameters[DIR] ?: 1
         val count = parameters[COUNT] ?: 1
-        val bound = parameters[BOUND] ?: false
         WeaveWidget.stepPagerControl(context, libraryId, key, dir, count, bound, parameters[SIZE])
         WeaveWidget.redrawAll(context)
     }

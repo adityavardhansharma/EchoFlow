@@ -164,6 +164,11 @@ object WidgetRefresh {
         return ran
     }
 
+    /** Per-block refresh serialization so overlapping periodic + manual refreshes never overwrite newer query results. */
+    private val refreshLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private fun refreshLock(libraryId: String): kotlinx.coroutines.sync.Mutex =
+        refreshLocks.getOrPut(libraryId) { kotlinx.coroutines.sync.Mutex() }
+
     /** Refreshes one kept block's widget data. Returns whether its state or query results changed. */
     suspend fun refresh(
         context: Context,
@@ -171,18 +176,19 @@ object WidgetRefresh {
         now: Long = System.currentTimeMillis(),
         tools: Map<String, WeaveTool> = defaultTools(context),
         aiRunner: (suspend (AiRequest, (String) -> Unit) -> AiReply)? = null,
-    ): Boolean {
+    ): Boolean = refreshLock(libraryId).withLock {
         val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
         val prefs = WeaveWidgets.prefs(context)
         val cache = LinkedHashMap(WeaveWidgets.queryCache(context, libraryId).fields)
         val allowed = WeaveWidgets.consented(context, libraryId)
 
-        val ran = HashSet<String>()
+        val ranArgs = HashMap<String, WValue>()
+        var totalQueriesRun = 0
         val maxEntries = Limits.QUERIES_PER_BLOCK * (WidgetSizeClass.entries.size + 1)
 
         suspend fun runDueQueries(): Boolean {
             var didQuery = false
-            while (ran.size < maxEntries) {
+            while (totalQueriesRun < maxEntries) {
                 val row = dao.get(libraryId) ?: break
                 val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
                 val (prog, baseSession) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id) { stmt, tool, args, every ->
@@ -201,10 +207,12 @@ object WidgetRefresh {
                     }
                 }
                 val next = requests.entries.firstOrNull { (cacheKey, req) ->
-                    cacheKey !in ran && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
+                    val alreadyRanSameArgs = ranArgs[cacheKey]?.let { weaveEquals(it, req.second) } == true
+                    !alreadyRanSameArgs && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
                 } ?: break
                 val (cacheKey, req) = next.key to next.value
-                ran += cacheKey
+                ranArgs[cacheKey] = req.second
+                totalQueriesRun++
                 val (toolName, args, _) = req
                 if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
                 val previous = ((cache[cacheKey] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
@@ -222,7 +230,7 @@ object WidgetRefresh {
 
         // 2. Effects (+ consented scheduled !ai refreshes), under the block's lock with device.isWidget == true
         val stateChanged = WeaveWidgets.lock(libraryId).withLock {
-            val row = dao.get(libraryId) ?: return false
+            val row = dao.get(libraryId) ?: return@withLock false
             val anchor = prefs.getLong("anchor:$libraryId", now)
             val last = prefs.getLong("last:$libraryId", anchor).coerceAtLeast(anchor)
             val (program, session) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id)
@@ -289,7 +297,7 @@ object WidgetRefresh {
             queried = true
         }
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))
-        return stateChanged || queried
+        stateChanged || queried
     }
 
     /**

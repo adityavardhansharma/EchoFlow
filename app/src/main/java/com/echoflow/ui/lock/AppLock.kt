@@ -92,6 +92,16 @@ internal object AppLockState {
         promptedThisLock = false
     }
 
+    /** True when App Lock is enabled and either locked or past the configured background timeout. */
+    fun isCurrentlyLocked(context: Context): Boolean {
+        init(context)
+        if (!_enabled.value) return false
+        if (_locked.value) return true
+        val away = foreground.awaySince(SystemClock.elapsedRealtime())
+        if (away != null && away >= _lockAfter.value.millis) lock()
+        return _locked.value
+    }
+
     private fun lock() {
         _locked.value = true
         promptedThisLock = false
@@ -258,4 +268,7 @@ internal class ForegroundTracker {
         started = (started - 1).coerceAtLeast(0)
         if (started == 0 && countsAsLeaving) backgroundedAt = now
     }
+
+    /** How long the app has been backgrounded at [now], or null while an activity is started. */
+    fun awaySince(now: Long): Long? = if (started == 0) backgroundedAt?.let { now - it } else null
 }
