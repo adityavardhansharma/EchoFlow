@@ -74,6 +74,7 @@ object MotionBitmapRenderer {
         timeMs: Long = 0L,
         palette: MotionBitmapPalette = MotionBitmapPalette(),
         reducedMotion: Boolean = false,
+        liveSnapshot: MotionRenderSnapshot? = null,
     ): Bitmap {
         val w = widthPx.coerceIn(64, 1600)
         val h = heightPx.coerceIn(64, 1600)
@@ -513,11 +514,27 @@ object MotionBitmapRenderer {
             }
         }
 
+        // Render live motion trails behind marks when exporting an active snapshot
+        liveSnapshot?.trails?.forEach { ribbon ->
+            if (ribbon.points.size >= 2) {
+                val c = toneColor(ribbon.tone)
+                val maxW = max(2f, len(ribbon.radius))
+                for (i in 1 until ribbon.points.size) {
+                    val frac = i.toDouble() / ribbon.points.size.toDouble()
+                    val (ax, ay) = pt(ribbon.points[i - 1])
+                    val (bx, by) = pt(ribbon.points[i])
+                    strokePaint.color = withAlpha(c, frac * 0.55 * ribbon.opacity)
+                    strokePaint.strokeWidth = maxW * (0.25f + 0.75f * frac.toFloat())
+                    canvas.drawLine(ax, ay, bx, by, strokePaint)
+                }
+            }
+        }
+
         frame.marks.forEach { drawMark(it) }
         deferredWorldMarks.forEach { (m, a) -> drawWorldAnchored(m, a) }
 
-        // Render flow dots at timeMs
-        val flows = MotionParticlesEngine().evaluateFlows(timeMs / 1000.0, frame.marks, frame.boundsById)
+        // Render flow dots (preferring live snapshot flows when provided)
+        val flows = liveSnapshot?.flows ?: MotionParticlesEngine().evaluateFlows(timeMs / 1000.0, frame.marks, frame.boundsById)
         for (dot in flows) {
             val (cx, cy) = pt(dot.x, dot.y)
             val r = max(2.5f, len(dot.r))
@@ -526,6 +543,30 @@ object MotionBitmapRenderer {
             canvas.drawCircle(cx, cy, r * 2f, fillPaint)
             fillPaint.color = withAlpha(c, dot.alpha)
             canvas.drawCircle(cx, cy, r, fillPaint)
+        }
+
+        // Render live particles when exporting an active snapshot
+        liveSnapshot?.particles?.forEach { p ->
+            val (cx, cy) = pt(p.x, p.y)
+            val r = max(1.8f, len(p.r))
+            val c = toneColor(p.tone)
+            fillPaint.color = withAlpha(c, p.alpha * 0.25)
+            canvas.drawCircle(cx, cy, r * 2.2f, fillPaint)
+            fillPaint.color = withAlpha(c, p.alpha)
+            canvas.drawCircle(cx, cy, r, fillPaint)
+        }
+
+        // Render live collision shockwave ripples when exporting an active snapshot
+        liveSnapshot?.impacts?.forEach { imp ->
+            val t = imp.progress
+            val fade = (1.0 - t) * (1.0 - t) * imp.intensity
+            if (fade > 0.02) {
+                val (cx, cy) = pt(imp.x, imp.y)
+                val ringR = max(3f, len(2.5 + t * (9.0 + imp.intensity * 6.0)))
+                strokePaint.color = withAlpha(palette.primary, fade * 0.7)
+                strokePaint.strokeWidth = max(1.5f, len(1.3 * (1.0 - t * 0.6)))
+                canvas.drawCircle(cx, cy, ringR, strokePaint)
+            }
         }
 
         return bmp

@@ -525,6 +525,7 @@ private fun BudgetBanner(controller: WeaveBlockController) {
 @Composable
 private fun BlockMenu(controller: WeaveBlockController, open: Boolean, onDismiss: () -> Unit) {
     var source by remember { mutableStateOf(false) }
+    var inspector by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var versions by remember { mutableStateOf<List<WeaveVersionRow>?>(null) }
     var remix by remember { mutableStateOf(false) }
@@ -532,6 +533,8 @@ private fun BlockMenu(controller: WeaveBlockController, open: Boolean, onDismiss
     val loop = com.echoflow.weave.compose.LocalWeaveRuntime.current?.modelLoop as? com.echoflow.weave.runtime.ModelLoop
     DropdownMenu(open, onDismiss) {
         DropdownMenuItem({ Text("Undo") }, { controller.undo(); onDismiss() }, enabled = controller.canUndo, leadingIcon = { Icon(TokenResolver.icon("undo"), null) })
+        if (controller.canRedo) DropdownMenuItem({ Text("Redo") }, { controller.redo(); onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("redo"), null) })
+        DropdownMenuItem({ Text("Inspect & time-travel") }, { inspector = true; onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("tune"), null) })
         if (controller.blockVersion > 1) DropdownMenuItem({ Text("Versions") }, { scope.launch { versions = controller.versions() }; onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("history"), null) })
         if (loop != null) {
             DropdownMenuItem({ Text("Change this block…") }, { remix = true; onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("auto_fix_high"), null) })
@@ -554,6 +557,7 @@ private fun BlockMenu(controller: WeaveBlockController, open: Boolean, onDismiss
         DropdownMenuItem({ Text("Show as plain text") }, { controller.showPlain(true); onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("notes"), null) })
         DropdownMenuItem({ Text("Reset") }, { confirmReset = true; onDismiss() }, leadingIcon = { Icon(TokenResolver.icon("restart_alt"), null) })
     }
+    if (inspector) WeaveInspectorSheet(controller = controller, onDismiss = { inspector = false })
     if (source) ModalBottomSheet({ source = false }) {
         Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) {
             Text("Source", style = MaterialTheme.typography.titleMedium)

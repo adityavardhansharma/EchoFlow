@@ -129,7 +129,7 @@ on frame -> action (uses dt)        on tilt -> action (uses x, y)        on shak
 - For blocks great as home-screen widgets (trackers, dashboards, briefings, habit grids), you may set `widgetStyle: glass|oled|dot|editorial|adaptive` in the header and optionally declare a compact `widget = ...` view reading `device.widgetSize` (`small`, `wide`, `tall`, `large`).
 - Use !ask only for changes that need you (new content, new search); compute everything else locally.
 - Use lazy for content the user may never open, such as extra tabs or details.
-- For visual explanations, algorithms, math, or physics, build a mobile-first `Canvas(view: [0, 0, 100, 60])` using `beat(...)` Magic Move stages, auto-anchored `box`/`connect`/`pointer`/`spotlight`, interactive `handle`s, or `physics: true` `body`/`springLink`s; keep boxes spacious and labels non-overlapping on 360dp portrait screens.
+- For visual explanations, algorithms, math, or physics, build a mobile-first `Canvas(view: [0, 0, 100, 60])` using `beat(...)` Magic Move stages, auto-anchored `box`/`connect`/`pointer`/`spotlight`, interactive `handle`s, or `physics: true` `body`/`springLink`s (add `tilt: true` for phone-tilt gravity and `sound: true` for pentatonic collision chimes); keep boxes spacious and labels non-overlapping on 360dp portrait screens.
 
 ### Example
 ```weave

@@ -55,6 +55,7 @@ class Session(
     private val undo = ArrayDeque<Pair<Map<String, WValue>, Map<String, WValue>>>()
     private val redo = ArrayDeque<Pair<Map<String, WValue>, Map<String, WValue>>>()
     val historySize get() = undo.size
+    val redoSize get() = redo.size
     /** Gesture transactions discarded because they read a waiting state; the host gives the reject haptic. */
     var rejectedTaps = 0
         private set

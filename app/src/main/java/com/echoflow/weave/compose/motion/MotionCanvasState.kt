@@ -100,6 +100,14 @@ class MotionCanvasState(
     var touchViewPos: Vec2? = null
         private set
 
+    /** Normalized 2D tilt gravity direction updated by [BindMotionTiltSensor] when `scene.tilt == true`. */
+    var tiltGravityDir: Vec2 = Vec2(0.0, 1.0)
+
+    /** User toggle to mute/unmute collision sonification when `scene.sound == true`. */
+    var soundMuted by mutableStateOf(false)
+
+    fun drainNewImpacts() = physics.drainNewImpacts()
+
     private var currentFrame: MagicMoveFrame = MagicMove.evaluate(initialScene, 0L, reducedMotion = initialReducedMotion)
     private var latestSnapshot: MotionRenderSnapshot = buildSnapshot(currentFrame)
 
@@ -242,14 +250,17 @@ class MotionCanvasState(
 
         if (simDt > 0.0 && !reducedMotion && (scene.physics || collectMarks<BodyMark>(withHandles).isNotEmpty() || physics.activeImpacts().isNotEmpty())) {
             val anchorCenters = MotionScene.indexBounds(withHandles).mapValues { it.value.center }
+            val gx = if (scene.tilt) tiltGravityDir.x * scene.gravity else 0.0
+            val gy = if (scene.tilt) tiltGravityDir.y * scene.gravity else scene.gravity
             physics.step(
                 dtSec = simDt,
                 view = scene.view,
-                gravity = scene.gravity,
+                gravity = gy,
                 links = links,
                 fields = fields,
                 anchors = anchorCenters,
                 touchPos = touchViewPos,
+                gravityX = gx,
             )
         }
 

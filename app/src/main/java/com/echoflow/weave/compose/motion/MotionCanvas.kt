@@ -37,8 +37,12 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.window.Dialog
@@ -64,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
@@ -93,6 +99,7 @@ import com.echoflow.weave.core.motion.IconMark
 import com.echoflow.weave.core.motion.MotionCompiler
 import com.echoflow.weave.core.motion.MotionScene
 import com.echoflow.weave.core.motion.Vec2
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 /**
@@ -112,6 +119,8 @@ fun MotionCanvas(
 ) {
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val view = LocalView.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -157,12 +166,22 @@ fun MotionCanvas(
     val hasRenderableContent = compiled.marks.isNotEmpty() || compiled.beats.isNotEmpty()
     var stageVisible by remember { mutableStateOf(true) }
     val blockVisible = expandedStage || (stageVisible && (!ctx.controller.onScreen || ctx.controller.visibleFraction > 0f))
+
+    // Hardware gravity/accelerometer sensor for `Canvas(tilt: true)` (only active while visible, playing & resumed)
+    BindMotionTiltSensor(
+        enabled = compiled.tilt && sharedState == null && runFrameLoop,
+        active = blockVisible && !reducedMotion && state.isPlaying,
+        onGravityChanged = { dir -> state.tiltGravityDir = dir },
+    )
+    val soundEngine = remember(state) { MotionSoundEngine() }
+
     LaunchedEffect(state, state.isPlaying, reducedMotion, hasRenderableContent, blockVisible, lifecycle, runFrameLoop, sharedState) {
         if (!runFrameLoop || sharedState != null || reducedMotion || !hasRenderableContent || !state.isPlaying || !blockVisible) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             var lastAutoWriteNs = 0L
             var autoSpinDragging = false
+            var lastImpactHapticNs = 0L
             try {
                 while (true) {
                     withFrameNanos { now ->
@@ -177,6 +196,19 @@ fun MotionCanvas(
                         if (lastNanos != 0L) {
                             val dt = ((now - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
                             val updates = state.stepFrame(dt, reducedMotion)
+                            val newImpacts = state.drainNewImpacts()
+                            if (newImpacts.isNotEmpty()) {
+                                if (state.scene.sound && !state.soundMuted) {
+                                    soundEngine.trigger(newImpacts)
+                                }
+                                if ((state.scene.tilt || state.scene.sound) &&
+                                    now - lastImpactHapticNs >= 90_000_000L &&
+                                    newImpacts.any { it.intensity >= 0.45 }
+                                ) {
+                                    lastImpactHapticNs = now
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
+                            }
                             // Throttle autoSpin state writebacks to ~20Hz so reactive text readouts stay crisp without churn
                             if (updates.isNotEmpty() && now - lastAutoWriteNs >= 50_000_000L) {
                                 lastAutoWriteNs = now
@@ -489,38 +521,142 @@ fun MotionCanvas(
                 )
             }
 
-            // Zoom badge when interactive camera is zoomed away from 1.0× (isolated composable so parent never recomposes)
-            if (compiled.interactiveCamera) {
-                CameraZoomBadge(
-                    state = state,
-                    reducedMotion = reducedMotion,
-                    onReset = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                )
+            // Top-start status pills (Zoom badge + active Tilt sensor badge)
+            Row(
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (compiled.interactiveCamera) {
+                    CameraZoomBadge(
+                        state = state,
+                        reducedMotion = reducedMotion,
+                        onReset = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                    )
+                }
+                if (compiled.tilt && !reducedMotion) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Rounded.ScreenRotation,
+                                contentDescription = "Tilt physics active",
+                                tint = scheme.primary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = "Tilt",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
 
-            // Full-screen immersive stage expand button for complex motion/physics canvases
-            if (allowExpand && (compiled.hasBeats || compiled.physics || compiled.interactiveCamera)) {
-                Surface(
-                    shape = CircleShape,
-                    color = scheme.surfaceContainerHigh.copy(alpha = 0.82f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                            expandedStage = true
-                        },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            Icons.Rounded.Fullscreen,
-                            contentDescription = "Expand motion stage",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
+            // Top-end stage controls (sound mute toggle + 1-tap studio card share + fullscreen expand)
+            Row(
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (compiled.sound) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                state.soundMuted = !state.soundMuted
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (state.soundMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                                contentDescription = if (state.soundMuted) "Unmute physics audio" else "Mute physics audio",
+                                tint = if (state.soundMuted) scheme.onSurfaceVariant else scheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+                if (compiled.hasBeats || compiled.physics || compiled.interactiveCamera || compiled.hasContinuousMotion) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val snap = state.snapshot()
+                                val frozenSnap = snap.copy(
+                                    particles = snap.particles.map { it.copy() },
+                                    trails = snap.trails.map { it.copy(points = it.points.toList()) },
+                                    impacts = snap.impacts.map { it.copy() },
+                                )
+                                val badge = if (compiled.hasBeats) "Beat ${frozenSnap.beatIndex + 1}/${compiled.beats.size}" else null
+                                val title = node.str("label") ?: "EchoFlow Visual"
+                                val palette = MotionCardExporter.paletteFromScheme(scheme)
+                                val liveCamera = com.echoflow.weave.core.motion.CameraTarget(
+                                    center = state.camera.effectiveCenter(),
+                                    zoom = state.camera.effectiveZoom(),
+                                )
+                                scope.launch {
+                                    val ok = MotionCardExporter.shareStudioCard(
+                                        context = context,
+                                        scene = state.scene,
+                                        title = title,
+                                        caption = frozenSnap.caption,
+                                        beatBadge = badge,
+                                        timeMs = state.timelineMs,
+                                        palette = palette,
+                                        liveMarks = frozenSnap.marks,
+                                        liveCamera = liveCamera,
+                                        liveSnapshot = frozenSnap,
+                                    )
+                                    if (!ok) ctx.controller.flashChip("Couldn't share visual card")
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = "Share visual card",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+                if (allowExpand && (compiled.hasBeats || compiled.physics || compiled.interactiveCamera)) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                expandedStage = true
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = "Expand motion stage",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
                     }
                 }
             }

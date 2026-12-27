@@ -266,7 +266,7 @@ on appear -> action            on every(5s) when ${'$'}running -> action"""
             sb.append("\n- Use lazy for content the user may never open, such as extra tabs or details.")
         }
         if (tier >= 4 && c.component("Canvas") != null) {
-            sb.append("\n- For visual explanations, algorithms, math, or physics, build a mobile-first `Canvas(view: [0, 0, 100, 60])` using `beat(...)` Magic Move stages, auto-anchored `box`/`connect`/`pointer`/`spotlight`, interactive `handle`s, or `physics: true` `body`/`springLink`s; keep boxes spacious and labels non-overlapping on 360dp portrait screens.")
+            sb.append("\n- For visual explanations, algorithms, math, or physics, build a mobile-first `Canvas(view: [0, 0, 100, 60])` using `beat(...)` Magic Move stages, auto-anchored `box`/`connect`/`pointer`/`spotlight`, interactive `handle`s, or `physics: true` `body`/`springLink`s (add `tilt: true` for phone-tilt gravity and `sound: true` for pentatonic collision chimes); keep boxes spacious and labels non-overlapping on 360dp portrait screens.")
         }
         if (level == IntelligentUiLevel.IMMERSIVE) sb.append("\n- Make it feel alive: use enter animations, animated metrics, and haptics on important actions.")
         return sb.toString()
