@@ -146,31 +146,41 @@ fun MotionCanvas(
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             var lastAutoWriteNs = 0L
-            while (true) {
-                withFrameNanos { now ->
-                    if (ctx.controller.onScreen && ctx.controller.visibleFraction <= 0f) {
-                        lastNanos = 0L
-                        return@withFrameNanos
-                    }
-                    if (lastNanos != 0L) {
-                        val dt = ((now - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
-                        val updates = state.stepFrame(dt, reducedMotion)
-                        // Throttle autoSpin state writebacks to ~20Hz so reactive text readouts stay crisp without churn
-                        if (updates.isNotEmpty() && now - lastAutoWriteNs >= 50_000_000L) {
-                            lastAutoWriteNs = now
-                            val beatKey = if (state.scene.hasBeats) state.snapshot().beatIndex else null
-                            for (u in updates) {
-                                val place = handlePlaces[beatKey to u.handleId]
-                                    ?: handlePlaces[null to u.handleId]
-                                    ?: u.placeState?.let { Place(it, emptyList()) }
-                                if (place != null) {
-                                    ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
+            var autoSpinDragging = false
+            try {
+                while (true) {
+                    withFrameNanos { now ->
+                        if (ctx.controller.onScreen && ctx.controller.visibleFraction <= 0f) {
+                            if (autoSpinDragging) {
+                                ctx.controller.endDrag()
+                                autoSpinDragging = false
+                            }
+                            lastNanos = 0L
+                            return@withFrameNanos
+                        }
+                        if (lastNanos != 0L) {
+                            val dt = ((now - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+                            val updates = state.stepFrame(dt, reducedMotion)
+                            // Throttle autoSpin state writebacks to ~20Hz so reactive text readouts stay crisp without churn
+                            if (updates.isNotEmpty() && now - lastAutoWriteNs >= 50_000_000L) {
+                                lastAutoWriteNs = now
+                                val beatKey = if (state.scene.hasBeats) state.snapshot().beatIndex else null
+                                for (u in updates) {
+                                    val place = handlePlaces[beatKey to u.handleId]
+                                        ?: handlePlaces[null to u.handleId]
+                                        ?: u.placeState?.let { Place(it, emptyList()) }
+                                    if (place != null) {
+                                        ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
+                                        autoSpinDragging = true
+                                    }
                                 }
                             }
                         }
+                        lastNanos = now
                     }
-                    lastNanos = now
                 }
+            } finally {
+                if (autoSpinDragging) ctx.controller.endDrag()
             }
         }
     }

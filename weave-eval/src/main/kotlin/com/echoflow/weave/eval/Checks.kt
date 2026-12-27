@@ -83,7 +83,8 @@ class CheckRunner(private val s: Session) {
     /** A user can't operate a disabled control, so the harness doesn't either. */
     private fun usable(n: com.echoflow.weave.core.eval.WNode): Boolean = !(n.args["disabled"]?.truthy() ?: false)
 
-    private fun runOne(c: Check): CheckResult = when (c) {
+    private fun runOne(c: Check): CheckResult {
+        return when (c) {
         is Check.Input -> {
             val inputs = s.nodes().filter { it.places.isNotEmpty() && it.type in INPUTS && usable(it) }
             val hit = inputs.firstOrNull { rx(c.label).containsMatchIn(label(it)) }
@@ -190,6 +191,7 @@ class CheckRunner(private val s: Session) {
                 }
             }
             CheckResult(true, "motion ok")
+        }
         }
     }
 
