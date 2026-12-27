@@ -258,6 +258,7 @@ private fun Part(w: W, m: WidgetModel, open: Action) {
             if (w.more > 0) Text("+${w.more} more in EchoFlow", style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 12.sp), modifier = GlanceModifier.clickable(open))
         }
         WidgetProfile.Open -> Text("Open in EchoFlow", style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 14.sp), modifier = GlanceModifier.clickable(open))
+        else -> Text("Open in EchoFlow", style = TextStyle(color = GlanceTheme.colors.primary, fontSize = 14.sp), modifier = GlanceModifier.clickable(open))
     }
 }
 

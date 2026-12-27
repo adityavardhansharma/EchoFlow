@@ -17,6 +17,7 @@ import com.echoflow.weave.core.eval.Session
 import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.program.Compiler
 import com.echoflow.weave.core.program.StateCodec
+import com.echoflow.weave.core.widget.WidgetStyle
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.TimeUnit
@@ -150,6 +151,30 @@ object WeaveWidgets {
 
     fun saveQueryCache(context: Context, libraryId: String, cache: WRec) {
         prefs(context).edit().putString("q:$libraryId", StateCodec.encode(cache)).apply()
+    }
+
+    // ---- modern non-M3 widget style & local pager state ------------------------------------------
+
+    /** Resolves the user's chosen visual style for [libraryId], falling back to the block header hint or GLASS. */
+    fun styleFor(context: Context, libraryId: String, headerStyleHint: String? = null): WidgetStyle {
+        val saved = prefs(context).getString("style:$libraryId", null)
+        return WidgetStyle.fromId(saved ?: headerStyleHint)
+    }
+
+    fun setStyle(context: Context, libraryId: String, style: WidgetStyle) {
+        prefs(context).edit().putString("style:$libraryId", style.id).apply()
+        redrawSoon(context)
+    }
+
+    fun pagerIndex(context: Context, libraryId: String, key: String): Int =
+        prefs(context).getInt("page:$libraryId:$key", 0).coerceAtLeast(0)
+
+    fun stepPager(context: Context, libraryId: String, key: String, delta: Int, count: Int): Int {
+        if (count <= 1) return 0
+        val cur = pagerIndex(context, libraryId, key)
+        val next = ((cur + delta) % count + count) % count
+        prefs(context).edit().putInt("page:$libraryId:$key", next).apply()
+        return next
     }
 
     // ---- pinning and scheduling ------------------------------------------------------------------
