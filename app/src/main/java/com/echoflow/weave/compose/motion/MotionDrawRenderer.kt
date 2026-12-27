@@ -946,7 +946,7 @@ object MotionDrawRenderer {
             val a = m.pt(ribbon.points[i - 1])
             val b = m.pt(ribbon.points[i])
             drawLine(
-                color = col.copy(alpha = frac * 0.55f),
+                color = col.copy(alpha = frac * 0.55f * ribbon.opacity.toFloat()),
                 start = a,
                 end = b,
                 strokeWidth = maxW * (0.25f + 0.75f * frac),

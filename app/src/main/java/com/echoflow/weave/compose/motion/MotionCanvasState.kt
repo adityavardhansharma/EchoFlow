@@ -124,8 +124,12 @@ class MotionCanvasState(
             activeBeatIndex = 0
         }
         currentFrame = MagicMove.evaluate(scene, timelineMs, reducedMotion = reducedMotion)
+        if (activeBeatIndex != currentFrame.beatIndex) activeBeatIndex = currentFrame.beatIndex
+        if (activeCaption != currentFrame.caption) activeCaption = currentFrame.caption
+        val nextProg = currentFrame.totalProgress.toFloat()
+        if (kotlin.math.abs(totalProgress - nextProg) > 0.002f) totalProgress = nextProg
         syncSubsystems(currentFrame.marks)
-        if (reducedMotion) {
+        if (reducedMotion || !isPlaying) {
             camera.step(0.0, currentFrame.camera, scene.view, MotionScene.indexBounds(currentFrame.marks), reducedMotion = true)
         }
         latestSnapshot = buildSnapshot(currentFrame)
