@@ -18,12 +18,14 @@ class DynamicUiTest {
         val src = """
             ${'$'}x = 20
             doubled = spring(${'$'}x, bouncy) * 2
+            negated = -spring(${'$'}x, bouncy)
+            fallback = spring(null, smooth) ?? 5
             root = Column [
               Metric("Score", spring(${'$'}x, bouncy)),
               Canvas(view: [0, 0, 100, 60], label: "Ball") [
                 circle(spring(${'$'}x, bouncy), tween(30, slow), 6, fill: primary)
               ],
-              Text("{doubled}")
+              Text("{doubled}|{negated}|{fallback}")
             ]
         """.trimIndent()
         val p = Compiler.compile(src, BuiltinCatalog)
@@ -41,7 +43,7 @@ class DynamicUiTest {
         assertEquals(AnimSpec("tween", "slow"), circle.anims["y"])
 
         val text = root.children[2]
-        assertEquals(WStr("40"), text.args["content"])
+        assertEquals(WStr("40|-20|5"), text.args["content"])
     }
 
     @Test fun `Knob, NavBar, VoiceInput, PhotoPick and audio actions compile cleanly`() {

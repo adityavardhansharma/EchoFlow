@@ -85,7 +85,9 @@ object WeaveAnimValues {
         val out = LinkedHashMap<String, Double>(node.anims.size)
         for ((param, _) in node.anims) {
             if (node.num(param) != null) {
-                out[param] = animatedDouble(node, param, node.num(param) ?: 0.0)
+                androidx.compose.runtime.key(param) {
+                    out[param] = animatedDouble(node, param, node.num(param) ?: 0.0)
+                }
             }
         }
         return out

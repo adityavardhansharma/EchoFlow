@@ -45,9 +45,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -104,8 +108,31 @@ object DynamicInputs {
 
         val fraction = ((current - min) / (max - min)).toFloat().coerceIn(0f, 1f)
 
+        val stepCount = if (step != null && step > 0.0) ((max - min) / step).toInt().coerceIn(0, 100) else 0
+        fun snapValue(raw: Double): Double {
+            val clamped = raw.coerceIn(min, max)
+            return if (step != null) {
+                (round((clamped - min) / step) * step + min).coerceIn(min, max)
+            } else {
+                round(clamped * 1000.0) / 1000.0
+            }
+        }
+
         Column(
-            modifier.semantics { contentDescription = "${label ?: "Dial"}: $formatted" },
+            modifier.semantics {
+                contentDescription = "${label ?: "Dial"}: $formatted"
+                progressBarRangeInfo = ProgressBarRangeInfo(current.toFloat(), min.toFloat()..max.toFloat(), stepCount)
+                if (!disabled && place != null) {
+                    setProgress { target ->
+                        val snapped = snapValue(target.toDouble())
+                        if (snapped != liveVal) {
+                            liveVal = snapped
+                            ctx.controller.input(place, WNum.of(snapped), node.args["onChange"])
+                            true
+                        } else false
+                    }
+                }
+            },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -115,19 +142,20 @@ object DynamicInputs {
                     .pointerInput(place, min, max, step, disabled) {
                         if (place == null || disabled) return@pointerInput
                         var lastDetent = Double.NaN
+                        var rawDragVal = liveVal
                         detectDragGestures(
-                            onDragStart = { lastDetent = liveVal },
+                            onDragStart = {
+                                rawDragVal = liveVal
+                                lastDetent = liveVal
+                            },
                             onDragEnd = { ctx.controller.endDrag() },
                             onDragCancel = { ctx.controller.endDrag() },
                         ) { change, drag ->
                             change.consume()
                             val delta = (-drag.y + drag.x * 0.6f) / (size.height * 1.4f)
-                            val raw = (liveVal + delta * (max - min)).coerceIn(min, max)
-                            val snapped = if (step != null) {
-                                (round((raw - min) / step) * step + min).coerceIn(min, max)
-                            } else {
-                                round(raw * 1000.0) / 1000.0
-                            }
+                            // Accumulate unsnapped drag so slow drags below half a step smoothly reach the next detent
+                            rawDragVal = (rawDragVal + delta * (max - min)).coerceIn(min, max)
+                            val snapped = snapValue(rawDragVal)
                             if (snapped != liveVal) {
                                 liveVal = snapped
                                 if (detents && step != null && snapped != lastDetent) {
@@ -197,6 +225,7 @@ object DynamicInputs {
         val count = minOf(labels.size, node.children.size)
         if (count == 0) return
         val selected = (node.num("index")?.toInt() ?: 0).coerceIn(0, count - 1)
+        val disabled = node.bool("disabled")
         val place = node.places["index"]
 
         Column(modifier.fillMaxWidth()) {
@@ -213,8 +242,9 @@ object DynamicInputs {
                     val iconName = icons.getOrNull(i) ?: "circle"
                     NavigationBarItem(
                         selected = i == selected,
+                        enabled = !disabled,
                         onClick = {
-                            if (place != null) {
+                            if (!disabled && place != null) {
                                 ctx.controller.input(place, WNum.of(i), node.args["onChange"])
                             }
                         },
@@ -277,7 +307,9 @@ object DynamicInputs {
      */
     @Composable
     fun PhotoPickR(node: WNode, ctx: RenderCtx, modifier: Modifier) {
+        val context = LocalContext.current
         val label = node.str("label") ?: "Add photo"
+        val allowCamera = node.bool("camera", default = true)
         val disabled = node.bool("disabled")
         val place = node.places["value"]
         val uri = when (val v = node.args["value"]) {
@@ -285,9 +317,19 @@ object DynamicInputs {
             is WStr -> v.v.takeIf { it.isNotBlank() }
             else -> null
         }
+        var pendingCameraPath by remember(node.key) { androidx.compose.runtime.mutableStateOf<String?>(null) }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
             if (picked != null && place != null) {
                 val img = WImage(picked.toString(), 1024, 1024)
+                ctx.controller.input(place, img, node.args["onChange"])
+                node.args["onPick"]?.let { ctx.fire(it, img) }
+            }
+        }
+        val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+            val path = pendingCameraPath
+            pendingCameraPath = null
+            if (saved && path != null && place != null) {
+                val img = WImage(path, 1024, 1024)
                 ctx.controller.input(place, img, node.args["onChange"])
                 node.args["onPick"]?.let { ctx.fire(it, img) }
             }
@@ -301,9 +343,34 @@ object DynamicInputs {
                     },
                     enabled = !disabled && place != null,
                 ) {
-                    Icon(TokenResolver.icon("photo_camera"), contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(TokenResolver.icon("photo_library"), contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(label)
+                }
+                if (allowCamera) {
+                    FilledTonalButton(
+                        onClick = {
+                            runCatching {
+                                val dir = java.io.File(context.cacheDir, "weave_camera").apply { mkdirs() }
+                                val file = java.io.File(dir, "snap_${System.currentTimeMillis()}.jpg")
+                                val fileUri = androidx.core.content.FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file,
+                                )
+                                pendingCameraPath = file.absolutePath
+                                cameraLauncher.launch(fileUri)
+                            }.onFailure {
+                                pendingCameraPath = null
+                                ctx.controller.flashChip("Camera unavailable")
+                            }
+                        },
+                        enabled = !disabled && place != null,
+                    ) {
+                        Icon(TokenResolver.icon("photo_camera"), contentDescription = "Take photo", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Camera")
+                    }
                 }
                 if (uri != null && place != null && !disabled) {
                     TextButton(onClick = { ctx.controller.input(place, WNull, node.args["onChange"]) }) {

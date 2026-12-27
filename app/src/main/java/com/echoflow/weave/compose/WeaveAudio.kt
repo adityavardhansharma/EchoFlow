@@ -50,6 +50,14 @@ object WeaveAudio {
                             if (p != null && created != null) {
                                 speakNow(created!!, p.first, p.second, p.third)
                             }
+                        } else {
+                            // Clear failed engine so subsequent calls can retry initialization cleanly
+                            synchronized(this) {
+                                ttsReady = false
+                                pendingSpeak = null
+                                if (tts === created) tts = null
+                            }
+                            runCatching { created?.shutdown() }
                         }
                     }
                     tts = created
@@ -60,7 +68,7 @@ object WeaveAudio {
 
     private fun speakNow(engine: TextToSpeech, text: String, lang: String?, rate: Float) {
         runCatching {
-            if (!lang.isNullOrBlank()) engine.language = Locale.forLanguageTag(lang)
+            engine.language = if (!lang.isNullOrBlank()) Locale.forLanguageTag(lang) else Locale.getDefault()
             engine.setSpeechRate(rate)
             engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "weave-${System.nanoTime()}")
         }
