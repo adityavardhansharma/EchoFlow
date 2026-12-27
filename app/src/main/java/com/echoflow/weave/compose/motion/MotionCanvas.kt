@@ -52,6 +52,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -109,28 +112,32 @@ fun MotionCanvas(
     // Collect handle state places directly from the raw WNode tree so drags write back cleanly
     val handlePlaces = remember(node) { collectHandlePlaces(node) }
 
-    // 120fps zero-recomposition frame loop (reads/writes inside MotionCanvasState without bumping controller.version)
-    LaunchedEffect(state, compiled.hasContinuousMotion, state.isPlaying, reducedMotion) {
-        if (!compiled.hasContinuousMotion && !state.isPlaying) return@LaunchedEffect
-        var lastNanos = 0L
-        var lastAutoWriteNs = 0L
-        while (true) {
-            withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
-                    val updates = state.stepFrame(dt, reducedMotion)
-                    // Throttle autoSpin state writebacks to ~20Hz so reactive text readouts stay crisp without churn
-                    if (updates.isNotEmpty() && now - lastAutoWriteNs >= 50_000_000L) {
-                        lastAutoWriteNs = now
-                        for (u in updates) {
-                            val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
-                            if (place != null) {
-                                ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
+    // 120fps zero-recomposition frame loop (foreground-only, skipped when empty or reducedMotion)
+    val lifecycle = LocalLifecycleOwner.current
+    val hasRenderableContent = compiled.marks.isNotEmpty() || compiled.beats.isNotEmpty()
+    LaunchedEffect(state, compiled.hasContinuousMotion, state.isPlaying, reducedMotion, hasRenderableContent, lifecycle) {
+        if (reducedMotion || !hasRenderableContent || (!compiled.hasContinuousMotion && !state.isPlaying)) return@LaunchedEffect
+        lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var lastNanos = 0L
+            var lastAutoWriteNs = 0L
+            while (true) {
+                withFrameNanos { now ->
+                    if (lastNanos != 0L) {
+                        val dt = ((now - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+                        val updates = state.stepFrame(dt, reducedMotion)
+                        // Throttle autoSpin state writebacks to ~20Hz so reactive text readouts stay crisp without churn
+                        if (updates.isNotEmpty() && now - lastAutoWriteNs >= 50_000_000L) {
+                            lastAutoWriteNs = now
+                            for (u in updates) {
+                                val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
+                                if (place != null) {
+                                    ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
+                                }
                             }
                         }
                     }
+                    lastNanos = now
                 }
-                lastNanos = now
             }
         }
     }

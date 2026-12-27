@@ -771,7 +771,7 @@ object MotionDrawRenderer {
         // Subtle radial sheen for tactile 3D physics orb feel
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White.copy(alpha = alpha * 0.35f), col.copy(alpha = alpha)),
+                colors = listOf(scheme.surface.copy(alpha = alpha * 0.4f), col.copy(alpha = alpha)),
                 center = Offset(c.x - r * 0.3f, c.y - r * 0.3f),
                 radius = r * 1.35f,
             ),
@@ -914,16 +914,14 @@ object MotionDrawRenderer {
         "primary" -> Triple(scheme.primaryContainer, scheme.primary, scheme.onPrimaryContainer)
         "secondary" -> Triple(scheme.secondaryContainer, scheme.secondary, scheme.onSecondaryContainer)
         "tertiary" -> Triple(scheme.tertiaryContainer, scheme.tertiary, scheme.onTertiaryContainer)
-        "positive" -> {
-            val c = Color(if (dark) 0xFF143524 else 0xFFD9F7E6)
-            val b = Color(if (dark) 0xFF4ADE80 else 0xFF16A34A)
-            Triple(c, b, if (dark) Color(0xFFDCFCE7) else Color(0xFF14532D))
+        "positive", "success" -> {
+            val b = resolveColor("success", scheme, dark)
+            Triple(b.copy(alpha = if (dark) 0.22f else 0.14f), b, scheme.onSurface)
         }
         "negative", "error" -> Triple(scheme.errorContainer, scheme.error, scheme.onErrorContainer)
         "warning" -> {
-            val c = Color(if (dark) 0xFF3A280A else 0xFFFEF3C7)
-            val b = Color(if (dark) 0xFFFBBF24 else 0xFFD97706)
-            Triple(c, b, if (dark) Color(0xFFFEF3C7) else Color(0xFF78350F))
+            val b = resolveColor("warning", scheme, dark)
+            Triple(b.copy(alpha = if (dark) 0.22f else 0.14f), b, scheme.onSurface)
         }
         else -> Triple(scheme.surfaceContainerHigh, scheme.outlineVariant, scheme.onSurface)
     }

@@ -50,7 +50,7 @@ class MotionCanvasTest {
                 WeaveBlock(c, MarkdownExtensionBlock(0, "weave", "weave", source, true))
             }
         }
-        compose.mainClock.advanceTimeBy(48L)
+        repeat(8) { compose.mainClock.advanceTimeBy(32L) }
     }
 
     @Test fun `MotionCanvas renders Magic Move beats, captions, transport controls, and steps beats`() {
