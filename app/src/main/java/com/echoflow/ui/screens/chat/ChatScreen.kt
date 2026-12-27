@@ -83,6 +83,7 @@ fun ChatScreen(
     androidx.compose.runtime.LaunchedEffect(weaveImport) {
         weaveImport?.let { chatViewModel.importWeave(it); com.echoflow.weave.compose.WeaveImport.pending.value = null }
     }
+    val weaveHostContext = androidx.compose.ui.platform.LocalContext.current
     com.echoflow.weave.compose.WeaveHostLayer(
         onSay = { text -> chatViewModel.sendMessage(text) },
         maxBlocks = weaveMaxBlocks,
@@ -90,11 +91,10 @@ fun ChatScreen(
         // local models can't run Echo UI (05 §10.1): no button that would do nothing
         onMakeInteractive = if (selectedModelId.startsWith("local/")) null else { text -> chatViewModel.makeInteractive(text) },
         hiddenModel = androidx.compose.runtime.remember(chatViewModel) { chatViewModel.echoUiHiddenModel() },
-        tools = androidx.compose.runtime.remember(chatViewModel) {
-            mapOf(
-                "web.search" to com.echoflow.weave.runtime.WeaveTools.webSearch { q -> chatViewModel.echoUiSearch(q)?.map { Triple(it.title, it.url, it.snippet) } },
-                "web.read" to com.echoflow.weave.runtime.WeaveTools.webRead,
-            )
+        tools = androidx.compose.runtime.remember(chatViewModel, weaveHostContext) {
+            com.echoflow.weave.runtime.WeaveTools.defaultTools(weaveHostContext) { q ->
+                chatViewModel.echoUiSearch(q)?.map { Triple(it.title, it.url, it.snippet) }
+            }
         },
         autoFix = { chatViewModel.echoUiAutoFix() },
         scripts = chatViewModel.echoUiScriptsState.collectAsState().value,
