@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VolumeOff
@@ -52,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.window.Dialog
@@ -67,6 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
@@ -96,6 +99,7 @@ import com.echoflow.weave.core.motion.IconMark
 import com.echoflow.weave.core.motion.MotionCompiler
 import com.echoflow.weave.core.motion.MotionScene
 import com.echoflow.weave.core.motion.Vec2
+import kotlinx.coroutines.launch
 import kotlin.math.max
 
 /**
@@ -115,6 +119,8 @@ fun MotionCanvas(
 ) {
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val view = LocalView.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
@@ -554,7 +560,7 @@ fun MotionCanvas(
                 }
             }
 
-            // Top-end stage controls (sound mute toggle + fullscreen expand)
+            // Top-end stage controls (sound mute toggle + 1-tap studio card share + fullscreen expand)
             Row(
                 modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -578,6 +584,43 @@ fun MotionCanvas(
                                 contentDescription = if (state.soundMuted) "Unmute physics audio" else "Mute physics audio",
                                 tint = if (state.soundMuted) scheme.onSurfaceVariant else scheme.primary,
                                 modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+                if (compiled.hasBeats || compiled.physics || compiled.interactiveCamera) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val snap = state.snapshot()
+                                val badge = if (compiled.hasBeats) "Beat ${snap.beatIndex + 1}/${compiled.beats.size}" else null
+                                val title = node.str("label") ?: "EchoFlow Visual"
+                                val palette = MotionCardExporter.paletteFromScheme(scheme)
+                                scope.launch {
+                                    MotionCardExporter.shareStudioCard(
+                                        context = context,
+                                        scene = state.scene,
+                                        title = title,
+                                        caption = snap.caption,
+                                        beatBadge = badge,
+                                        timeMs = state.timelineMs,
+                                        palette = palette,
+                                        liveMarks = snap.marks,
+                                    )
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Share,
+                                contentDescription = "Share visual card",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp),
                             )
                         }
                     }
