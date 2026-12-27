@@ -459,7 +459,7 @@ class Evaluator(
                 rekey(ch, "$key/$seg", stmt)
             } else ch
         }
-        return WNode(n.type, n.args, kids, key, stmt, n.places, n.waiting, n.error)
+        return WNode(n.type, n.args, kids, key, stmt, n.places, n.waiting, n.error, n.anims)
     }
 
     internal fun currentStmt(): String = inProgress.lastOrNull() ?: ""

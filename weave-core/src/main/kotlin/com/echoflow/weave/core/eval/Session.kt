@@ -858,7 +858,7 @@ class Session(
      */
     private fun withKey(n: WNode, key: String): WNode {
         val kids = n.children.mapIndexed { i, ch -> withKey(ch, "$key/${explicitKey(ch) ?: i.toString()}") }
-        return WNode(n.type, n.args, kids, key, n.sourceStmt, n.places, n.waiting, n.error)
+        return WNode(n.type, n.args, kids, key, n.sourceStmt, n.places, n.waiting, n.error, n.anims)
     }
 
     private fun explicitKey(n: WNode): String? =

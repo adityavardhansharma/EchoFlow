@@ -90,6 +90,19 @@ data class WImage(val uri: String, val w: Int, val h: Int) : WValue {
     override val typeName get() = "image"
 }
 
+/** Animation metadata carried by `spring(v, kind)` and `tween(v, motion)` (04 §13.1). */
+data class AnimSpec(val kind: String, val preset: String)
+
+/**
+ * A value annotated with a spring/tween animation spec. Transparent in arithmetic, equality,
+ * formatting and coercion; extracted by [NodeBuilder] onto [WNode.anims].
+ */
+data class WAnimated(val target: WValue, val anim: AnimSpec) : WValue {
+    override val typeName get() = target.typeName
+}
+
+fun WValue.unwrapAnim(): WValue = if (this is WAnimated) target.unwrapAnim() else this
+
 /**
  * A state place (03 §5.4): a state name and a path of members/indexes. Input leads and state
  * actions carry places; they are never stored in state.
@@ -113,6 +126,8 @@ class WNode(
     val waiting: Boolean = false,
     /** Set when the node can't render (E204/E205/E210 on a lead): the error chip text (04 §2.8). */
     val error: String? = null,
+    /** Parameter names wrapped in `spring(...)` or `tween(...)`, carrying their animation spec. */
+    val anims: Map<String, AnimSpec> = emptyMap(),
 ) : WValue {
     override val typeName get() = "node"
     override fun toString() = "WNode($type, $args, $children)"
@@ -165,37 +180,45 @@ class Scope(val vars: Map<String, WValue>, val parent: Scope?, val isFnBoundary:
 
 // ---- truthiness, equality, ordering (03 §3) ----------------------------------------------------
 
-fun WValue.truthy(): Boolean = when (this) {
+fun WValue.truthy(): Boolean = when (val u = unwrapAnim()) {
     WNull -> false
-    is WBool -> v
-    is WNum -> v != 0.0
-    is WStr -> v.isNotEmpty()
-    is WList -> items.isNotEmpty()
-    is WRec -> fields.isNotEmpty()
-    is WDur -> ms != 0L
+    is WBool -> u.v
+    is WNum -> u.v != 0.0
+    is WStr -> u.v.isNotEmpty()
+    is WList -> u.items.isNotEmpty()
+    is WRec -> u.fields.isNotEmpty()
+    is WDur -> u.ms != 0L
     else -> true
 }
 
 /** 03 §3.2. */
-fun weaveEquals(a: WValue, b: WValue): Boolean = when {
-    a is WSym && b is WStr -> a.name == b.v
-    a is WStr && b is WSym -> a.v == b.name
-    a is WList && b is WList -> a.items.size == b.items.size && a.items.indices.all { weaveEquals(a.items[it], b.items[it]) }
-    a is WRec && b is WRec -> a.fields.keys == b.fields.keys && a.fields.all { (k, v) -> weaveEquals(v, b.fields[k]!!) }
-    else -> a == b
+fun weaveEquals(a0: WValue, b0: WValue): Boolean {
+    val a = a0.unwrapAnim()
+    val b = b0.unwrapAnim()
+    return when {
+        a is WSym && b is WStr -> a.name == b.v
+        a is WStr && b is WSym -> a.v == b.name
+        a is WList && b is WList -> a.items.size == b.items.size && a.items.indices.all { weaveEquals(a.items[it], b.items[it]) }
+        a is WRec && b is WRec -> a.fields.keys == b.fields.keys && a.fields.all { (k, v) -> weaveEquals(v, b.fields[k]!!) }
+        else -> a == b
+    }
 }
 
 /** 03 §3.3. Returns null when the pair is not comparable. */
-fun weaveCompare(a: WValue, b: WValue): Int? = when {
-    a is WNum && b is WNum -> a.v.compareTo(b.v)
-    a is WStr && b is WStr -> compareCodePoints(a.v, b.v)
-    a is WSym && b is WSym -> compareCodePoints(a.name, b.name)
-    a is WDur && b is WDur -> a.ms.compareTo(b.ms)
-    a is WDate && b is WDate -> a.v.compareTo(b.v)
-    a is WTime && b is WTime -> a.v.compareTo(b.v)
-    a is WDateTime && b is WDateTime -> a.v.compareTo(b.v)
-    a is WBool && b is WBool -> a.v.compareTo(b.v)
-    else -> null
+fun weaveCompare(a0: WValue, b0: WValue): Int? {
+    val a = a0.unwrapAnim()
+    val b = b0.unwrapAnim()
+    return when {
+        a is WNum && b is WNum -> a.v.compareTo(b.v)
+        a is WStr && b is WStr -> compareCodePoints(a.v, b.v)
+        a is WSym && b is WSym -> compareCodePoints(a.name, b.name)
+        a is WDur && b is WDur -> a.ms.compareTo(b.ms)
+        a is WDate && b is WDate -> a.v.compareTo(b.v)
+        a is WTime && b is WTime -> a.v.compareTo(b.v)
+        a is WDateTime && b is WDateTime -> a.v.compareTo(b.v)
+        a is WBool && b is WBool -> a.v.compareTo(b.v)
+        else -> null
+    }
 }
 
 private fun compareCodePoints(a: String, b: String): Int {

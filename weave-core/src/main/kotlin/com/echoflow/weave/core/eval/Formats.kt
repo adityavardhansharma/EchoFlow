@@ -86,6 +86,7 @@ class Formatter(
         is WAction -> "!" + v.kind
         is WFn -> "fn"
         is WImage -> ""
+        is WAnimated -> auto(v.target)
     }
 
     fun autoNum(x: Double): String =
