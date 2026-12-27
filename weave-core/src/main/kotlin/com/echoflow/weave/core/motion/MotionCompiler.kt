@@ -33,6 +33,9 @@ object MotionCompiler {
             n.type in ADVANCED_MARKS ||
                 (n.args["trail"] as? WNum)?.v?.let { it > 0.0 } == true ||
                 (n.args["trim"] as? WNum)?.v?.let { it < 1.0 } == true ||
+                (n.args["opacity"] as? WNum)?.v?.let { it < 1.0 } == true ||
+                (n.args["scale"] as? WNum)?.v?.let { it != 1.0 } == true ||
+                (n.type != "group" && (n.args["rotate"] as? WNum)?.v?.let { it != 0.0 } == true) ||
                 hasAdv(n.children)
         }
         return hasAdv(canvas.children)

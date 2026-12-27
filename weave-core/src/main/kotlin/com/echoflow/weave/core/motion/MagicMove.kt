@@ -281,6 +281,15 @@ object MagicMove {
             scale = lerp(a.scale, b.scale, e).coerceAtLeast(0.01),
             rotate = lerp(a.rotate, b.rotate, e),
         )
+        a is ImageMark && b is ImageMark -> b.copy(
+            x = lerp(a.x, b.x, e),
+            y = lerp(a.y, b.y, e),
+            w = lerp(a.w, b.w, e).coerceAtLeast(0.5),
+            h = lerp(a.h, b.h, e).coerceAtLeast(0.5),
+            opacity = lerp(a.opacity, b.opacity, clampT).coerceIn(0.0, 1.0),
+            scale = lerp(a.scale, b.scale, e).coerceAtLeast(0.01),
+            rotate = lerp(a.rotate, b.rotate, e),
+        )
         a is GroupMark && b is GroupMark -> b.copy(
             tx = lerp(a.tx, b.tx, e),
             ty = lerp(a.ty, b.ty, e),

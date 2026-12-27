@@ -92,6 +92,26 @@ data class CircleMark(
     override fun bounds() = Bounds(x - r * scale, y - r * scale, x + r * scale, y + r * scale)
 }
 
+private fun transformedRectBounds(x: Double, y: Double, w: Double, h: Double, scale: Double, rotateDeg: Double): Bounds {
+    if (scale == 1.0 && rotateDeg == 0.0) return Bounds(x, y, x + w, y + h)
+    val cx = x + w * 0.5
+    val cy = y + h * 0.5
+    val hw = w * 0.5 * kotlin.math.abs(scale)
+    val hh = h * 0.5 * kotlin.math.abs(scale)
+    val rad = Math.toRadians(rotateDeg)
+    val cosA = kotlin.math.cos(rad)
+    val sinA = kotlin.math.sin(rad)
+    val corners = listOf(-hw to -hh, hw to -hh, hw to hh, -hw to hh).map { (dx, dy) ->
+        Vec2(cx + dx * cosA - dy * sinA, cy + dx * sinA + dy * cosA)
+    }
+    return Bounds(
+        corners.minOf { it.x },
+        corners.minOf { it.y },
+        corners.maxOf { it.x },
+        corners.maxOf { it.y },
+    )
+}
+
 data class RectMark(
     override val id: String?,
     val x: Double,
@@ -106,7 +126,7 @@ data class RectMark(
     override val scale: Double = 1.0,
     override val rotate: Double = 0.0,
 ) : MotionMark {
-    override fun bounds() = Bounds(x, y, x + w, y + h)
+    override fun bounds() = transformedRectBounds(x, y, w, h, scale, rotate)
 }
 
 data class BoxMark(
@@ -123,7 +143,7 @@ data class BoxMark(
     override val scale: Double = 1.0,
     override val rotate: Double = 0.0,
 ) : MotionMark {
-    override fun bounds() = Bounds(x, y, x + w, y + h)
+    override fun bounds() = transformedRectBounds(x, y, w, h, scale, rotate)
 }
 
 data class LineMark(

@@ -25,12 +25,41 @@ data class HandleUpdate(
  */
 class MotionHandlesController {
 
+    private data class GroupXform(
+        val tx: Double,
+        val ty: Double,
+        val ox: Double,
+        val oy: Double,
+        val scale: Double,
+        val rotateDeg: Double,
+    ) {
+        fun forward(p: Vec2): Vec2 {
+            val dx = (p.x - ox) * scale
+            val dy = (p.y - oy) * scale
+            val rad = Math.toRadians(rotateDeg)
+            val rx = dx * cos(rad) - dy * sin(rad)
+            val ry = dx * sin(rad) + dy * cos(rad)
+            return Vec2(ox + rx + tx, oy + ry + ty)
+        }
+
+        fun inverse(p: Vec2): Vec2 {
+            val dx = p.x - tx - ox
+            val dy = p.y - ty - oy
+            val rad = Math.toRadians(-rotateDeg)
+            val rx = dx * cos(rad) - dy * sin(rad)
+            val ry = dx * sin(rad) + dy * cos(rad)
+            val invScale = if (kotlin.math.abs(scale) > 1e-6) 1.0 / scale else 1.0
+            return Vec2(ox + rx * invScale, oy + ry * invScale)
+        }
+    }
+
     private data class TrackedHandle(
         val id: String,
         var pos: Vec2,
         var scalar: Double,
         var lastSnapBucket: Long? = null,
         var pauseAutoSpinSec: Double = 0.0,
+        var parentChain: List<GroupXform> = emptyList(),
     )
 
     private val tracked = LinkedHashMap<String, TrackedHandle>()
@@ -49,7 +78,7 @@ class MotionHandlesController {
     /** Syncs tracked handle entries with the compiled marks, preserving active drag & autoSpin state. */
     fun sync(marks: List<MotionMark>, view: ViewBox) {
         val seen = HashSet<String>()
-        for (m in collectHandles(marks)) {
+        for ((m, chain) in collectHandlesWithChain(marks)) {
             seen += m.id
             val existing = tracked[m.id]
             if (existing == null) {
@@ -59,24 +88,36 @@ class MotionHandlesController {
                     pos = Vec2(m.x, m.y),
                     scalar = initScalar,
                     lastSnapBucket = m.snap?.let { round(initScalar / it).toLong() },
+                    parentChain = chain,
                 )
-            } else if (activeHandleId != m.id && m.autoSpin == 0.0) {
-                // Allow state-driven updates when not actively dragging or auto-spinning
-                existing.pos = Vec2(m.x, m.y)
+            } else {
+                existing.parentChain = chain
+                if (activeHandleId != m.id && m.autoSpin == 0.0) {
+                    // Allow state-driven updates when not actively dragging or auto-spinning
+                    existing.pos = Vec2(m.x, m.y)
+                }
             }
         }
         tracked.keys.retainAll(seen)
         if (activeHandleId != null && activeHandleId !in tracked) activeHandleId = null
     }
 
-    /** Hit-tests all handles using a generous mobile-friendly touch radius (in view units). */
+    private fun toWorld(localPos: Vec2, chain: List<GroupXform>): Vec2 =
+        chain.foldRight(localPos) { xf, acc -> xf.forward(acc) }
+
+    private fun toLocal(worldPos: Vec2, chain: List<GroupXform>): Vec2 =
+        chain.fold(worldPos) { acc, xf -> xf.inverse(acc) }
+
+    /** Hit-tests all handles in view coordinates (accounting for parent [GroupMark] transforms). */
     fun hitTest(viewPos: Vec2, marks: List<MotionMark>, minHitRadius: Double = 8.0): HandleMark? {
         var best: HandleMark? = null
         var bestDist = Double.POSITIVE_INFINITY
-        for (h in collectHandles(marks)) {
-            val pos = tracked[h.id]?.pos ?: Vec2(h.x, h.y)
-            val d = hypot(viewPos.x - pos.x, viewPos.y - pos.y)
-            val rad = max(h.r * 1.8, minHitRadius)
+        for ((h, chain) in collectHandlesWithChain(marks)) {
+            val localPos = tracked[h.id]?.pos ?: Vec2(h.x, h.y)
+            val worldPos = toWorld(localPos, chain)
+            val d = hypot(viewPos.x - worldPos.x, viewPos.y - worldPos.y)
+            val scaleFactor = chain.fold(1.0) { acc, xf -> acc * kotlin.math.abs(xf.scale) }.coerceAtLeast(0.1)
+            val rad = max(h.r * scaleFactor * 1.8, minHitRadius)
             if (d <= rad && d < bestDist) {
                 best = h
                 bestDist = d
@@ -91,14 +132,15 @@ class MotionHandlesController {
         return dragTo(handle, viewPos, view)
     }
 
-    /** Updates the actively dragged handle to [viewPos], applying constraints and magnetic snap. */
+    /** Updates the actively dragged handle to [viewPos], applying inverse group transform, constraints, and magnetic snap. */
     fun dragTo(handle: HandleMark, viewPos: Vec2, view: ViewBox): HandleUpdate {
         val t = tracked.getOrPut(handle.id) {
             TrackedHandle(handle.id, Vec2(handle.x, handle.y), initialScalar(handle, view))
         }
         t.pauseAutoSpinSec = 1.25
 
-        val (constrainedPos, rawScalar) = constrain(handle, viewPos, view)
+        val localViewPos = toLocal(viewPos, t.parentChain)
+        val (constrainedPos, rawScalar) = constrain(handle, localViewPos, view)
         var finalPos = constrainedPos
         var finalScalar = rawScalar
         var haptic = false
@@ -171,18 +213,21 @@ class MotionHandlesController {
         }
     }
 
-    private fun collectHandles(marks: List<MotionMark>): List<HandleMark> {
-        val out = ArrayList<HandleMark>()
-        fun walk(list: List<MotionMark>) {
+    private fun collectHandles(marks: List<MotionMark>): List<HandleMark> =
+        collectHandlesWithChain(marks).map { it.first }
+
+    private fun collectHandlesWithChain(marks: List<MotionMark>): List<Pair<HandleMark, List<GroupXform>>> {
+        val out = ArrayList<Pair<HandleMark, List<GroupXform>>>()
+        fun walk(list: List<MotionMark>, chain: List<GroupXform>) {
             for (m in list) {
                 when (m) {
-                    is HandleMark -> out += m
-                    is GroupMark -> walk(m.children)
+                    is HandleMark -> out += m to chain
+                    is GroupMark -> walk(m.children, chain + GroupXform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate))
                     else -> Unit
                 }
             }
         }
-        walk(marks)
+        walk(marks, emptyList())
         return out
     }
 
