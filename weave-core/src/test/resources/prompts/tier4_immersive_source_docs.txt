@@ -94,7 +94,9 @@ text: str fmt upper lower split join replace contains slice isEmail
 dates: now() today() date("2026-12-01") addDays addMonths diffDays weekday
 finance (rates are fractions: 8.5% = 0.085): pmt(rate, n, pv) emi(principal, annualRate, years) amortize(principal, annualRate, years) -> [{year, principal, interest, balance}] compound irr npv
 units: convert(value, "km", "mi") bmi
-helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?) lazy query pending loading spring tween loop stagger
+helpers: if(c, a, b) when(c, node) col(header, value) axis(title?, format?)
+motion: wave(t, freq?, amp?, phase?) orbit(cx, cy, rx, ry, angle) pingpong(a, b, t, period?) noise(x, y?) ease(t, kind?)
+layout: rowLayout(n, x?, y?, w?, gap?) gridLayout(n, cols?, x?, y?, w?, h?, gap?) ringLayout(n, cx?, cy?, r?, startDeg?) treeLayout(levels, x?, y?, w?, h?) lazy query pending loading spring tween loop stagger
 
 ### Actions
 local: !set($x, v) !inc($x, by: 1) !dec($x) !toggle($b) !reset($x) !push($list, item) !remove($list, i) !patch($rec, {k: v}) !undo !if(c, a, b) !open(name) !close !go(name, i)

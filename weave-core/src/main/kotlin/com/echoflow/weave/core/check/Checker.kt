@@ -11,6 +11,7 @@ import com.echoflow.weave.core.eval.WDur
 import com.echoflow.weave.core.eval.WNull
 import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WStr
+import com.echoflow.weave.core.eval.WSym
 import com.echoflow.weave.core.parse.AutoFix
 import com.echoflow.weave.core.parse.BinaryOp
 import com.echoflow.weave.core.parse.Binding
@@ -156,7 +157,7 @@ class Checker(
         is RecLit -> e.copy(fields = e.fields.map { (k, v) -> k to expr(v, ctx.copy(tokenSlot = false, marksOf = null)) })
         is Lambda -> {
             for (p in e.params) if (p in RESERVED && p !in PARAM_OK) diags += Diag.reserved(e.span, p, stmtName)
-            e.copy(body = expr(e.body, ctx.copy(locals = ctx.locals + e.params, tokenSlot = false, marksOf = null)))
+            e.copy(body = expr(e.body, ctx.copy(locals = ctx.locals + e.params, tokenSlot = false)))
         }
         is HexLit -> {
             diags += Diag.badType(e.span, stmtName ?: "value", "value", "a colour role", e.hex, stmtName)
@@ -179,8 +180,9 @@ class Checker(
         val n = e.name
         if (n in ctx.locals || n in ctx.eventVars || n in bindings || n in functions || n in CONSTANTS) return e
         if (n in deleted) { diags += Diag.missingRef(e.span, n, stmtName); return Lit(WNull, e.span) }
+        if (ctx.tokenSlot) return Lit(WSym(n), e.span)
         if (full.function(n) != null) return e // a built-in used as a value (`map(xs, abs)`)
-        if (!ctx.tokenSlot) diags += Diag.unresolved(e.span, n, stmtName)
+        diags += Diag.unresolved(e.span, n, stmtName)
         return e
     }
 
@@ -224,7 +226,8 @@ class Checker(
     }
 
     private fun function(c: Call, ctx: Ctx, local: Boolean): Expr {
-        val argCtx = ctx.copy(tokenSlot = false, marksOf = null)
+        val preserveMarks = c.callee == "map"
+        val argCtx = ctx.copy(tokenSlot = false, marksOf = if (preserveMarks) ctx.marksOf else null)
         if (local) return c.copy(leads = c.leads.map { expr(it, argCtx) }, named = c.named.map { (k, v) -> k to expr(v, argCtx) })
         val spec = catalog.function(c.callee)
         if (spec == null && streaming && full.function(c.callee) == null) {
@@ -557,7 +560,7 @@ class Checker(
         /** Reserved names a `fn` or lambda may still use as a parameter (02 §2.3, spec 1.3). */
         val PARAM_OK = setOf("item", "index")
         val FORMAT_PARAMS = setOf("format", "deltaFormat")
-        val TOKEN_HELPERS = setOf("col", "axis", "aspect", "weight", "spring", "tween", "loop", "fmt")
+        val TOKEN_HELPERS = setOf("col", "axis", "aspect", "weight", "spring", "tween", "loop", "fmt", "ease")
         /** Functions that take any named argument: `lazy(prompt, …context)` (03 §9.3). */
         val OPEN_NAMED = setOf("lazy")
     }

@@ -114,9 +114,9 @@ internal object CatalogExtras {
         comp("Heatmap", "data: list<rec>, x: field, y: field, value: field, h: height = m", 1, 1, 2, "heatmap", "Charts", placeholder = PlaceholderKind.CHART),
         comp("Waterfall", "data: list<rec>, x: field, y: field, h: height = m", 1, 1, 2, "running-total bars", "Charts", placeholder = PlaceholderKind.CHART),
 
-        // ---- canvas (04 §13)
-        comp("Canvas", "view: list = [0, 0, 100, 60], h: height = l, fit: contain|cover = contain, onTap?: fn(p) → action, onDrag?: fn(p) → action, onDragEnd?: fn(p) → action, onPinch?: fn(s) → action, label: str = \"Drawing\"", 0, 2, 3,
-            "free drawing with marks in view units", "Visual", ChildrenSpec.Marks("Canvas"), placeholder = PlaceholderKind.CHART),
+        // ---- canvas (04 §13) — unified drawing, continuous motion, physics, finger handles & beat explainers
+        comp("Canvas", "view: list = [0, 0, 100, 60], h: height = l, fit: contain|cover = contain, playing?: bool, controls?: bool, captions: bool = true, physics: bool = false, gravity: num = 0, interactiveCamera: bool = false, loop: bool = true, onTap?: fn(p) → action, onDrag?: fn(p) → action, onDragEnd?: fn(p) → action, onPinch?: fn(s) → action, label: str = \"Drawing\"", 0, 2, 3,
+            "interactive canvas for drawings, live motion, physics, handles, and beat explainers", "Visual", ChildrenSpec.Marks("Canvas"), placeholder = PlaceholderKind.CHART),
 
         // ---- visual (04 §14)
         comp("Gradient", "tones: list = [primaryContainer, tertiaryContainer], angle: num = 135, h?: height, shape: shape = m", 0, 1, 2, "gradient background", "Visual", ChildrenSpec.Any, placeholder = PlaceholderKind.NONE),
@@ -139,7 +139,7 @@ internal object CatalogExtras {
     private fun mark(name: String, sig: String, doc: String, phase: Int, container: Set<String>): MarkSpec {
         val all = Sig.params(sig)
         val leads = all.takeWhile { it.required }
-        return MarkSpec(name, container, leads, all.drop(leads.size), acceptsChildren = name == "group", tier = if ("Canvas" in container) 2 else 1, phase = phase, doc = doc)
+        return MarkSpec(name, container, leads, all.drop(leads.size), acceptsChildren = name == "group" || name == "beat", tier = if ("Canvas" in container) 2 else 1, phase = phase, doc = doc)
     }
 
     private val CANVAS = setOf("Canvas")
@@ -148,14 +148,31 @@ internal object CatalogExtras {
         mark("range", "x: field, lo: field, hi: field, tone?: tone", "vertical range with caps", 2, setOf("Chart")),
         mark("cell", "x: field, y: field, value: field, tone?: tone", "heatmap cell", 2, setOf("Chart")),
         mark("link", "from: field, to: field, value: field", "sankey link", 2, setOf("Chart")),
-        mark("circle", "x: num, y: num, r: num, fill?: color, stroke?: color, width?: num, onTap?: action, key?: any", "circle", 3, CANVAS),
-        mark("rect", "x: num, y: num, w: num, h: num, fill?: color, stroke?: color, width?: num, radius: num = 0, onTap?: action, key?: any", "rectangle", 3, CANVAS),
-        mark("line", "x1: num, y1: num, x2: num, y2: num, stroke: color = onSurface, width: any = s, dashed: bool = false, cap: round|butt = round, onTap?: action, key?: any", "line segment", 3, CANVAS),
-        mark("path", "d: str, fill?: color, stroke?: color, width?: num, onTap?: action, key?: any", "SVG path", 3, CANVAS),
-        mark("poly", "points: list, fill?: color, stroke?: color, width?: num, closed: bool = true, onTap?: action, key?: any", "polygon or polyline", 3, CANVAS),
-        mark("label", "x: num, y: num, content: any, style: token<text> = labelMedium, tone?: tone, color?: color, anchor: start|middle|end = middle, onTap?: action, key?: any", "text", 3, CANVAS),
-        mark("icon", "x: num, y: num, name: icon, size: s|m|l = m, tone?: tone, onTap?: action, key?: any", "icon", 3, CANVAS),
-        mark("image", "x: num, y: num, w: num, h: num, src: str, onTap?: action, key?: any", "image", 3, CANVAS),
-        mark("group", "translate?: list, rotate?: num, scale?: num, origin?: list, opacity?: num, onTap?: action, key?: any", "transformed group", 3, CANVAS),
+        mark("circle", "x: num, y: num, r: num, fill?: color, stroke?: color, width?: num, opacity: num = 1, scale: num = 1, trim: num = 1, trail: num = 0, id?: any, onTap?: action, key?: any", "circle", 3, CANVAS),
+        mark("rect", "x: num, y: num, w: num, h: num, fill?: color, stroke?: color, width?: num, radius: num = 0, opacity: num = 1, scale: num = 1, rotate: num = 0, id?: any, onTap?: action, key?: any", "rectangle", 3, CANVAS),
+        mark("line", "x1: num, y1: num, x2: num, y2: num, stroke: color = onSurface, width: any = s, dashed: bool = false, cap: round|butt = round, trim: num = 1, opacity: num = 1, id?: any, onTap?: action, key?: any", "line segment", 3, CANVAS),
+        mark("path", "d: str, fill?: color, stroke?: color, width?: num, trim: num = 1, opacity: num = 1, id?: any, onTap?: action, key?: any", "SVG path", 3, CANVAS),
+        mark("poly", "points: list, fill?: color, stroke?: color, width?: num, closed: bool = true, opacity: num = 1, id?: any, onTap?: action, key?: any", "polygon or polyline", 3, CANVAS),
+        mark("label", "x: num, y: num, content: any, style: token<text> = labelMedium, tone?: tone, color?: color, anchor: start|middle|end = middle, opacity: num = 1, id?: any, onTap?: action, key?: any", "text", 3, CANVAS),
+        mark("icon", "x: num, y: num, name: icon, size: s|m|l = m, tone?: tone, opacity: num = 1, id?: any, onTap?: action, key?: any", "icon", 3, CANVAS),
+        mark("image", "x: num, y: num, w: num, h: num, src: str, opacity: num = 1, id?: any, onTap?: action, key?: any", "image", 3, CANVAS),
+        mark("group", "translate?: list, rotate?: num, scale?: num, origin?: list, opacity?: num, id?: any, onTap?: action, key?: any", "transformed group", 3, CANVAS),
+        // ---- unified motion, storytelling & physics marks inside Canvas
+        mark("beat", "caption: str, dur: dur = 1600ms, ease: linear|easeOut|easeInOut|spring = spring", "choreographed explainer beat with Magic Move", 3, CANVAS),
+        mark("box", "x: num, y: num, w: num, h: num, label?: str, sublabel?: str, tone: tone = neutral, radius: num = 3, opacity: num = 1, scale: num = 1, rotate: num = 0, id?: any, onTap?: action, key?: any", "auto-fitted labelled node box", 3, CANVAS),
+        mark("arrow", "x1: num, y1: num, x2: num, y2: num, curve: num = 0, stroke: color = primary, width: any = m, dashed: bool = false, trim: num = 1, label?: str, opacity: num = 1, id?: any", "directed arrow with optional curve and stroke draw", 3, CANVAS),
+        mark("connect", "from: str, to: str, curve: num = 0, arrow: bool = true, flow: bool = false, stroke: color = primary, width: any = m, dashed: bool = false, trim: num = 1, label?: str, opacity: num = 1, id?: any", "auto-anchored edge connector between two marked ids", 3, CANVAS),
+        mark("axes", "x?: list, y?: list, origin?: list, grid: bool = true, ticks: num = 4, tone: tone = muted, xLabel?: str, yLabel?: str", "coordinate axes with optional grid", 3, CANVAS),
+        mark("plot", "fn: fn, domain: list, stroke: color = primary, width: any = m, trim: num = 1, samples: num = 48, fill?: color, opacity: num = 1, id?: any", "animated mathematical curve plot", 3, CANVAS),
+        mark("bracket", "from: str, to: str, label?: str, side: top|bottom|left|right = bottom, tone: tone = secondary, id?: any", "annotated span bracket across two ids", 3, CANVAS),
+        mark("pointer", "to: str, label?: str, side: top|bottom|left|right = top, tone: tone = primary, id?: any", "callout pointer arrow targeting an id", 3, CANVAS),
+        mark("spotlight", "target: str, pad: num = 3, tone: tone = primary, pulse: bool = true", "animated highlight ring around a target id", 3, CANVAS),
+        mark("camera", "focus?: list, center?: list, zoom: num = 1, pad: num = 8", "smooth viewport camera pan and zoom", 3, CANVAS),
+        mark("handle", "id: str, value?: place, x: num = 50, y: num = 30, constraint: box|line|orbit|path = box, bounds?: list, snap?: num, autoSpin: num = 0, r: num = 4, tone: tone = primary, label?: str, haptic: bool = true", "finger-draggable interactive handle", 3, CANVAS),
+        mark("body", "id: str, x: num, y: num, r: num = 5, vx: num = 0, vy: num = 0, mass: num = 1, bounce: num = 0.82, fixed: bool = false, fill: color = primary, label?: str, trail: num = 0", "2D flingable physics body with wall bounce", 3, CANVAS),
+        mark("springLink", "from: str, to: str, rest: num = 20, stiffness: num = 120, damping: num = 8, stroke: color = secondary, width: any = s", "spring connecting two physics bodies", 3, CANVAS),
+        mark("flow", "from?: str, to?: str, path?: str, count: num = 4, speed: num = 0.6, r: num = 1.6, tone: tone = primary", "animated pulses flowing along a connector or path", 3, CANVAS),
+        mark("particles", "x: num, y: num, rate: num = 16, spread: num = 360, speed: num = 18, gravity: num = 20, life: num = 1.2, tone: tone = primary, r: num = 1.5, id?: any", "seeded continuous particle emitter", 3, CANVAS),
+        mark("field", "x: num = 50, y: num = 30, mode: attract|repel|swirl = swirl, strength: num = 40, radius: num = 35, touch: bool = true", "touch-reactive force field affecting bodies and particles", 3, CANVAS),
     )
 }
