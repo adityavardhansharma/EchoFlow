@@ -261,34 +261,37 @@ object WeaveStudioTemplates {
                 ${'$'}flipped = false
                 ${'$'}mastered = 1
                 ${'$'}topic = "Quantum Computing"
+                ${'$'}deepIdx = -1
                 ${'$'}deep = {value: "", text: "", loading: false, error: null}
                 cards = [
                   {q: "What is superposition?", a: "A qubit exists in a linear combination of |0⟩ and |1⟩ until measured."},
                   {q: "What is entanglement?", a: "Two qubits share a joint quantum state so measuring one instantly determines the other."},
                   {q: "Why does Grover's algorithm matter?", a: "It searches an unsorted N-item database in O(√N) queries instead of O(N)."}
                 ]
-                cur = cards[${'$'}idx % len(cards)]
+                curIdx = ${'$'}idx % len(cards)
+                cur = cards[curIdx]
+                deepMatches = ${'$'}deepIdx == curIdx
                 root = Card(gap: s) [
-                  Title("AI Study Deck", subtitle: "{${'$'}topic} • Card {(${'$'}idx % len(cards)) + 1}/{len(cards)}"),
+                  Title("AI Study Deck", subtitle: "{${'$'}topic} • Card {curIdx + 1}/{len(cards)}"),
                   Card(gap: xs) [
                     Text(${'$'}flipped ? "ANSWER" : "QUESTION", tone: primary),
                     Text(${'$'}flipped ? cur.a : cur.q),
                     Row(gap: s) [
                       Button(${'$'}flipped ? "Show Question" : "Flip Card", tone: primary, onTap: !toggle(${'$'}flipped)),
-                      Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !reset(${'$'}deep)]),
-                      Button("Mastered", onTap: [!inc(${'$'}mastered, by: 1, max: 30), !inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !reset(${'$'}deep)])
+                      Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !set(${'$'}deepIdx, -1), !reset(${'$'}deep)]),
+                      Button("Mastered", onTap: [!inc(${'$'}mastered, by: 1, max: 30), !inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !set(${'$'}deepIdx, -1), !reset(${'$'}deep)])
                     ]
                   ],
                   Row(gap: s) [
-                    Button("Explain deeper (AI)", tone: secondary, onTap: !ai("Give a crisp 2-sentence intuition + everyday analogy for: {cur.q}", into: ${'$'}deep, stream: true)),
+                    Button("Explain deeper (AI)", tone: secondary, onTap: [!set(${'$'}deepIdx, curIdx), !ai("Give a crisp 2-sentence intuition + everyday analogy for: {cur.q}", into: ${'$'}deep, stream: true)]),
                     Metric("Mastered", ${'$'}mastered, tone: positive)
                   ],
-                  when(${'$'}deep.loading, Text("Thinking…", tone: muted)),
-                  when(${'$'}deep.error != null, Card(gap: xs) [
+                  when(deepMatches and ${'$'}deep.loading, Text("Thinking…", tone: muted)),
+                  when(deepMatches and ${'$'}deep.error != null, Card(gap: xs) [
                     Text("AI explanation unavailable", tone: error),
                     Text(${'$'}deep.error, tone: error)
                   ]),
-                  when(${'$'}deep.text != "", Card(gap: xs) [
+                  when(deepMatches and ${'$'}deep.text != "", Card(gap: xs) [
                     Text(${'$'}deep.text)
                   ])
                 ]

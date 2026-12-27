@@ -606,7 +606,7 @@ fun MotionCanvas(
                                     zoom = state.camera.effectiveZoom(),
                                 )
                                 scope.launch {
-                                    MotionCardExporter.shareStudioCard(
+                                    val ok = MotionCardExporter.shareStudioCard(
                                         context = context,
                                         scene = state.scene,
                                         title = title,
@@ -616,7 +616,9 @@ fun MotionCanvas(
                                         palette = palette,
                                         liveMarks = snap.marks,
                                         liveCamera = liveCamera,
+                                        liveSnapshot = snap,
                                     )
+                                    if (!ok) ctx.controller.flashChip("Couldn't share visual card")
                                 }
                             },
                     ) {

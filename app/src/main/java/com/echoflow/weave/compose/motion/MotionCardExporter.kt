@@ -53,6 +53,7 @@ object MotionCardExporter {
         heightPx: Int = 780,
         liveMarks: List<com.echoflow.weave.core.motion.MotionMark>? = null,
         liveCamera: com.echoflow.weave.core.motion.CameraTarget? = null,
+        liveSnapshot: MotionRenderSnapshot? = null,
     ): Bitmap {
         val w = widthPx.coerceIn(480, 1600)
         val h = heightPx.coerceIn(360, 1400)
@@ -134,10 +135,11 @@ object MotionCardExporter {
 
         val stageW = stageRect.width().toInt().coerceAtLeast(120)
         val stageH = stageRect.height().toInt().coerceAtLeast(120)
-        val effectiveScene = if (!liveMarks.isNullOrEmpty() || liveCamera != null) {
+        val effectiveMarks = liveSnapshot?.marks ?: liveMarks
+        val effectiveScene = if (!effectiveMarks.isNullOrEmpty() || liveCamera != null) {
             scene.copy(
-                marks = liveMarks ?: scene.marks,
-                beats = if (!liveMarks.isNullOrEmpty()) emptyList() else scene.beats,
+                marks = effectiveMarks ?: scene.marks,
+                beats = if (!effectiveMarks.isNullOrEmpty()) emptyList() else scene.beats,
                 camera = liveCamera ?: scene.camera,
             )
         } else scene
@@ -145,9 +147,10 @@ object MotionCardExporter {
             scene = effectiveScene,
             widthPx = stageW,
             heightPx = stageH,
-            timeMs = if (!liveMarks.isNullOrEmpty()) 0L else timeMs,
+            timeMs = if (!effectiveMarks.isNullOrEmpty()) 0L else timeMs,
             palette = palette,
             reducedMotion = true,
+            liveSnapshot = liveSnapshot,
         )
         val stageCorner = w * 0.02f
         val stageBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -197,6 +200,7 @@ object MotionCardExporter {
         palette: MotionBitmapPalette,
         liveMarks: List<com.echoflow.weave.core.motion.MotionMark>? = null,
         liveCamera: com.echoflow.weave.core.motion.CameraTarget? = null,
+        liveSnapshot: MotionRenderSnapshot? = null,
     ): Boolean {
         val file = withContext(Dispatchers.Default) {
             runCatching {
@@ -209,6 +213,7 @@ object MotionCardExporter {
                     palette = palette,
                     liveMarks = liveMarks,
                     liveCamera = liveCamera,
+                    liveSnapshot = liveSnapshot,
                 )
                 val dir = File(context.cacheDir, "shared_docs").apply { mkdirs() }
                 // Prune oldest share cards so cache remains bounded
