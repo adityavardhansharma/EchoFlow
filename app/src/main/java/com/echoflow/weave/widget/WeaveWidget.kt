@@ -279,7 +279,7 @@ class WeaveWidget : GlanceAppWidget() {
 }
 
 @Composable
-private fun WidgetContent(m: WidgetModel) {
+internal fun WidgetContent(m: WidgetModel) {
     val context = LocalContext.current
     val size = LocalSize.current
     val sizeClass = WidgetSizeClass.forDp(size.width.value, size.height.value)
@@ -313,7 +313,7 @@ private fun WidgetContent(m: WidgetModel) {
             ) {
                 when (m.status) {
                     WidgetModel.Status.EMPTY -> StatusView("Open EchoFlow and pin any app or dashboard here.", palette, open)
-                    WidgetModel.Status.REMOVED -> StatusView("This block was removed from EchoFlow.", palette, open)
+                    WidgetModel.Status.REMOVED -> StatusView("This block was removed from Made for you.", palette, open)
                     WidgetModel.Status.BROKEN -> StatusView("${m.title} — tap to open in EchoFlow.", palette, open)
                     WidgetModel.Status.READY -> {
                         val activeTree = variant?.tree ?: m.tree
