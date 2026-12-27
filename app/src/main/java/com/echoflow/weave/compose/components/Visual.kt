@@ -190,11 +190,10 @@ object Visual {
         val time = if (shader == null || reducedMotion || kotlin.math.abs(speed) < 0.01f) {
             0f
         } else {
-            val absSpeed = kotlin.math.abs(speed)
-            val twoPi = 6.2831855f
-            val turns = maxOf(1, kotlin.math.round(10f * absSpeed).toInt())
-            val span = turns * twoPi
-            val cycleMs = ((span / absSpeed) * 1000f).toInt().coerceAtLeast(1_000)
+            val absSpeed = kotlin.math.abs(speed).coerceAtLeast(0.01f)
+            // 20π (10 full 2π turns) is a common repeat period for all AGSL shader harmonics (0.6..1.4)
+            val span = 62.831853f
+            val cycleMs = ((span / absSpeed) * 1000.0).toInt().coerceAtLeast(1_000)
             val sign = if (speed >= 0f) 1f else -1f
             val inf = rememberInfiniteTransition(label = "weave-shader-time")
             inf.animateFloat(
