@@ -588,7 +588,7 @@ fun MotionCanvas(
                         }
                     }
                 }
-                if (compiled.hasBeats || compiled.physics || compiled.interactiveCamera) {
+                if (compiled.hasBeats || compiled.physics || compiled.interactiveCamera || compiled.hasContinuousMotion) {
                     Surface(
                         shape = CircleShape,
                         color = scheme.surfaceContainerHigh.copy(alpha = 0.85f),
