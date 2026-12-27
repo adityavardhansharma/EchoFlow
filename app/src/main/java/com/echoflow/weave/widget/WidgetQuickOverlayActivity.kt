@@ -443,17 +443,19 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
                     ?: return@withContext "No editable state bound on this widget."
 
                 val kindWord = when (val k = node?.args?.get("kind")) { is WSym -> k.name; is WStr -> k.v; else -> null }
+                val maxLen = (node?.args?.get("maxLen") as? WNum)?.v?.toInt()?.takeIf { it > 0 }
+                val boundedText = if (maxLen != null) textValue.take(maxLen) else textValue
                 val wVal = when {
                     imageUri != null && node?.type == "PhotoPick" -> WImage(imageUri, 0, 0)
                     node?.type == "TextField" && kindWord == "number" -> {
-                        if (textValue.isBlank()) WNull
+                        if (boundedText.isBlank()) WNull
                         else {
-                            val parsed = Coercion.parseNumber(textValue)
+                            val parsed = Coercion.parseNumber(boundedText)
                                 ?: return@withContext "Please enter a valid number."
                             WNum.of(parsed)
                         }
                     }
-                    else -> WStr(textValue)
+                    else -> WStr(boundedText)
                 }
                 session.input(place, wVal, node?.args?.get("onChange"))
 

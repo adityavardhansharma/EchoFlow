@@ -234,6 +234,7 @@ object WidgetRefresh {
             val anchor = prefs.getLong("anchor:$libraryId", now)
             val last = prefs.getLong("last:$libraryId", anchor).coerceAtLeast(anchor)
             val (program, session) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id)
+            val beforeState = LinkedHashMap(session.state)
             val before = StateCodec.encodeState(program, session.state)
             session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
 
@@ -285,8 +286,17 @@ object WidgetRefresh {
 
             val after = StateCodec.encodeState(program, session.state)
             if (after != before) {
-                dao.updateState(libraryId, after, now)
-                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, after)
+                // Re-read row in case an open Library block was edited while AI ran; merge only keys changed by this refresh
+                val latest = dao.get(libraryId)
+                val finalJson = if (latest != null && latest.stateJson != row.stateJson) {
+                    val merged = LinkedHashMap(StateCodec.decodeState(program, latest.stateJson, session.ctx.formatter))
+                    for ((k, v) in session.state) {
+                        if (beforeState[k] != v) merged[k] = v
+                    }
+                    StateCodec.encodeState(program, merged)
+                } else after
+                dao.updateState(libraryId, finalJson, now)
+                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, finalJson)
             }
             prefs.edit().putLong("last:$libraryId", now).apply()
             after != before
