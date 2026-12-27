@@ -42,10 +42,20 @@ import com.echoflow.weave.compose.WeaveHostLayer
 import com.echoflow.weave.compose.tokens.TokenResolver
 import com.echoflow.weave.runtime.WeaveRuntime
 
-/** "Made for you" (01 §23.5): kept blocks, each running standalone with its saved state. */
+/** "Made for you" (01 §23.5): kept blocks, each running standalone with live AI, tools and saved state. */
 @Composable
 internal fun WeaveLibraryPage(scripts: Boolean, onBack: () -> Unit) {
-    WeaveHostLayer(onSay = {}, scripts = scripts) {
+    val hostContext = LocalContext.current
+    val appAi = remember(hostContext) { com.echoflow.weave.runtime.WeaveAppAi(hostContext) }
+    val hiddenModel = remember(appAi) { appAi.asHiddenModel() }
+    val tools = remember(hostContext) { com.echoflow.weave.runtime.WeaveTools.defaultTools(hostContext) }
+    WeaveHostLayer(
+        onSay = {},
+        hiddenModel = hiddenModel,
+        tools = tools,
+        scripts = scripts,
+        modelTier = { 4 },
+    ) {
         val runtime = LocalWeaveRuntime.current ?: return@WeaveHostLayer
         val rows by remember(runtime) { runtime.observeLibrary() }.collectAsState(initial = emptyList())
         val context = LocalContext.current
