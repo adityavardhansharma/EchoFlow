@@ -158,8 +158,11 @@ fun MotionCanvas(
                         // Throttle autoSpin state writebacks to ~20Hz so reactive text readouts stay crisp without churn
                         if (updates.isNotEmpty() && now - lastAutoWriteNs >= 50_000_000L) {
                             lastAutoWriteNs = now
+                            val beatKey = if (state.scene.hasBeats) state.snapshot().beatIndex else null
                             for (u in updates) {
-                                val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
+                                val place = handlePlaces[beatKey to u.handleId]
+                                    ?: handlePlaces[null to u.handleId]
+                                    ?: u.placeState?.let { Place(it, emptyList()) }
                                 if (place != null) {
                                     ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
                                 }
@@ -260,7 +263,10 @@ fun MotionCanvas(
                                     val u = state.handles.beginDrag(activeHandle, downView, state.scene.view)
                                     state.refreshNow(reducedMotion)
                                     if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
+                                    val beatKey = if (state.scene.hasBeats) snap.beatIndex else null
+                                    val place = handlePlaces[beatKey to u.handleId]
+                                        ?: handlePlaces[null to u.handleId]
+                                        ?: u.placeState?.let { Place(it, emptyList()) }
                                     if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
                                     down.consume()
                                 } else {
@@ -321,7 +327,10 @@ fun MotionCanvas(
                                             val u = state.handles.dragTo(activeHandle, curView, state.scene.view)
                                             state.refreshNow(reducedMotion)
                                             if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                            val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
+                                            val beatKey = if (state.scene.hasBeats) state.snapshot().beatIndex else null
+                                            val place = handlePlaces[beatKey to u.handleId]
+                                                ?: handlePlaces[null to u.handleId]
+                                                ?: u.placeState?.let { Place(it, emptyList()) }
                                             if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
                                             primary.consume()
                                         }
@@ -664,17 +673,25 @@ private fun MotionPlaybackDock(
     }
 }
 
-private fun collectHandlePlaces(root: WNode): Map<String, Place> {
-    val out = LinkedHashMap<String, Place>()
-    fun walk(n: WNode) {
+private fun collectHandlePlaces(root: WNode): Map<Pair<Int?, String>, Place> {
+    val out = LinkedHashMap<Pair<Int?, String>, Place>()
+    var beatIdx = 0
+    fun walk(n: WNode, beat: Int?) {
         if (n.type == "handle") {
             val id = (n.args["id"] as? com.echoflow.weave.core.eval.WStr)?.v ?: "handle"
             val place = n.places["value"] ?: n.places.values.firstOrNull()
-            if (place != null) out[id] = place
+            if (place != null) out[beat to id] = place
         }
-        for (c in n.children) walk(c)
+        for (c in n.children) walk(c, beat)
     }
-    walk(root)
+    for (c in root.children) {
+        if (c.type == "beat") {
+            val b = beatIdx++
+            for (bc in c.children) walk(bc, b)
+        } else {
+            walk(c, null)
+        }
+    }
     return out
 }
 
