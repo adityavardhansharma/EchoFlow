@@ -729,7 +729,7 @@ class WeaveBlockController internal constructor(
             fire(
                 com.echoflow.weave.core.eval.WAction(
                     "reset",
-                    listOf(com.echoflow.weave.core.parse.Expr.StateRef(name, com.echoflow.weave.core.parse.Span.NONE)),
+                    listOf(com.echoflow.weave.core.parse.StateRef(name, com.echoflow.weave.core.parse.Span.NONE)),
                     emptyList(),
                     com.echoflow.weave.core.eval.Scope.EMPTY,
                     com.echoflow.weave.core.parse.Span.NONE,

@@ -222,5 +222,123 @@ object WeaveStudioTemplates {
                 ]
             """.trimIndent(),
         ),
+        WeaveStudioTemplate(
+            id = "studio_tilt_marimba",
+            title = "Tilt Gravity Marimba",
+            subtitle = "Tilt your phone to roll 5 pentatonic synth orbs with haptic chimes",
+            category = "Tilt + Synth",
+            icon = "music_note",
+            defaultWidgetStyle = WidgetStyle.DOT,
+            source = """
+                @weave 1 id: studio_tilt_marimba title: "Tilt Gravity Marimba" icon: music_note widgetStyle: dot
+                ${'$'}g = 95
+                root = Card(gap: s) [
+                  Title("Tilt Gravity Marimba", subtitle: "Tilt phone or fling orbs to play chimes"),
+                  Canvas(view: [0, 0, 100, 64], h: l, label: "Tilt Gravity Marimba", physics: true, tilt: true, sound: true, gravity: ${'$'}g) [
+                    body(id: "c5", x: 18, y: 18, r: 3.8, vx: 18, vy: 6, mass: 0.7, bounce: 0.94, fill: primary, label: "A", trail: 12),
+                    body(id: "g4", x: 36, y: 26, r: 4.8, vx: -12, vy: 10, mass: 0.95, bounce: 0.92, fill: secondary, label: "G", trail: 12),
+                    body(id: "e4", x: 52, y: 16, r: 5.8, vx: 14, vy: -8, mass: 1.25, bounce: 0.9, fill: tertiary, label: "E", trail: 10),
+                    body(id: "d4", x: 68, y: 30, r: 6.8, vx: -16, vy: 6, mass: 1.6, bounce: 0.88, fill: warning, label: "D", trail: 10),
+                    body(id: "c4", x: 82, y: 20, r: 7.8, vx: -10, vy: -12, mass: 2.0, bounce: 0.86, fill: positive, label: "C", trail: 8)
+                  ],
+                  Row(gap: m) [
+                    Knob(${'$'}g, min: 30, max: 160, step: 10, label: "Gravity", size: s),
+                    Metric("Scale", "C Pentatonic", tone: primary)
+                  ]
+                ]
+            """.trimIndent(),
+        ),
+        WeaveStudioTemplate(
+            id = "studio_ai_flashcards",
+            title = "AI Study Flashcards",
+            subtitle = "Interactive flip deck with Cloud/Local AI tutor & Editorial study widget",
+            category = "AI Mini-App",
+            icon = "school",
+            defaultWidgetStyle = WidgetStyle.EDITORIAL,
+            source = """
+                @weave 1 id: studio_ai_flashcards title: "AI Study Flashcards" icon: school widgetStyle: editorial
+                ${'$'}idx = 0
+                ${'$'}flipped = false
+                ${'$'}mastered = 1
+                ${'$'}topic = "Quantum Computing"
+                ${'$'}deep = {value: "", text: "", loading: false, error: null}
+                cards = [
+                  {q: "What is superposition?", a: "A qubit exists in a linear combination of |0⟩ and |1⟩ until measured."},
+                  {q: "What is entanglement?", a: "Two qubits share a joint quantum state so measuring one instantly determines the other."},
+                  {q: "Why does Grover's algorithm matter?", a: "It searches an unsorted N-item database in O(√N) queries instead of O(N)."}
+                ]
+                cur = cards[${'$'}idx % len(cards)]
+                root = Card(gap: s) [
+                  Title("AI Study Deck", subtitle: "{${'$'}topic} • Card {(${'$'}idx % len(cards)) + 1}/{len(cards)}"),
+                  Card(gap: xs) [
+                    Text(${'$'}flipped ? "ANSWER" : "QUESTION", tone: primary),
+                    Text(${'$'}flipped ? cur.a : cur.q),
+                    Row(gap: s) [
+                      Button(${'$'}flipped ? "Show Question" : "Flip Card", tone: primary, onTap: !toggle(${'$'}flipped)),
+                      Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !reset(${'$'}deep)]),
+                      Button("Mastered", onTap: [!inc(${'$'}mastered, by: 1, max: 30), !inc(${'$'}idx, by: 1), !set(${'$'}flipped, false)])
+                    ]
+                  ],
+                  Row(gap: s) [
+                    Button("Explain deeper (AI)", tone: secondary, onTap: !ai("Give a crisp 2-sentence intuition + everyday analogy for: {cur.q}", into: ${'$'}deep, stream: true)),
+                    Metric("Mastered", ${'$'}mastered, tone: positive)
+                  ],
+                  when(${'$'}deep.loading, Text("Thinking…", tone: muted)),
+                  when(${'$'}deep.error != null, Card(gap: xs) [
+                    Text("AI explanation unavailable", tone: error),
+                    Text(${'$'}deep.error, tone: error)
+                  ]),
+                  when(${'$'}deep.text != "", Card(gap: xs) [
+                    Text(${'$'}deep.text)
+                  ])
+                ]
+                widget = Column [
+                  Title("Study • {${'$'}mastered} mastered"),
+                  Text(cur.q, maxLines: 2),
+                  Row [
+                    Button("Flip", onTap: !toggle(${'$'}flipped)),
+                    Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false)])
+                  ]
+                ]
+            """.trimIndent(),
+        ),
+        WeaveStudioTemplate(
+            id = "studio_solar_orrery",
+            title = "Interactive Solar Orrery",
+            subtitle = "Multi-planet Kepler orbits with trails, pinch-zoom camera & time-warp dial",
+            category = "Interactive Motion",
+            icon = "public",
+            defaultWidgetStyle = WidgetStyle.OLED,
+            source = """
+                @weave 1 id: studio_solar_orrery title: "Interactive Solar Orrery" icon: public widgetStyle: oled
+                ${'$'}cw = 30
+                r1 = ${'$'}cw * 3.14159 / 180
+                r2 = (${'$'}cw * 0.62) * 3.14159 / 180
+                r3 = (${'$'}cw * 0.34) * 3.14159 / 180
+                mX = 50 + cos(r1) * 11
+                mY = 32 + sin(r1) * 11
+                eX = 50 + cos(r2) * 19
+                eY = 32 + sin(r2) * 19
+                jX = 50 + cos(r3) * 27
+                jY = 32 + sin(r3) * 27
+                root = Card(gap: s) [
+                  Title("Solar Orrery", subtitle: "Drag the inner planet or pinch to zoom"),
+                  Canvas(view: [0, 0, 100, 64], h: l, label: "Interactive Solar Orrery", playing: true, interactiveCamera: true) [
+                    circle(50, 32, 11, stroke: outline, width: 0.8),
+                    circle(50, 32, 19, stroke: outline, width: 0.8),
+                    circle(50, 32, 27, stroke: outline, width: 0.8),
+                    circle(50, 32, 4.6, fill: warning, id: "sun"),
+                    circle(eX, eY, 2.8, fill: primary, trail: 22, id: "earth"),
+                    circle(jX, jY, 3.6, fill: tertiary, trail: 24, id: "mars"),
+                    handle("mercury", value: ${'$'}cw, x: mX, y: mY, constraint: orbit, bounds: [50, 32, 11], autoSpin: 38, r: 2.6, tone: secondary, label: "Orbit")
+                  ],
+                  Row(gap: m) [
+                    Metric("Inner", ${'$'}cw, suffix: "°", format: int, tone: secondary),
+                    Metric("Earth", (${'$'}cw * 0.62) % 360, suffix: "°", format: int, tone: primary),
+                    Metric("Outer", (${'$'}cw * 0.34) % 360, suffix: "°", format: int, tone: tertiary)
+                  ]
+                ]
+            """.trimIndent(),
+        ),
     )
 }
