@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.echoflow.data.AppDatabase
 import com.echoflow.ui.theme.EchoFlowTheme
 import com.echoflow.weave.core.eval.Place
+import com.echoflow.weave.core.eval.WFn
 import com.echoflow.weave.core.eval.WImage
 import com.echoflow.weave.core.eval.WStr
 import com.echoflow.weave.core.program.StateCodec
@@ -82,6 +83,7 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
         val placeState = intent?.getStringExtra(WeaveWidget.EXTRA_PLACE_STATE).orEmpty()
         val modeName = intent?.getStringExtra(WeaveWidget.EXTRA_INPUT_MODE) ?: WidgetProfile.InputMode.TEXT.name
         val label = intent?.getStringExtra(WeaveWidget.EXTRA_LABEL)?.ifBlank { "Quick entry" } ?: "Quick entry"
+        val widgetSize = intent?.getStringExtra(WeaveWidget.EXTRA_WIDGET_SIZE)?.takeIf { it.isNotBlank() }
 
         if (libraryId.isBlank()) {
             finish()
@@ -94,6 +96,7 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
                     libraryId = libraryId,
                     nodeKey = nodeKey,
                     placeState = placeState,
+                    widgetSize = widgetSize,
                     initialMode = runCatching { WidgetProfile.InputMode.valueOf(modeName) }.getOrDefault(WidgetProfile.InputMode.TEXT),
                     label = label,
                     onDismiss = { finish() },
@@ -107,6 +110,7 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
         libraryId: String,
         nodeKey: String,
         placeState: String,
+        widgetSize: String?,
         initialMode: WidgetProfile.InputMode,
         label: String,
         onDismiss: () -> Unit,
@@ -158,6 +162,7 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
                     libraryId = libraryId,
                     nodeKey = nodeKey,
                     placeState = placeState,
+                    widgetSize = widgetSize,
                     textValue = text.trim(),
                     imageUri = imageUri,
                     enginePreference = enginePref,
@@ -332,6 +337,7 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
         libraryId: String,
         nodeKey: String,
         placeState: String,
+        widgetSize: String?,
         textValue: String,
         imageUri: String?,
         enginePreference: String,
@@ -343,13 +349,35 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
 
         WeaveWidgets.lock(libraryId).withLock {
             val row = dao.get(libraryId) ?: return@withContext "Widget block not found."
-            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(ctx, libraryId).fields)
+            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(ctx, libraryId).fields, widgetSize = widgetSize)
             val node = if (nodeKey.isNotBlank()) WidgetProfile.findByKey(session, nodeKey) else null
+            if (node?.type == "TextField") {
+                val lbl = node.args["label"]?.let { session.ctx.formatter.auto(it) }
+                val ph = (node.args["placeholder"] as? WStr)?.v
+                if (WidgetProfile.isSecretShaped(lbl, ph)) {
+                    return@withContext "EchoFlow blocks can't ask for secrets."
+                }
+            }
             val place = node?.places?.get("value") ?: placeState.takeIf { it.isNotBlank() }?.let { Place(it, emptyList()) }
                 ?: return@withContext "No editable state bound on this widget."
 
             val wVal = if (imageUri != null && node?.type == "PhotoPick") WImage(imageUri, 0, 0) else WStr(textValue)
             session.input(place, wVal, node?.args?.get("onChange"))
+
+            // Fire component-specific completion handler (onDone for VoiceInput/TextField, onPick for PhotoPick)
+            val completionHandler = when (node?.type) {
+                "VoiceInput" -> node.args["onDone"]
+                "PhotoPick" -> node.args["onPick"]
+                "TextField" -> node.args["onSubmit"] ?: node.args["onDone"]
+                else -> null
+            }
+            if (completionHandler != null) {
+                if (completionHandler is WFn) {
+                    session.evaluator().safeCall(completionHandler, listOf(wVal))?.let { session.fire(it) }
+                } else {
+                    session.fire(completionHandler)
+                }
+            }
 
             WidgetRefresh.executePendingAi(
                 session = session,

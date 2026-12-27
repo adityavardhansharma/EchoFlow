@@ -5,16 +5,22 @@ import com.echoflow.weave.core.eval.PlainText
 import com.echoflow.weave.core.eval.Session
 import com.echoflow.weave.core.eval.WAction
 import com.echoflow.weave.core.eval.WBool
+import com.echoflow.weave.core.eval.WDate
+import com.echoflow.weave.core.eval.WDateTime
 import com.echoflow.weave.core.eval.WList
 import com.echoflow.weave.core.eval.WNode
 import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.eval.WStr
 import com.echoflow.weave.core.eval.WSym
+import com.echoflow.weave.core.eval.WTime
 import com.echoflow.weave.core.eval.WValue
 import com.echoflow.weave.core.eval.truthy
 import com.echoflow.weave.core.motion.MotionCompiler
 import com.echoflow.weave.core.motion.MotionScene
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * Modern visual aesthetics for EchoFlow home-screen widgets — intentionally breaking beyond
@@ -85,6 +91,15 @@ object WidgetProfile {
     /** One refresh catches up at most this many `every` runs (a day of 15-minute periods). */
     const val MAX_CATCH_UP_RUNS = 96
 
+    /** Matches Inputs.isSecretShaped so widgets never expose password/OTP/card inputs. */
+    private val SECRET = Regex(
+        """\b(password|passcode|otp|one[- ]time|cvv|cvc|card number|account number|routing|ifsc|ssn|aadhaar|pan number)\b|\b(atm|card|debit|credit|upi|bank|mpin|secret|security|login)\s+pin\b|\bpin\b(?!\s*code)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isSecretShaped(label: String?, placeholder: String?): Boolean =
+        listOfNotNull(label, placeholder).any { SECRET.containsMatchIn(it) }
+
     sealed interface W
     enum class Dir { COLUMN, ROW, BOX }
     enum class Style { BODY, TITLE, CAPTION }
@@ -102,14 +117,14 @@ object WidgetProfile {
     data class GaugeCard(val label: String, val valueText: String, val fraction: Float, val tone: String) : W
     data class HeatGrid(val values: List<Double>, val tone: String) : W
     data class CanvasCard(val scene: MotionScene, val alt: String) : W
-    data class ClockCard(val label: String?, val epochMs: Long) : W
+    data class ClockCard(val label: String?, val epochMs: Long, val zoneId: String? = null) : W
     data class ShapeCard(val shape: String, val tone: String, val label: String?) : W
 
     /** Interactive widget controls. */
     data class Tap(val label: String, val key: String, val local: Boolean, val tone: String? = null, val icon: String? = null) : W
     data class IconTap(val icon: String, val label: String, val key: String, val local: Boolean, val tone: String? = null) : W
     data class CheckItem(val label: String, val checked: Boolean, val key: String, val isToggle: Boolean) : W
-    data class StepControl(val label: String, val valueText: String, val key: String, val min: Double, val max: Double, val step: Double) : W
+    data class StepControl(val label: String, val valueText: String, val key: String, val min: Double?, val max: Double?, val step: Double) : W
     data class QuickInput(val label: String, val placeholder: String, val key: String, val placeState: String?, val mode: InputMode) : W
     data class PagerDeck(val pages: List<W>, val key: String) : W
 
@@ -203,11 +218,39 @@ object WidgetProfile {
             "Heatcal", "Heatmap" -> {
                 val raw = ((n.args["values"] ?: n.args["data"]) as? WList)?.items ?: emptyList()
                 val valKey = word(n.args["value"]) ?: "value"
-                val vals = raw.takeLast(28).mapNotNull { item ->
-                    when (item) {
-                        is WNum -> item.v
-                        is WRec -> (item[valKey] as? WNum)?.v ?: item.fields.values.filterIsInstance<WNum>().firstOrNull()?.v
-                        else -> null
+                val today = s.ctx.formatter.now().atZone(s.ctx.formatter.zone).toLocalDate()
+                val startDay = today.minusDays(27)
+                var hasAnyDate = false
+                val byDay = DoubleArray(28)
+                for (item in raw) {
+                    if (item is WRec) {
+                        val day = when (val dv = item["date"]) {
+                            is WDate -> dv.v
+                            is WDateTime -> dv.v.atZone(s.ctx.formatter.zone).toLocalDate()
+                            is WStr -> runCatching { LocalDate.parse(dv.v.take(10)) }.getOrNull()
+                            else -> null
+                        }
+                        if (day != null) {
+                            hasAnyDate = true
+                            val offset = ChronoUnit.DAYS.between(startDay, day).toInt()
+                            if (offset in 0..27) {
+                                val v = (item[valKey] as? WNum)?.v
+                                    ?: item.fields.values.filterIsInstance<WNum>().firstOrNull()?.v
+                                    ?: 0.0
+                                byDay[offset] += v
+                            }
+                        }
+                    }
+                }
+                val vals = if (hasAnyDate) {
+                    byDay.toList()
+                } else {
+                    raw.takeLast(28).mapNotNull { item ->
+                        when (item) {
+                            is WNum -> item.v
+                            is WRec -> (item[valKey] as? WNum)?.v ?: item.fields.values.filterIsInstance<WNum>().firstOrNull()?.v
+                            else -> null
+                        }
                     }
                 }
                 HeatGrid(vals, word(n.args["tone"]) ?: "primary")
@@ -217,10 +260,20 @@ object WidgetProfile {
                 val scene = MotionCompiler.compile(n, f, callFn = { fn, args -> ev.safeCall(fn, args) })
                 CanvasCard(scene, text("label").ifBlank { "Canvas" })
             }
-            "Clock" -> ClockCard(
-                label = (n.args["label"] as? WStr)?.v,
-                epochMs = s.ctx.formatter.now().toEpochMilli(),
-            )
+            "Clock" -> {
+                val zoneName = word(n.args["zone"])
+                val zone = zoneName?.let { runCatching { ZoneId.of(it) }.getOrNull() } ?: s.ctx.formatter.zone
+                val epochMs = when (val tv = n.args["time"]) {
+                    is WDateTime -> tv.v.toEpochMilli()
+                    is WTime -> s.ctx.formatter.now().atZone(zone).toLocalDate().atTime(tv.v).atZone(zone).toInstant().toEpochMilli()
+                    else -> s.ctx.formatter.now().toEpochMilli()
+                }
+                ClockCard(
+                    label = (n.args["label"] as? WStr)?.v,
+                    epochMs = epochMs,
+                    zoneId = zone.id,
+                )
+            }
             "Shape" -> ShapeCard(
                 shape = word(n.args["kind"]) ?: word(n.args["shape"]) ?: "pill",
                 tone = word(n.args["tone"]) ?: "primary",
@@ -248,8 +301,8 @@ object WidgetProfile {
             )
             "Stepper" -> {
                 val v = (n.args["value"] as? WNum)?.v ?: 0.0
-                val mn = (n.args["min"] as? WNum)?.v ?: 0.0
-                val mx = (n.args["max"] as? WNum)?.v ?: 999.0
+                val mn = (n.args["min"] as? WNum)?.v
+                val mx = (n.args["max"] as? WNum)?.v
                 val step = ((n.args["step"] as? WNum)?.v ?: 1.0).coerceAtLeast(1e-6)
                 val suffix = (n.args["suffix"] as? WStr)?.v ?: ""
                 StepControl(
@@ -267,14 +320,19 @@ object WidgetProfile {
                     "PhotoPick" -> InputMode.PHOTO
                     else -> InputMode.TEXT
                 }
-                val lbl = text("label").ifBlank {
+                val rawLbl = text("label")
+                val rawPh = (n.args["placeholder"] as? WStr)?.v
+                if (n.type == "TextField" && isSecretShaped(rawLbl, rawPh)) {
+                    return Open
+                }
+                val lbl = rawLbl.ifBlank {
                     when (mode) {
                         InputMode.VOICE -> "Speak"
                         InputMode.PHOTO -> "Snap photo"
                         InputMode.TEXT -> "Quick entry"
                     }
                 }
-                val ph = (n.args["placeholder"] as? WStr)?.v ?: lbl
+                val ph = rawPh ?: lbl
                 QuickInput(lbl, ph, n.key, n.places["value"]?.state, mode)
             }
             "Pager", "Carousel" -> {

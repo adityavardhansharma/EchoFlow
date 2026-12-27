@@ -8,6 +8,9 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.os.Build
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.echoflow.data.SettingsRepository
@@ -248,7 +251,13 @@ object WidgetStyleTokens {
 
         WidgetStyle.ADAPTIVE -> {
             val themeName = runCatching { SettingsRepository(context.applicationContext).getThemeColorDirect() }.getOrDefault("dynamic")
-            val (lightScheme, darkScheme) = paletteSchemes(themeName)
+            val (lightScheme, darkScheme) = if (themeName == "dynamic" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    dynamicLightColorScheme(context) to dynamicDarkColorScheme(context)
+                }.getOrElse { paletteSchemes(themeName) }
+            } else {
+                paletteSchemes(themeName)
+            }
             val s = if (dark) darkScheme else lightScheme
             WidgetPalette(
                 style = style,

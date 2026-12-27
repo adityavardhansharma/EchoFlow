@@ -131,6 +131,19 @@ object WeaveWidgets {
     }
 
     /**
+     * Exact background capabilities requested by [source] (never over-grants unused tools).
+     */
+    fun requestedBackgroundTools(source: String): Set<String> {
+        val tools = LinkedHashSet<String>()
+        Regex("""\bquery\(\s*"([A-Za-z_.]+)"""").findAll(source).forEach { m ->
+            val name = m.groupValues[1]
+            if (name in WidgetRefresh.TOOLS) tools += name
+        }
+        if (source.contains("!ai(")) tools += "ai.refresh"
+        return tools
+    }
+
+    /**
      * The tools a kept block's queries call. Read from the source as well as by evaluating it once
      * with no query results, so a query that is only reached after another one answers (a
      * `web.read` of a search's URL) is offered too.
@@ -142,6 +155,7 @@ object WeaveWidgets {
         val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
         session.restore(StateCodec.decodeState(program, row.stateJson))
         session.nodes()
+        session.widgetRoot()
         tools.filter { it in WidgetRefresh.TOOLS }.toSet()
     }.getOrDefault(emptySet())
 
@@ -194,7 +208,7 @@ object WeaveWidgets {
 
     /**
      * Propagates an accepted chat `weave edit` directly to every linked kept block & pinned widget,
-     * keeping the user's home-screen widget live-synced with their chat conversation.
+     * applying any `reset` state declarations under lock so the home-screen widget stays live-synced.
      */
     suspend fun syncLinkedChatEdit(
         context: Context,
@@ -202,6 +216,7 @@ object WeaveWidgets {
         blockId: String,
         newSource: String,
         newTitle: String? = null,
+        resetStates: Set<String> = emptySet(),
     ): Int {
         val ids = linkedLibraryIds(context, chatId, blockId)
         if (ids.isEmpty()) return 0
@@ -211,12 +226,22 @@ object WeaveWidgets {
         for (libId in ids) {
             lock(libId).withLock {
                 val existing = dao.get(libId) ?: return@withLock
+                val nextStateJson = if (resetStates.isNotEmpty()) {
+                    val stored = StateCodec.decode(existing.stateJson) as? WRec
+                    if (stored != null && resetStates.any { it in stored.fields }) {
+                        StateCodec.encode(WRec(LinkedHashMap(stored.fields.filterKeys { it !in resetStates })))
+                    } else existing.stateJson
+                } else existing.stateJson
                 val next = existing.copy(
                     source = newSource,
                     title = newTitle?.takeIf { it.isNotBlank() } ?: existing.title,
+                    stateJson = nextStateJson,
                     updatedAt = now,
                 )
                 dao.upsert(next)
+                if (nextStateJson != existing.stateJson) {
+                    com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libId, nextStateJson)
+                }
                 updated++
             }
         }

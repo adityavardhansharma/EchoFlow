@@ -13,6 +13,7 @@ import com.echoflow.weave.core.eval.EvalContext
 import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.Session
 import com.echoflow.weave.core.eval.WImage
+import com.echoflow.weave.core.eval.WList
 import com.echoflow.weave.core.eval.WNull
 import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WRec
@@ -26,6 +27,7 @@ import com.echoflow.weave.core.program.StateCodec
 import com.echoflow.weave.core.program.WeaveProgram
 import com.echoflow.weave.core.prompt.HiddenPrompts
 import com.echoflow.weave.core.widget.WidgetProfile
+import com.echoflow.weave.core.widget.WidgetSizeClass
 import com.echoflow.weave.runtime.AiReply
 import com.echoflow.weave.runtime.AiRequest
 import com.echoflow.weave.runtime.ModelLoop
@@ -49,6 +51,7 @@ object WidgetRefresh {
     /** Daily safety caps for background scheduled `!ai(...)` widget refreshes. */
     const val MAX_CLOUD_AI_RUNS_PER_DAY = 12
     const val MAX_LOCAL_AI_RUNS_PER_DAY = 96
+    const val MAX_AI_CHAIN = 4
 
     /** Shown in place of a query's value when it has never run in the widget. */
     const val NOT_LOADED = "Open EchoFlow to load"
@@ -75,8 +78,9 @@ object WidgetRefresh {
     }
 
     /**
-     * Drains and executes pending `HostEffect("ai", ...)` calls on [session], updating state places
-     * and triggering `then:` / `onError:` continuations. Shared by Quick-Overlay and scheduled refresh.
+     * Drains and executes pending `HostEffect("ai", ...)` calls on [session], including any
+     * follow-up `!ai(...)` calls enqueued by `then:`, `onError:`, or `on change` continuations
+     * (capped at [MAX_AI_CHAIN]). Shared by Quick-Overlay and scheduled refresh.
      */
     suspend fun executePendingAi(
         session: Session,
@@ -84,50 +88,74 @@ object WidgetRefresh {
         engineOverride: String = "auto",
         extraImageUri: String? = null,
         onPartial: (String) -> Unit = {},
+        maxCalls: Int = MAX_AI_CHAIN,
     ): Int {
-        val pending = session.outbox.filter { it.kind == "ai" }.toList()
-        if (pending.isEmpty()) return 0
-        session.outbox.removeAll { it.kind == "ai" }
         var ran = 0
-        for (eff in pending) {
-            val prompt = (eff.args.getOrNull(0) ?: eff.named["prompt"])?.let { (it as? WStr)?.v }?.trim().orEmpty()
-            if (prompt.isEmpty()) continue
-            val intoRaw = (eff.named["into"] ?: eff.args.getOrNull(1))?.let { (it as? WStr)?.v } ?: continue
-            val intoPlace = session.parsePlace(intoRaw) ?: Place(intoRaw.removePrefix("$"), emptyList())
-            val schema = eff.named["schema"]?.takeIf { it != WNull }
-            val customSys = (eff.named["system"] as? WStr)?.v
-            val effEngine = when (val eng = eff.named["engine"]) {
-                is WSym -> eng.name
-                is WStr -> eng.v
-                else -> "auto"
+        while (ran < maxCalls) {
+            val pending = session.outbox.filter { it.kind == "ai" }.toList()
+            if (pending.isEmpty()) break
+            session.outbox.removeAll { it.kind == "ai" }
+            var progressed = false
+            for (eff in pending) {
+                if (ran >= maxCalls) break
+                val prompt = (eff.args.getOrNull(0) ?: eff.named["prompt"])?.let { (it as? WStr)?.v }?.trim().orEmpty()
+                if (prompt.isEmpty()) continue
+                val intoRaw = (eff.named["into"] ?: eff.args.getOrNull(1))?.let { (it as? WStr)?.v } ?: continue
+                val intoPlace = session.parsePlace(intoRaw) ?: Place(intoRaw.removePrefix("$"), emptyList())
+                val schema = eff.named["schema"]?.takeIf { it != WNull }
+                val customSys = (eff.named["system"] as? WStr)?.v
+                val effEngine = when (val eng = eff.named["engine"]) {
+                    is WSym -> eng.name
+                    is WStr -> eng.v
+                    else -> "auto"
+                }
+                val finalEngine = if (engineOverride != "auto") engineOverride else effEngine
+                val imageUri = extraImageUri ?: when (val img = eff.named["image"]) {
+                    is WImage -> img.uri
+                    else -> null
+                }
+                val messages = ((eff.named["messages"] as? WList)?.items ?: emptyList()).mapNotNull { item ->
+                    when (item) {
+                        is WRec -> {
+                            val role = (item["role"] as? WStr)?.v ?: (item["role"] as? WSym)?.name ?: "user"
+                            val content = (item["content"] as? WStr)?.v ?: (item["text"] as? WStr)?.v ?: return@mapNotNull null
+                            role to content
+                        }
+                        is WStr -> "user" to item.v
+                        else -> null
+                    }
+                }
+                val req = AiRequest(
+                    prompt = prompt,
+                    systemPrompt = HiddenPrompts.aiSystemPrompt(customSys, schema?.let { AiSchema.describe(it) }),
+                    messages = messages,
+                    imageUri = imageUri,
+                    enginePreference = finalEngine,
+                )
+                val reply = runAi(req, onPartial)
+                val rec = if (reply.error != null || reply.text == null) {
+                    ModelLoop.aiRecord(WNull, "", false, reply.error ?: "AI failed", reply.engine)
+                } else {
+                    val checked = AiSchema.parseChecked(reply.text, schema, session.ctx.formatter)
+                    if (checked.error != null) {
+                        ModelLoop.aiRecord(WNull, reply.text.trim(), false, checked.error, reply.engine)
+                    } else {
+                        ModelLoop.aiRecord(checked.value, reply.text.trim(), false, null, reply.engine)
+                    }
+                }
+                session.completeAsync(
+                    intoPlace,
+                    rec,
+                    eff.named["then"]?.takeIf { it != WNull },
+                    eff.named["onError"]?.takeIf { it != WNull },
+                    fromEffect = eff.fromEffect,
+                )
+                ran++
+                progressed = true
             }
-            val finalEngine = if (engineOverride != "auto") engineOverride else effEngine
-            val imageUri = extraImageUri ?: when (val img = eff.named["image"]) {
-                is WImage -> img.uri
-                is WStr -> img.v
-                else -> null
-            }
-            val req = AiRequest(
-                prompt = prompt,
-                systemPrompt = HiddenPrompts.aiSystemPrompt(customSys, schema?.let { AiSchema.describe(it) }),
-                imageUri = imageUri,
-                enginePreference = finalEngine,
-            )
-            val reply = runAi(req, onPartial)
-            val rec = if (reply.error != null || reply.text == null) {
-                ModelLoop.aiRecord(WNull, "", false, reply.error ?: "AI failed", reply.engine)
-            } else {
-                val parsed = AiSchema.parseResponse(reply.text, schema, session.ctx.formatter)
-                ModelLoop.aiRecord(parsed, reply.text.trim(), false, null, reply.engine)
-            }
-            session.completeAsync(
-                intoPlace,
-                rec,
-                eff.named["then"]?.takeIf { it != WNull },
-                eff.named["onError"]?.takeIf { it != WNull },
-            )
-            ran++
+            if (!progressed) break
         }
+        session.outbox.removeAll { it.kind == "ai" }
         return ran
     }
 
@@ -155,22 +183,35 @@ object WidgetRefresh {
 
             if (session.outbox.any { it.kind == "ai" } && "ai.refresh" in allowed) {
                 val dayKey = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                val countKey = "aicnt:$libraryId:$dayKey"
-                val usedToday = prefs.getInt(countKey, 0)
+                val cloudKey = "aicnt_cloud:$libraryId:$dayKey"
+                val localKey = "aicnt_local:$libraryId:$dayKey"
+                var cloudUsed = prefs.getInt(cloudKey, 0)
+                var localUsed = prefs.getInt(localKey, 0)
                 val appAi by lazy { WeaveAppAi(context) }
                 val runner: suspend (AiRequest, (String) -> Unit) -> AiReply = aiRunner ?: { req, cb -> appAi.runAi(req, cb) }
-                val ran = executePendingAi(
+                executePendingAi(
                     session = session,
                     runAi = { req, cb ->
-                        val cap = if (req.enginePreference == "local") MAX_LOCAL_AI_RUNS_PER_DAY else MAX_CLOUD_AI_RUNS_PER_DAY
-                        if (usedToday >= cap) {
-                            AiReply(null, req.enginePreference, "Daily widget AI refresh limit reached ($cap/day)")
+                        val isLocal = req.enginePreference == "local"
+                        if (isLocal) {
+                            if (localUsed >= MAX_LOCAL_AI_RUNS_PER_DAY) {
+                                AiReply(null, "local", "Daily local widget AI refresh limit reached ($MAX_LOCAL_AI_RUNS_PER_DAY/day)")
+                            } else {
+                                localUsed++
+                                prefs.edit().putInt(localKey, localUsed).apply()
+                                runner(req, cb)
+                            }
                         } else {
-                            runner(req, cb)
+                            if (cloudUsed >= MAX_CLOUD_AI_RUNS_PER_DAY) {
+                                AiReply(null, req.enginePreference, "Daily cloud widget AI refresh limit reached ($MAX_CLOUD_AI_RUNS_PER_DAY/day)")
+                            } else {
+                                cloudUsed++
+                                prefs.edit().putInt(cloudKey, cloudUsed).apply()
+                                runner(req, cb)
+                            }
                         }
                     },
                 )
-                if (ran > 0) prefs.edit().putInt(countKey, usedToday + ran).apply()
             } else {
                 session.outbox.removeAll { it.kind == "ai" }
             }
@@ -184,14 +225,22 @@ object WidgetRefresh {
             after != before
         }
 
-        // 2. queries (`web.fetch`, `web.search`, `web.read`), writing only their cache
+        // 2. queries (`web.fetch`, `web.search`, `web.read`), discovering from BOTH `root` and `widget` views across size classes
         val ran = HashSet<String>()
         var queried = false
         while (ran.size < Limits.QUERIES_PER_BLOCK) {
             val row = dao.get(libraryId) ?: break
             val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
-            val (_, session) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
-            session.nodes()
+            val (prog, baseSession) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
+            baseSession.nodes()
+            if ("widget" in prog.bindings || row.source.contains("widgetSize")) {
+                for (sc in WidgetSizeClass.entries) {
+                    val (_, ws) = session(row, cache, widgetSize = sc.id) { stmt, tool, args, every ->
+                        requests[stmt] = Triple(tool, args, every)
+                    }
+                    ws.widgetRoot()
+                }
+            }
             val next = requests.entries.firstOrNull { (stmt, req) ->
                 stmt !in ran && req.first in allowed && tools[req.first] != null && due(cache[stmt] as? WRec, req.second, req.third, now)
             } ?: break

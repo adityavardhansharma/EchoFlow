@@ -32,6 +32,7 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
@@ -137,7 +138,7 @@ data class WidgetModel(
                         is WidgetProfile.GaugeCard -> bmps.getOrPut(w) { WidgetBitmaps.gauge(w.fraction, w.valueText, w.label, palette, w.tone, gaugeSz) }
                         is WidgetProfile.HeatGrid -> bmps.getOrPut(w) { WidgetBitmaps.heatcal(w.values, palette, w.tone, chartW, (56 * density).toInt()) }
                         is WidgetProfile.CanvasCard -> bmps.getOrPut(w) { WidgetBitmaps.canvasSnapshot(w.scene, palette, chartW, (chartH * 1.4f).toInt()) }
-                        is WidgetProfile.ClockCard -> bmps.getOrPut(w) { WidgetBitmaps.clock(w.epochMs, palette, gaugeSz) }
+                        is WidgetProfile.ClockCard -> bmps.getOrPut(w) { WidgetBitmaps.clock(w.epochMs, palette, gaugeSz, w.zoneId) }
                         is WidgetProfile.ShapeCard -> bmps.getOrPut(w) { WidgetBitmaps.shape(w.shape, palette, w.tone, w.label, (68 * density).toInt()) }
                         is WidgetProfile.Picture -> if (w !in bmps && images < WidgetBitmaps.MAX_IMAGES) {
                             images++
@@ -221,14 +222,15 @@ class WeaveWidget : GlanceAppWidget() {
         const val EXTRA_PLACE_STATE = "place_state"
         const val EXTRA_INPUT_MODE = "input_mode"
         const val EXTRA_LABEL = "label"
+        const val EXTRA_WIDGET_SIZE = "widget_size"
 
         suspend fun redrawAll(context: Context) = WeaveWidget().updateAll(context)
 
         /** Runs a Button or IconButton local action on saved state. */
-        suspend fun tap(context: Context, libraryId: String, key: String, label: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
+        suspend fun tap(context: Context, libraryId: String, key: String, label: String? = null, widgetSize: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
             val row = dao.get(libraryId) ?: return false
-            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields)
+            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
             val node = WidgetProfile.findByKey(session, key) ?: return false
             if (node.type != "Button" && node.type != "IconButton") return false
             if (node.type == "Button" && label != null && node.args["label"]?.let { session.ctx.formatter.auto(it) } != label) return false
@@ -241,10 +243,10 @@ class WeaveWidget : GlanceAppWidget() {
         }
 
         /** Toggles a `Check` or `Toggle` widget control directly in place. */
-        suspend fun toggleControl(context: Context, libraryId: String, key: String): Boolean = WeaveWidgets.lock(libraryId).withLock {
+        suspend fun toggleControl(context: Context, libraryId: String, key: String, widgetSize: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
             val row = dao.get(libraryId) ?: return false
-            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields)
+            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
             val node = WidgetProfile.findByKey(session, key) ?: return false
             if (node.type != "Check" && node.type != "Toggle") return false
             val place = node.places["value"] ?: return false
@@ -256,19 +258,21 @@ class WeaveWidget : GlanceAppWidget() {
             true
         }
 
-        /** Increments or decrements a `Stepper` widget control directly in place. */
-        suspend fun stepControl(context: Context, libraryId: String, key: String, direction: Int): Boolean = WeaveWidgets.lock(libraryId).withLock {
+        /** Increments or decrements a `Stepper` widget control directly in place (honoring only declared min/max). */
+        suspend fun stepControl(context: Context, libraryId: String, key: String, direction: Int, widgetSize: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
             val row = dao.get(libraryId) ?: return false
-            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields)
+            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
             val node = WidgetProfile.findByKey(session, key) ?: return false
             if (node.type != "Stepper") return false
             val place = node.places["value"] ?: return false
             val cur = (node.args["value"] as? WNum)?.v ?: 0.0
-            val mn = (node.args["min"] as? WNum)?.v ?: 0.0
-            val mx = (node.args["max"] as? WNum)?.v ?: 999.0
+            val mn = (node.args["min"] as? WNum)?.v
+            val mx = (node.args["max"] as? WNum)?.v
             val step = ((node.args["step"] as? WNum)?.v ?: 1.0).coerceAtLeast(1e-6)
-            val next = (cur + step * direction).coerceIn(mn, mx)
+            var next = cur + step * direction
+            if (mn != null && next < mn) next = mn
+            if (mx != null && next > mx) next = mx
             session.input(place, WNum.of(next), node.args["onChange"])
             val json = StateCodec.encodeState(program, session.state)
             dao.updateState(libraryId, json, System.currentTimeMillis())
@@ -345,7 +349,11 @@ internal fun WidgetContent(m: WidgetModel) {
                         }
                         Spacer(GlanceModifier.height(if (sizeClass == WidgetSizeClass.SMALL) 6.dp else 8.dp))
                         if (activeTree != null) {
-                            Part(activeTree, m, palette, activeBitmaps, sizeClass, open, context)
+                            LazyColumn(GlanceModifier.defaultWeight().fillMaxWidth()) {
+                                item {
+                                    Part(activeTree, m, palette, activeBitmaps, sizeClass, open, context)
+                                }
+                            }
                         }
                     }
                 }
@@ -563,7 +571,14 @@ private fun Part(
         // Custom sleek modern Bento Pill button (replaces clunky stock Glance M3 button!)
         is WidgetProfile.Tap -> {
             val action = if (w.local && m.libraryId != null) {
-                actionRunCallback<WidgetTap>(actionParametersOf(WidgetTap.LIBRARY to m.libraryId, WidgetTap.KEY to w.key, WidgetTap.LABEL to w.label))
+                actionRunCallback<WidgetTap>(
+                    actionParametersOf(
+                        WidgetTap.LIBRARY to m.libraryId,
+                        WidgetTap.KEY to w.key,
+                        WidgetTap.LABEL to w.label,
+                        WidgetTap.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             val bg = if (w.tone != null) Color(p.toneColor(w.tone)) else Color(p.pillBg)
             val fg = if (w.tone != null && p.dark) Color(0xFF0A0A0D) else Color(p.pillFg)
@@ -585,7 +600,14 @@ private fun Part(
 
         is WidgetProfile.IconTap -> {
             val action = if (w.local && m.libraryId != null) {
-                actionRunCallback<WidgetTap>(actionParametersOf(WidgetTap.LIBRARY to m.libraryId, WidgetTap.KEY to w.key, WidgetTap.LABEL to w.label))
+                actionRunCallback<WidgetTap>(
+                    actionParametersOf(
+                        WidgetTap.LIBRARY to m.libraryId,
+                        WidgetTap.KEY to w.key,
+                        WidgetTap.LABEL to w.label,
+                        WidgetTap.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             Box(
                 GlanceModifier
@@ -608,7 +630,13 @@ private fun Part(
 
         is WidgetProfile.CheckItem -> {
             val action = if (m.libraryId != null) {
-                actionRunCallback<WidgetToggle>(actionParametersOf(WidgetToggle.LIBRARY to m.libraryId, WidgetToggle.KEY to w.key))
+                actionRunCallback<WidgetToggle>(
+                    actionParametersOf(
+                        WidgetToggle.LIBRARY to m.libraryId,
+                        WidgetToggle.KEY to w.key,
+                        WidgetToggle.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             Row(
                 GlanceModifier
@@ -638,10 +666,24 @@ private fun Part(
 
         is WidgetProfile.StepControl -> {
             val decAction = if (m.libraryId != null) {
-                actionRunCallback<WidgetStep>(actionParametersOf(WidgetStep.LIBRARY to m.libraryId, WidgetStep.KEY to w.key, WidgetStep.DIR to -1))
+                actionRunCallback<WidgetStep>(
+                    actionParametersOf(
+                        WidgetStep.LIBRARY to m.libraryId,
+                        WidgetStep.KEY to w.key,
+                        WidgetStep.DIR to -1,
+                        WidgetStep.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             val incAction = if (m.libraryId != null) {
-                actionRunCallback<WidgetStep>(actionParametersOf(WidgetStep.LIBRARY to m.libraryId, WidgetStep.KEY to w.key, WidgetStep.DIR to 1))
+                actionRunCallback<WidgetStep>(
+                    actionParametersOf(
+                        WidgetStep.LIBRARY to m.libraryId,
+                        WidgetStep.KEY to w.key,
+                        WidgetStep.DIR to 1,
+                        WidgetStep.SIZE to sizeClass.id,
+                    ),
+                )
             } else open
             Row(
                 GlanceModifier
@@ -679,6 +721,7 @@ private fun Part(
                 .putExtra(WeaveWidget.EXTRA_PLACE_STATE, w.placeState ?: "")
                 .putExtra(WeaveWidget.EXTRA_INPUT_MODE, w.mode.name)
                 .putExtra(WeaveWidget.EXTRA_LABEL, w.label)
+                .putExtra(WeaveWidget.EXTRA_WIDGET_SIZE, sizeClass.id)
             val prefix = when (w.mode) {
                 WidgetProfile.InputMode.VOICE -> "🎙 "
                 WidgetProfile.InputMode.PHOTO -> "📷 "
@@ -777,14 +820,15 @@ class WidgetTap : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
-        WeaveWidget.tap(context, libraryId, key, parameters[LABEL])
-        WeaveWidget().update(context, glanceId)
+        WeaveWidget.tap(context, libraryId, key, parameters[LABEL], parameters[SIZE])
+        WeaveWidget.redrawAll(context)
     }
 
     companion object {
         val LIBRARY = ActionParameters.Key<String>("library")
         val KEY = ActionParameters.Key<String>("key")
         val LABEL = ActionParameters.Key<String>("label")
+        val SIZE = ActionParameters.Key<String>("size")
     }
 }
 
@@ -792,13 +836,14 @@ class WidgetToggle : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
-        WeaveWidget.toggleControl(context, libraryId, key)
-        WeaveWidget().update(context, glanceId)
+        WeaveWidget.toggleControl(context, libraryId, key, parameters[SIZE])
+        WeaveWidget.redrawAll(context)
     }
 
     companion object {
         val LIBRARY = ActionParameters.Key<String>("library")
         val KEY = ActionParameters.Key<String>("key")
+        val SIZE = ActionParameters.Key<String>("size")
     }
 }
 
@@ -807,14 +852,15 @@ class WidgetStep : ActionCallback {
         val libraryId = parameters[LIBRARY] ?: return
         val key = parameters[KEY] ?: return
         val dir = parameters[DIR] ?: 1
-        WeaveWidget.stepControl(context, libraryId, key, dir)
-        WeaveWidget().update(context, glanceId)
+        WeaveWidget.stepControl(context, libraryId, key, dir, parameters[SIZE])
+        WeaveWidget.redrawAll(context)
     }
 
     companion object {
         val LIBRARY = ActionParameters.Key<String>("library")
         val KEY = ActionParameters.Key<String>("key")
         val DIR = ActionParameters.Key<Int>("dir")
+        val SIZE = ActionParameters.Key<String>("size")
     }
 }
 

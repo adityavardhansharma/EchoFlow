@@ -22,6 +22,7 @@ import com.echoflow.weave.core.motion.MotionScene
 import com.echoflow.weave.core.widget.WidgetProfile
 import com.echoflow.weave.runtime.WeaveTools
 import java.util.Calendar
+import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -316,8 +317,8 @@ object WidgetBitmaps {
         return bmp
     }
 
-    /** Minimalist geometric analog clock bitmap matched to the active widget style. */
-    fun clock(epochMs: Long, palette: WidgetPalette, sizePx: Int): Bitmap {
+    /** Minimalist geometric analog clock bitmap matched to the active widget style and time zone. */
+    fun clock(epochMs: Long, palette: WidgetPalette, sizePx: Int, zoneId: String? = null): Bitmap {
         val sz = sizePx.coerceIn(96, 420)
         val bmp = Bitmap.createBitmap(sz, sz, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -349,7 +350,8 @@ object WidgetBitmaps {
             }
         }
 
-        val cal = Calendar.getInstance().apply { timeInMillis = epochMs }
+        val tz = zoneId?.let { TimeZone.getTimeZone(it) } ?: TimeZone.getDefault()
+        val cal = Calendar.getInstance(tz).apply { timeInMillis = epochMs }
         val hour = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60.0
         val minAngle = (cal.get(Calendar.MINUTE) * 6.0 - 90.0) * PI / 180.0
         val hourAngle = (hour * 30.0 - 90.0) * PI / 180.0
@@ -420,6 +422,7 @@ object WidgetBitmaps {
             heightPx = hPx.coerceIn(80, 480),
             timeMs = 0L,
             palette = palette.toMotionBitmapPalette(),
+            reducedMotion = true,
         )
 
     /** An https image, scaled so its longest side is at most [IMAGE_PX]; null when it can't load. */

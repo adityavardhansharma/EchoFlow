@@ -445,11 +445,10 @@ private fun BlockChrome(
                 val libId = rt.keep(controller, ctx)
                 if (libId != null) {
                     com.echoflow.weave.widget.WeaveWidgets.setStyle(ctx, libId, chosenStyle)
-                    if (allowRefresh) {
-                        com.echoflow.weave.widget.WeaveWidgets.setConsent(ctx, libId, com.echoflow.weave.widget.WidgetRefresh.TOOLS)
-                    } else {
-                        com.echoflow.weave.widget.WeaveWidgets.setConsent(ctx, libId, emptySet())
-                    }
+                    val granted = if (allowRefresh) {
+                        com.echoflow.weave.widget.WeaveWidgets.requestedBackgroundTools(controller.source())
+                    } else emptySet()
+                    com.echoflow.weave.widget.WeaveWidgets.setConsent(ctx, libId, granted)
                     com.echoflow.weave.widget.WeaveWidgets.requestPin(ctx, libId)
                     kept = true
                     controller.flashChip("Widget ready (${chosenStyle.label})")

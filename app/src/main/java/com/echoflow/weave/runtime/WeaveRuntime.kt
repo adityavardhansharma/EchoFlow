@@ -53,7 +53,7 @@ class WeaveRuntime(
     var onLibraryChanged: (libraryId: String) -> Unit = {}
 
     /** Called after a chat `weave edit` is accepted so live-linked pinned widgets update immediately. */
-    var onChatBlockEdited: (chatId: String, blockId: String, newSource: String, newTitle: String?) -> Unit = { _, _, _, _ -> }
+    var onChatBlockEdited: (chatId: String, blockId: String, newSource: String, newTitle: String?, resetStates: Set<String>) -> Unit = { _, _, _, _, _ -> }
 
     /** "Script functions" (03 §10.12): read on every `js fn` call, so turning it off applies at once. */
     @Volatile var scriptsEnabled: () -> Boolean = { true }
@@ -383,7 +383,7 @@ class WeaveRuntime(
             }
         }
         liveCtl?.applyEdit(r, row.version + 1, fired)
-        onChatBlockEdited(chatId, targetId, source, r.program.header.title)
+        onChatBlockEdited(chatId, targetId, source, r.program.header.title, r.resetStates)
         // stored copies of this chat's rows are now stale: reload them, and let readers of the
         // edited block's exports re-evaluate
         forgetStored(chatId)

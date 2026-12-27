@@ -91,7 +91,12 @@ class ModernWidgetProfileTest {
         val tree = WidgetProfile.fitSession(s, WidgetSizeClass.LARGE) as WidgetProfile.Stack
 
         assertTrue(tree.children.any { it is WidgetProfile.ChartCard && it.kind == WidgetProfile.ChartKind.BAR })
-        assertTrue(tree.children.any { it is WidgetProfile.HeatGrid && it.values.size == 3 })
+        val grid = tree.children.filterIsInstance<WidgetProfile.HeatGrid>().single()
+        assertEquals(28, grid.values.size)
+        assertEquals(5.0, grid.values[27], 1e-6)
+        assertEquals(2.0, grid.values[26], 1e-6)
+        assertEquals(8.0, grid.values[25], 1e-6)
+        assertEquals(0.0, grid.values[0], 1e-6)
         assertTrue(tree.children.any { it is WidgetProfile.CanvasCard })
         assertTrue(tree.children.any { it is WidgetProfile.CheckItem && it.isToggle && it.checked })
         assertTrue(tree.children.any { it is WidgetProfile.StepControl && it.label == "Reps" })
@@ -99,5 +104,31 @@ class ModernWidgetProfileTest {
         assertEquals(listOf(WidgetProfile.InputMode.TEXT, WidgetProfile.InputMode.VOICE, WidgetProfile.InputMode.PHOTO), inputs.map { it.mode })
         val pager = tree.children.filterIsInstance<WidgetProfile.PagerDeck>().single()
         assertEquals(2, pager.pages.size)
+    }
+
+    @Test
+    fun widgetProfileBlocksSecretFieldsKeepsOpenStepperBoundsAndPreservesClockZone() {
+        val src = """
+            @weave 1 id: safe title: "Safe"
+            ${'$'}pw = ""
+            ${'$'}cnt = -5
+            root = Column [
+              TextField(${'$'}pw, label: "Password", placeholder: "Enter OTP"),
+              Stepper(${'$'}cnt, label: "Temp"),
+              Clock(style: analog, zone: "Asia/Tokyo")
+            ]
+        """.trimIndent()
+        val p = Compiler.compile(src, BuiltinCatalog)
+        assertEquals(emptyList<String>(), p.errors.map { it.toString() })
+        val s = Session(p, EvalContext(widgetSize = WidgetSizeClass.LARGE.id))
+        val tree = WidgetProfile.fitSession(s, WidgetSizeClass.LARGE) as WidgetProfile.Stack
+
+        assertTrue("Secret-shaped TextField must not become QuickInput", tree.children.none { it is WidgetProfile.QuickInput })
+        assertTrue("Secret-shaped TextField should degrade to Open", tree.children.any { it == WidgetProfile.Open })
+        val step = tree.children.filterIsInstance<WidgetProfile.StepControl>().single()
+        assertEquals(null, step.min)
+        assertEquals(null, step.max)
+        val clock = tree.children.filterIsInstance<WidgetProfile.ClockCard>().single()
+        assertEquals("Asia/Tokyo", clock.zoneId)
     }
 }

@@ -75,11 +75,9 @@ fun WidgetPinPreviewSheet(
     val density = LocalDensity.current.density
     var selectedStyle by remember { mutableStateOf(initialStyle) }
     var selectedSize by remember { mutableStateOf(WidgetSizeClass.WIDE) }
-    var allowRefresh by remember { mutableStateOf(true) }
-
-    val hasBackgroundCapabilities = remember(source) {
-        source.contains("query(") || source.contains("!ai(")
-    }
+    val requestedTools = remember(source) { WeaveWidgets.requestedBackgroundTools(source) }
+    val hasBackgroundCapabilities = requestedTools.isNotEmpty()
+    var allowRefresh by remember { mutableStateOf(false) }
 
     val palette = remember(selectedStyle, context) {
         WidgetStyleTokens.resolve(context, selectedStyle)
@@ -233,7 +231,7 @@ fun WidgetPinPreviewSheet(
             }
 
             Button(
-                onClick = { onConfirmPin(selectedStyle, allowRefresh) },
+                onClick = { onConfirmPin(selectedStyle, hasBackgroundCapabilities && allowRefresh) },
                 modifier = Modifier.fillMaxWidth().height(48.dp),
                 shape = RoundedCornerShape(14.dp),
             ) {
