@@ -2,7 +2,13 @@ package com.echoflow.weave.compose.components
 
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -170,19 +176,29 @@ object Visual {
         }
         val src = SHADERS[node.word("kind")] ?: SHADERS.getValue("aurora")
         val shader = remember(src) { runCatching { RuntimeShader(src) }.getOrNull() }
-        var time by remember { mutableFloatStateOf(0f) }
         var touchX by remember { mutableFloatStateOf(0.5f) }
         var touchY by remember { mutableFloatStateOf(0.5f) }
-        var pressed by remember { mutableFloatStateOf(0f) }
+        var pressedTarget by remember { mutableFloatStateOf(0f) }
+        val pressed by animateFloatAsState(
+            targetValue = pressedTarget,
+            animationSpec = tween(durationMillis = 360),
+            label = "shader-press",
+        )
         val interactive = node.bool("interactive", default = true)
-        val speed = (node.num("speed") ?: 1.0).toFloat()
+        val speed = (node.num("speed") ?: 1.0).toFloat().coerceIn(-8f, 8f)
         val intensity = (node.num("intensity") ?: 1.0).toFloat().coerceIn(0.1f, 2.0f)
-        LaunchedEffect(speed) {
-            val start = withFrameNanos { it }
-            while (true) withFrameNanos {
-                time = (it - start) / 1e9f * speed
-                if (pressed > 0.001f) pressed = (pressed * 0.965f).coerceAtLeast(0f)
-            }
+        val time = if (shader == null || reducedMotion || kotlin.math.abs(speed) < 0.01f) {
+            0f
+        } else {
+            val cycleMs = (62_832f / kotlin.math.abs(speed)).toInt().coerceIn(2_000, 120_000)
+            val sign = if (speed >= 0f) 1f else -1f
+            val inf = rememberInfiniteTransition(label = "weave-shader-time")
+            inf.animateFloat(
+                initialValue = 0f,
+                targetValue = 62.83185f * sign,
+                animationSpec = infiniteRepeatable(tween(cycleMs, easing = LinearEasing), RepeatMode.Restart),
+                label = "shader-t",
+            ).value
         }
         val touchMod = if (!interactive) Modifier else Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
@@ -192,7 +208,7 @@ object Visual {
                     if (pos != null && size.width > 0 && size.height > 0) {
                         touchX = (pos.x / size.width).coerceIn(0f, 1f)
                         touchY = (pos.y / size.height).coerceIn(0f, 1f)
-                        if (event.changes.any { it.pressed }) pressed = 1f
+                        pressedTarget = if (event.changes.any { it.pressed }) 1f else 0f
                     }
                 }
             }
