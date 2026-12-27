@@ -157,6 +157,128 @@ object MotionBitmapRenderer {
             }
         }
 
+        val deferredWorldMarks = ArrayList<Pair<MotionMark, Double>>()
+
+        fun drawWorldAnchored(mark: MotionMark, effAlpha: Double) {
+            when (mark) {
+                is ConnectMark -> {
+                    val a = frame.boundsById[mark.from] ?: return
+                    val b = frame.boundsById[mark.to] ?: return
+                    drawArrow(
+                        a.edgeToward(b.center, 1.0),
+                        b.edgeToward(a.center, 1.0),
+                        mark.curve,
+                        toneColor(mark.stroke),
+                        len(mark.width * 0.45),
+                        mark.dashed,
+                        mark.arrow,
+                        effAlpha,
+                    )
+                }
+                is BracketMark -> {
+                    val a = frame.boundsById[mark.from] ?: return
+                    val b = frame.boundsById[mark.to] ?: return
+                    val u = a.union(b)
+                    val c = toneColor(mark.tone)
+                    strokePaint.color = withAlpha(c, effAlpha)
+                    strokePaint.strokeWidth = 2f
+                    val gap = 2.5
+                    val tick = 2.2
+                    val p = Path()
+                    val lx: Float; val ly: Float
+                    when (mark.side) {
+                        "top" -> {
+                            val y = u.top - gap
+                            val (x1, y1) = pt(u.left, y + tick); val (x2, y2) = pt(u.left, y)
+                            val (x3, y3) = pt(u.right, y); val (x4, y4) = pt(u.right, y + tick)
+                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
+                            val lp = pt(u.cx, y - 3.0); lx = lp.first; ly = lp.second
+                        }
+                        "left" -> {
+                            val x = u.left - gap
+                            val (x1, y1) = pt(x + tick, u.top); val (x2, y2) = pt(x, u.top)
+                            val (x3, y3) = pt(x, u.bottom); val (x4, y4) = pt(x + tick, u.bottom)
+                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
+                            val lp = pt(x - 4.0, u.cy); lx = lp.first; ly = lp.second
+                        }
+                        "right" -> {
+                            val x = u.right + gap
+                            val (x1, y1) = pt(x - tick, u.top); val (x2, y2) = pt(x, u.top)
+                            val (x3, y3) = pt(x, u.bottom); val (x4, y4) = pt(x - tick, u.bottom)
+                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
+                            val lp = pt(x + 4.0, u.cy); lx = lp.first; ly = lp.second
+                        }
+                        else -> {
+                            val y = u.bottom + gap
+                            val (x1, y1) = pt(u.left, y - tick); val (x2, y2) = pt(u.left, y)
+                            val (x3, y3) = pt(u.right, y); val (x4, y4) = pt(u.right, y - tick)
+                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
+                            val lp = pt(u.cx, y + 3.5); lx = lp.first; ly = lp.second
+                        }
+                    }
+                    canvas.drawPath(p, strokePaint)
+                    mark.label?.let { lbl ->
+                        textPaint.color = withAlpha(c, effAlpha)
+                        textPaint.textSize = 14f
+                        textPaint.textAlign = Paint.Align.CENTER
+                        canvas.drawText(lbl, lx, ly - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
+                    }
+                }
+                is PointerMark -> {
+                    val target = frame.boundsById[mark.to] ?: return
+                    val c = toneColor(mark.tone)
+                    val tip: Vec2
+                    val tail: Vec2
+                    when (mark.side) {
+                        "bottom" -> { tip = Vec2(target.cx, target.bottom + 1.2); tail = Vec2(target.cx, target.bottom + 9.0) }
+                        "left" -> { tip = Vec2(target.left - 1.2, target.cy); tail = Vec2(target.left - 10.0, target.cy) }
+                        "right" -> { tip = Vec2(target.right + 1.2, target.cy); tail = Vec2(target.right + 10.0, target.cy) }
+                        else -> { tip = Vec2(target.cx, target.top - 1.2); tail = Vec2(target.cx, target.top - 9.0) }
+                    }
+                    drawArrow(tail, tip, 0.0, c, 2.2f, false, true, effAlpha)
+                    mark.label?.let { lbl ->
+                        val (lx, ly) = pt(tail)
+                        textPaint.color = withAlpha(c, effAlpha)
+                        textPaint.textSize = 14f
+                        textPaint.textAlign = Paint.Align.CENTER
+                        canvas.drawText(lbl, lx, ly - 8f, textPaint)
+                    }
+                }
+                is SpringLinkMark -> {
+                    val a = frame.boundsById[mark.from]?.center ?: return
+                    val b = frame.boundsById[mark.to]?.center ?: return
+                    val (x0, y0) = pt(a); val (x1, y1) = pt(b)
+                    strokePaint.color = withAlpha(toneColor(mark.stroke), effAlpha)
+                    strokePaint.strokeWidth = 2f
+                    val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(1f)
+                    val ux = (x1 - x0) / dist; val uy = (y1 - y0) / dist
+                    val nx = -uy; val ny = ux
+                    val path = Path().apply {
+                        moveTo(x0, y0)
+                        for (i in 1..6) {
+                            val t = i / 7f
+                            val sign = if (i % 2 == 0) 1f else -1f
+                            lineTo(x0 + (x1 - x0) * t + nx * 6f * sign, y0 + (y1 - y0) * t + ny * 6f * sign)
+                        }
+                        lineTo(x1, y1)
+                    }
+                    canvas.drawPath(path, strokePaint)
+                }
+                is SpotlightMark -> {
+                    val b = frame.boundsById[mark.target]?.expand(mark.pad) ?: return
+                    val (x, y) = pt(b.left, b.top)
+                    val rect = RectF(x, y, x + len(b.width), y + len(b.height))
+                    val c = toneColor(mark.tone)
+                    fillPaint.color = withAlpha(c, effAlpha * 0.14)
+                    canvas.drawRoundRect(rect, 14f, 14f, fillPaint)
+                    strokePaint.color = withAlpha(c, effAlpha * 0.85)
+                    strokePaint.strokeWidth = 2.5f
+                    canvas.drawRoundRect(rect, 14f, 14f, strokePaint)
+                }
+                else -> Unit
+            }
+        }
+
         fun drawMark(mark: MotionMark, parentAlpha: Double = 1.0) {
             val effAlpha = (mark.opacity * parentAlpha).coerceIn(0.0, 1.0)
             if (effAlpha <= 0.01) return
@@ -273,19 +395,8 @@ object MotionBitmapRenderer {
                     true,
                     effAlpha,
                 )
-                is ConnectMark -> {
-                    val a = frame.boundsById[mark.from] ?: return
-                    val b = frame.boundsById[mark.to] ?: return
-                    drawArrow(
-                        a.edgeToward(b.center, 1.0),
-                        b.edgeToward(a.center, 1.0),
-                        mark.curve,
-                        toneColor(mark.stroke),
-                        len(mark.width * 0.45),
-                        mark.dashed,
-                        mark.arrow,
-                        effAlpha,
-                    )
+                is ConnectMark, is BracketMark, is PointerMark, is SpringLinkMark, is SpotlightMark -> {
+                    deferredWorldMarks += mark to effAlpha
                 }
                 is PathMark -> {
                     if (mark.d.isBlank() || mark.trim <= 0.001) return
@@ -355,75 +466,6 @@ object MotionBitmapRenderer {
                     textPaint.textAlign = Paint.Align.CENTER
                     canvas.drawText(glyph, cx, cy - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
                 }
-                is BracketMark -> {
-                    val a = frame.boundsById[mark.from] ?: return
-                    val b = frame.boundsById[mark.to] ?: return
-                    val u = a.union(b)
-                    val c = toneColor(mark.tone)
-                    strokePaint.color = withAlpha(c, effAlpha)
-                    strokePaint.strokeWidth = 2f
-                    val gap = 2.5
-                    val tick = 2.2
-                    val p = Path()
-                    val lx: Float; val ly: Float
-                    when (mark.side) {
-                        "top" -> {
-                            val y = u.top - gap
-                            val (x1, y1) = pt(u.left, y + tick); val (x2, y2) = pt(u.left, y)
-                            val (x3, y3) = pt(u.right, y); val (x4, y4) = pt(u.right, y + tick)
-                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
-                            val lp = pt(u.cx, y - 3.0); lx = lp.first; ly = lp.second
-                        }
-                        "left" -> {
-                            val x = u.left - gap
-                            val (x1, y1) = pt(x + tick, u.top); val (x2, y2) = pt(x, u.top)
-                            val (x3, y3) = pt(x, u.bottom); val (x4, y4) = pt(x + tick, u.bottom)
-                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
-                            val lp = pt(x - 4.0, u.cy); lx = lp.first; ly = lp.second
-                        }
-                        "right" -> {
-                            val x = u.right + gap
-                            val (x1, y1) = pt(x - tick, u.top); val (x2, y2) = pt(x, u.top)
-                            val (x3, y3) = pt(x, u.bottom); val (x4, y4) = pt(x - tick, u.bottom)
-                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
-                            val lp = pt(x + 4.0, u.cy); lx = lp.first; ly = lp.second
-                        }
-                        else -> {
-                            val y = u.bottom + gap
-                            val (x1, y1) = pt(u.left, y - tick); val (x2, y2) = pt(u.left, y)
-                            val (x3, y3) = pt(u.right, y); val (x4, y4) = pt(u.right, y - tick)
-                            p.moveTo(x1, y1); p.lineTo(x2, y2); p.lineTo(x3, y3); p.lineTo(x4, y4)
-                            val lp = pt(u.cx, y + 3.5); lx = lp.first; ly = lp.second
-                        }
-                    }
-                    canvas.drawPath(p, strokePaint)
-                    mark.label?.let { lbl ->
-                        textPaint.color = withAlpha(c, effAlpha)
-                        textPaint.textSize = 14f
-                        textPaint.textAlign = Paint.Align.CENTER
-                        canvas.drawText(lbl, lx, ly - (textPaint.descent() + textPaint.ascent()) * 0.5f, textPaint)
-                    }
-                }
-                is PointerMark -> {
-                    val target = frame.boundsById[mark.to] ?: return
-                    val c = toneColor(mark.tone)
-                    val tip: Vec2
-                    val tail: Vec2
-                    when (mark.side) {
-                        "bottom" -> { tip = Vec2(target.cx, target.bottom + 1.2); tail = Vec2(target.cx, target.bottom + 9.0) }
-                        "left" -> { tip = Vec2(target.left - 1.2, target.cy); tail = Vec2(target.left - 10.0, target.cy) }
-                        "right" -> { tip = Vec2(target.right + 1.2, target.cy); tail = Vec2(target.right + 10.0, target.cy) }
-                        else -> { tip = Vec2(target.cx, target.top - 1.2); tail = Vec2(target.cx, target.top - 9.0) }
-                    }
-                    drawArrow(tail, tip, 0.0, c, 2.2f, false, true, effAlpha)
-                    mark.label?.let { lbl ->
-                        val (lx, ly) = pt(tail)
-                        textPaint.color = withAlpha(c, effAlpha)
-                        textPaint.textSize = 14f
-                        textPaint.textAlign = Paint.Align.CENTER
-                        canvas.drawText(lbl, lx, ly - 8f, textPaint)
-                    }
-                }
                 is FieldMark -> {
                     val (cx, cy) = pt(mark.x, mark.y)
                     val rad = len(mark.radius)
@@ -458,37 +500,6 @@ object MotionBitmapRenderer {
                     fillPaint.color = withAlpha(toneColor(mark.fill), effAlpha)
                     canvas.drawCircle(cx, cy, r, fillPaint)
                 }
-                is SpringLinkMark -> {
-                    val a = frame.boundsById[mark.from]?.center ?: return
-                    val b = frame.boundsById[mark.to]?.center ?: return
-                    val (x0, y0) = pt(a); val (x1, y1) = pt(b)
-                    strokePaint.color = withAlpha(toneColor(mark.stroke), effAlpha)
-                    strokePaint.strokeWidth = 2f
-                    val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(1f)
-                    val ux = (x1 - x0) / dist; val uy = (y1 - y0) / dist
-                    val nx = -uy; val ny = ux
-                    val path = Path().apply {
-                        moveTo(x0, y0)
-                        for (i in 1..6) {
-                            val t = i / 7f
-                            val sign = if (i % 2 == 0) 1f else -1f
-                            lineTo(x0 + (x1 - x0) * t + nx * 6f * sign, y0 + (y1 - y0) * t + ny * 6f * sign)
-                        }
-                        lineTo(x1, y1)
-                    }
-                    canvas.drawPath(path, strokePaint)
-                }
-                is SpotlightMark -> {
-                    val b = frame.boundsById[mark.target]?.expand(mark.pad) ?: return
-                    val (x, y) = pt(b.left, b.top)
-                    val rect = RectF(x, y, x + len(b.width), y + len(b.height))
-                    val c = toneColor(mark.tone)
-                    fillPaint.color = withAlpha(c, effAlpha * 0.14)
-                    canvas.drawRoundRect(rect, 14f, 14f, fillPaint)
-                    strokePaint.color = withAlpha(c, effAlpha * 0.85)
-                    strokePaint.strokeWidth = 2.5f
-                    canvas.drawRoundRect(rect, 14f, 14f, strokePaint)
-                }
                 is GroupMark -> {
                     val (px, py) = pt(mark.ox, mark.oy)
                     canvas.save()
@@ -503,6 +514,7 @@ object MotionBitmapRenderer {
         }
 
         frame.marks.forEach { drawMark(it) }
+        deferredWorldMarks.forEach { (m, a) -> drawWorldAnchored(m, a) }
 
         // Render flow dots at timeMs
         val flows = MotionParticlesEngine().evaluateFlows(timeMs / 1000.0, frame.marks, frame.boundsById)

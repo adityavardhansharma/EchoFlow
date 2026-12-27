@@ -108,9 +108,15 @@ object MotionDrawRenderer {
             drawTrail(ribbon, m, scheme, dark)
         }
 
-        // 2. Main scene marks
+        // 2. Main scene marks (anchor-based marks referencing world-space boundsById defer to pass 2b)
+        val deferredWorldMarks = ArrayList<Pair<MotionMark, Float>>()
         for (mark in snapshot.marks) {
-            drawMark(mark, m, snapshot, scheme, dark, measurer, activeHandleId, iconPainters, parentAlpha = 1f)
+            drawMark(mark, m, snapshot, scheme, dark, measurer, activeHandleId, iconPainters, parentAlpha = 1f, deferredWorldMarks = deferredWorldMarks)
+        }
+
+        // 2b. World-space anchored marks (ConnectMark, BracketMark, PointerMark, SpotlightMark, SpringLinkMark)
+        for ((wMark, wAlpha) in deferredWorldMarks) {
+            drawWorldAnchoredMark(wMark, wAlpha, m, snapshot, scheme, dark, measurer)
         }
 
         // 3. Animated flow packets on top of connectors
@@ -138,6 +144,7 @@ object MotionDrawRenderer {
         activeHandleId: String?,
         iconPainters: Map<String, VectorPainter>,
         parentAlpha: Float,
+        deferredWorldMarks: MutableList<Pair<MotionMark, Float>>,
     ) {
         val alpha = (mark.opacity.toFloat().coerceIn(0f, 1f) * parentAlpha).coerceIn(0f, 1f)
         if (alpha <= 0.01f) return
@@ -163,25 +170,9 @@ object MotionDrawRenderer {
                 scheme = scheme,
                 measurer = measurer,
             )
-            is ConnectMark -> {
-                val a = snap.boundsById[mark.from] ?: return
-                val b = snap.boundsById[mark.to] ?: return
-                val start = a.edgeToward(b.center, clearance = 1.0)
-                val end = b.edgeToward(a.center, clearance = 1.0)
-                drawArrow(
-                    start = start,
-                    end = end,
-                    curve = mark.curve,
-                    stroke = resolveColor(mark.stroke, scheme, dark).copy(alpha = alpha),
-                    widthPx = max(1.5f, m.len(mark.width * 0.45)),
-                    dashed = mark.dashed,
-                    trim = mark.trim,
-                    arrowHead = mark.arrow,
-                    label = mark.label,
-                    m = m,
-                    scheme = scheme,
-                    measurer = measurer,
-                )
+            is ConnectMark, is BracketMark, is PointerMark, is SpotlightMark, is SpringLinkMark -> {
+                // Always draw in world coordinates outside any GroupMark transform since boundsById is already world-space
+                deferredWorldMarks += mark to alpha
             }
             is PathMark -> drawPathMark(mark, m, scheme, dark, alpha)
             is PolyMark -> drawPolyMark(mark, m, scheme, dark, alpha)
@@ -213,12 +204,8 @@ object MotionDrawRenderer {
                     cornerRadius = CornerRadius(4.dp.toPx()),
                 )
             }
-            is BracketMark -> drawBracket(mark, m, snap, scheme, dark, measurer, alpha)
-            is PointerMark -> drawPointer(mark, m, snap, scheme, dark, measurer, alpha)
-            is SpotlightMark -> drawSpotlight(mark, m, snap, scheme, dark, alpha)
             is HandleMark -> drawHandle(mark, m, snap, scheme, dark, measurer, activeHandleId == mark.id, alpha)
             is BodyMark -> drawBody(mark, m, scheme, dark, measurer, alpha)
-            is SpringLinkMark -> drawSpringLink(mark, m, snap, scheme, dark, alpha)
             is FieldMark -> drawField(mark, m, snap, scheme, dark, alpha)
             is GroupMark -> {
                 val pivot = m.pt(mark.ox, mark.oy)
@@ -228,11 +215,49 @@ object MotionDrawRenderer {
                     if (mark.scale != 1.0) scale(mark.scale.toFloat(), mark.scale.toFloat(), pivot)
                 }) {
                     for (child in mark.children) {
-                        drawMark(child, m, snap, scheme, dark, measurer, activeHandleId, iconPainters, parentAlpha = alpha)
+                        drawMark(child, m, snap, scheme, dark, measurer, activeHandleId, iconPainters, parentAlpha = alpha, deferredWorldMarks = deferredWorldMarks)
                     }
                 }
             }
             is FlowMark, is ParticlesMark -> Unit // Rendered by flow & particle passes
+        }
+    }
+
+    private fun DrawScope.drawWorldAnchoredMark(
+        mark: MotionMark,
+        alpha: Float,
+        m: Mapper,
+        snap: MotionRenderSnapshot,
+        scheme: ColorScheme,
+        dark: Boolean,
+        measurer: TextMeasurer,
+    ) {
+        when (mark) {
+            is ConnectMark -> {
+                val a = snap.boundsById[mark.from] ?: return
+                val b = snap.boundsById[mark.to] ?: return
+                val start = a.edgeToward(b.center, clearance = 1.0)
+                val end = b.edgeToward(a.center, clearance = 1.0)
+                drawArrow(
+                    start = start,
+                    end = end,
+                    curve = mark.curve,
+                    stroke = resolveColor(mark.stroke, scheme, dark).copy(alpha = alpha),
+                    widthPx = max(1.5f, m.len(mark.width * 0.45)),
+                    dashed = mark.dashed,
+                    trim = mark.trim,
+                    arrowHead = mark.arrow,
+                    label = mark.label,
+                    m = m,
+                    scheme = scheme,
+                    measurer = measurer,
+                )
+            }
+            is BracketMark -> drawBracket(mark, m, snap, scheme, dark, measurer, alpha)
+            is PointerMark -> drawPointer(mark, m, snap, scheme, dark, measurer, alpha)
+            is SpotlightMark -> drawSpotlight(mark, m, snap, scheme, dark, alpha)
+            is SpringLinkMark -> drawSpringLink(mark, m, snap, scheme, dark, alpha)
+            else -> Unit
         }
     }
 

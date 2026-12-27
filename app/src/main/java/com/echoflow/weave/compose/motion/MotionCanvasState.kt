@@ -258,7 +258,7 @@ class MotionCanvasState(
             target = frame.camera,
             view = scene.view,
             boundsById = bounds,
-            reducedMotion = reducedMotion,
+            reducedMotion = reducedMotion || (simDt == 0.0 && !isPlaying),
         )
 
         latestSnapshot = MotionRenderSnapshot(

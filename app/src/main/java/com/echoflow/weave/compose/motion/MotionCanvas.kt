@@ -41,7 +41,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +55,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
@@ -131,16 +136,22 @@ fun MotionCanvas(
     val handlePlaces = remember(resolvedNode) { collectHandlePlaces(resolvedNode) }
     val markTapHandlers = remember(resolvedNode) { collectMarkTapHandlers(resolvedNode) }
 
-    // 120fps zero-recomposition frame loop (foreground-only, skipped when paused, empty, or reducedMotion)
+    // 120fps zero-recomposition frame loop (foreground & on-screen only; suspended when scrolled off-screen, paused, empty, or reducedMotion)
     val lifecycle = LocalLifecycleOwner.current
     val hasRenderableContent = compiled.marks.isNotEmpty() || compiled.beats.isNotEmpty()
-    LaunchedEffect(state, state.isPlaying, reducedMotion, hasRenderableContent, lifecycle) {
-        if (reducedMotion || !hasRenderableContent || !state.isPlaying) return@LaunchedEffect
+    var stageVisible by remember { mutableStateOf(true) }
+    val blockVisible = stageVisible && (!ctx.controller.onScreen || ctx.controller.visibleFraction > 0f)
+    LaunchedEffect(state, state.isPlaying, reducedMotion, hasRenderableContent, blockVisible, lifecycle) {
+        if (reducedMotion || !hasRenderableContent || !state.isPlaying || !blockVisible) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             var lastAutoWriteNs = 0L
             while (true) {
                 withFrameNanos { now ->
+                    if (ctx.controller.onScreen && ctx.controller.visibleFraction <= 0f) {
+                        lastNanos = 0L
+                        return@withFrameNanos
+                    }
                     if (lastNanos != 0L) {
                         val dt = ((now - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
                         val updates = state.stepFrame(dt, reducedMotion)
@@ -181,6 +192,9 @@ fun MotionCanvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(canvasHeight)
+                    .onGloballyPositioned { coords ->
+                        stageVisible = coords.isAttached && coords.size.height > 0 && coords.boundsInWindow().height > 0f
+                    }
                     .semantics { contentDescription = node.str("label") ?: "Interactive motion canvas" }
                     .pointerInput(state, compiled.interactiveCamera, markTapHandlers, cover, reducedMotion) {
                         val minTouchPx = with(density) { 48.dp.toPx() }
@@ -225,6 +239,7 @@ fun MotionCanvas(
                     }
                     .pointerInput(state, handlePlaces, compiled.interactiveCamera, cover, reducedMotion) {
                         val minTouchPx = with(density) { 48.dp.toPx() }
+                        val touchSlop = viewConfiguration.touchSlop
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val w = size.width.toDouble()
@@ -236,128 +251,139 @@ fun MotionCanvas(
                             val snap = state.snapshot()
                             var activeHandle: HandleMark? = state.handles.hitTest(downView, snap.marks, minHitRadius = hitRadView)
                             var grabbedBodyId: String? = null
+                            var canvasDragStarted = false
                             var lastEventTimeNs = System.nanoTime()
+                            var lastPos = down.position
 
-                            if (activeHandle != null) {
-                                val u = state.handles.beginDrag(activeHandle, downView, state.scene.view)
-                                state.refreshNow(reducedMotion)
-                                if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
-                                if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
-                                down.consume()
-                            } else {
-                                val hitBody = state.physics.hitTest(downView, minHitRadius = hitRadView)
-                                if (hitBody != null) {
-                                    state.physics.grabBody(hitBody.id, downView)
+                            try {
+                                if (activeHandle != null) {
+                                    val u = state.handles.beginDrag(activeHandle, downView, state.scene.view)
                                     state.refreshNow(reducedMotion)
-                                    grabbedBodyId = hitBody.id
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
+                                    if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
                                     down.consume()
                                 } else {
-                                    state.setTouchPos(downView)
-                                    if (node.args["onDrag"] != null) {
-                                        fireCanvasFn(
-                                            "onDrag",
-                                            WRec.of("x" to WNum.of(downView.x), "y" to WNum.of(downView.y), "dx" to WNum(0.0), "dy" to WNum(0.0), "start" to WBool.TRUE),
-                                        )
+                                    val hitBody = state.physics.hitTest(downView, minHitRadius = hitRadView)
+                                    if (hitBody != null) {
+                                        state.physics.grabBody(hitBody.id, downView)
+                                        state.refreshNow(reducedMotion)
+                                        grabbedBodyId = hitBody.id
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        down.consume()
+                                    } else {
+                                        state.setTouchPos(downView)
                                     }
                                 }
-                            }
 
-                            var lastPos = down.position
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressed = event.changes.filter { it.pressed }
-                                if (pressed.isEmpty()) break
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
 
-                                val nowNs = System.nanoTime()
-                                val dtSec = ((nowNs - lastEventTimeNs) / 1_000_000_000.0).coerceIn(0.002, 0.05)
-                                lastEventTimeNs = nowNs
+                                    val nowNs = System.nanoTime()
+                                    val dtSec = ((nowNs - lastEventTimeNs) / 1_000_000_000.0).coerceIn(0.002, 0.05)
+                                    lastEventTimeNs = nowNs
 
-                                // Two-finger pinch-zoom & pan camera AND/OR Canvas onPinch callback
-                                if (pressed.size >= 2 && activeHandle == null && grabbedBodyId == null && (compiled.interactiveCamera || node.args["onPinch"] != null)) {
-                                    val zoom = event.calculateZoom()
-                                    val pan = event.calculatePan()
-                                    if (node.args["onPinch"] != null && zoom != 1f) {
-                                        val centroid = event.calculateCentroid(useCurrent = true)
-                                        if (centroid != Offset.Unspecified) {
-                                            val cv = state.camera.screenToView(centroid.x.toDouble(), centroid.y.toDouble(), state.scene.view, w, h, cover)
-                                            fireCanvasFn(
-                                                "onPinch",
-                                                WRec.of("scale" to WNum.of(zoom.toDouble()), "cx" to WNum.of(cv.x), "cy" to WNum.of(cv.y)),
-                                            )
+                                    // Two-finger pinch-zoom & pan camera AND/OR Canvas onPinch callback
+                                    if (pressed.size >= 2 && activeHandle == null && grabbedBodyId == null && (compiled.interactiveCamera || node.args["onPinch"] != null)) {
+                                        val zoom = event.calculateZoom()
+                                        val pan = event.calculatePan()
+                                        if (node.args["onPinch"] != null && zoom != 1f) {
+                                            val centroid = event.calculateCentroid(useCurrent = true)
+                                            if (centroid != Offset.Unspecified) {
+                                                val cv = state.camera.screenToView(centroid.x.toDouble(), centroid.y.toDouble(), state.scene.view, w, h, cover)
+                                                fireCanvasFn(
+                                                    "onPinch",
+                                                    WRec.of("scale" to WNum.of(zoom.toDouble()), "cx" to WNum.of(cv.x), "cy" to WNum.of(cv.y)),
+                                                )
+                                            }
                                         }
-                                    }
-                                    if (compiled.interactiveCamera) {
-                                        if (zoom != 1f) state.camera.zoomBy(zoom.toDouble())
-                                        if (pan != Offset.Zero) {
-                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
-                                            state.camera.panByViewDelta(pan.x / curPpu, pan.y / curPpu, state.scene.view)
+                                        if (compiled.interactiveCamera) {
+                                            if (zoom != 1f) state.camera.zoomBy(zoom.toDouble())
+                                            if (pan != Offset.Zero) {
+                                                val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
+                                                state.camera.panByViewDelta(pan.x / curPpu, pan.y / curPpu, state.scene.view)
+                                            }
+                                            state.refreshNow(reducedMotion)
                                         }
-                                        state.refreshNow(reducedMotion)
+                                        pressed.forEach { it.consume() }
+                                        continue
                                     }
-                                    pressed.forEach { it.consume() }
-                                    continue
-                                }
 
-                                val primary = pressed.first()
-                                val delta = primary.positionChange()
-                                lastPos = primary.position
-                                val curView = state.camera.screenToView(primary.position.x.toDouble(), primary.position.y.toDouble(), state.scene.view, w, h, cover)
+                                    val primary = pressed.first()
+                                    val delta = primary.positionChange()
+                                    lastPos = primary.position
+                                    val curView = state.camera.screenToView(primary.position.x.toDouble(), primary.position.y.toDouble(), state.scene.view, w, h, cover)
 
-                                when {
-                                    activeHandle != null -> {
-                                        val u = state.handles.dragTo(activeHandle, curView, state.scene.view)
-                                        state.refreshNow(reducedMotion)
-                                        if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
-                                        if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
-                                        primary.consume()
-                                    }
-                                    grabbedBodyId != null -> {
-                                        state.physics.moveGrabbed(curView, dtSec, state.scene.view)
-                                        state.refreshNow(reducedMotion)
-                                        primary.consume()
-                                    }
-                                    else -> {
-                                        state.setTouchPos(curView)
-                                        if (compiled.interactiveCamera && delta != Offset.Zero) {
-                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
-                                            state.camera.panByViewDelta(delta.x / curPpu, delta.y / curPpu, state.scene.view)
+                                    when {
+                                        activeHandle != null -> {
+                                            val u = state.handles.dragTo(activeHandle, curView, state.scene.view)
+                                            state.refreshNow(reducedMotion)
+                                            if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                            val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
+                                            if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
+                                            primary.consume()
+                                        }
+                                        grabbedBodyId != null -> {
+                                            state.physics.moveGrabbed(curView, dtSec, state.scene.view)
                                             state.refreshNow(reducedMotion)
                                             primary.consume()
-                                        } else if (node.args["onDrag"] != null && delta != Offset.Zero) {
-                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
-                                            fireCanvasFn(
-                                                "onDrag",
-                                                WRec.of(
-                                                    "x" to WNum.of(curView.x),
-                                                    "y" to WNum.of(curView.y),
-                                                    "dx" to WNum.of(delta.x / curPpu),
-                                                    "dy" to WNum.of(delta.y / curPpu),
-                                                    "start" to WBool.FALSE,
-                                                ),
-                                            )
-                                            primary.consume()
+                                        }
+                                        else -> {
+                                            state.setTouchPos(curView)
+                                            if (compiled.interactiveCamera && delta != Offset.Zero) {
+                                                val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
+                                                state.camera.panByViewDelta(delta.x / curPpu, delta.y / curPpu, state.scene.view)
+                                                state.refreshNow(reducedMotion)
+                                                primary.consume()
+                                            } else if (node.args["onDrag"] != null && delta != Offset.Zero) {
+                                                if (!canvasDragStarted) {
+                                                    val moved = (primary.position - down.position).getDistance()
+                                                    if (moved >= touchSlop) {
+                                                        canvasDragStarted = true
+                                                        fireCanvasFn(
+                                                            "onDrag",
+                                                            WRec.of("x" to WNum.of(downView.x), "y" to WNum.of(downView.y), "dx" to WNum(0.0), "dy" to WNum(0.0), "start" to WBool.TRUE),
+                                                        )
+                                                    }
+                                                }
+                                                if (canvasDragStarted) {
+                                                    val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
+                                                    fireCanvasFn(
+                                                        "onDrag",
+                                                        WRec.of(
+                                                            "x" to WNum.of(curView.x),
+                                                            "y" to WNum.of(curView.y),
+                                                            "dx" to WNum.of(delta.x / curPpu),
+                                                            "dy" to WNum.of(delta.y / curPpu),
+                                                            "start" to WBool.FALSE,
+                                                        ),
+                                                    )
+                                                    primary.consume()
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                            }
-
-                            // Release & fling handoff
-                            if (activeHandle != null) {
-                                state.handles.endDrag()
-                                state.refreshNow(reducedMotion)
-                                ctx.controller.endDrag()
-                            } else if (grabbedBodyId != null) {
-                                state.physics.releaseGrabbed()
-                                state.refreshNow(reducedMotion)
-                            } else {
-                                state.setTouchPos(null)
-                                if (node.args["onDragEnd"] != null) {
-                                    val endV = state.camera.screenToView(lastPos.x.toDouble(), lastPos.y.toDouble(), state.scene.view, w, h, cover)
-                                    fireCanvasFn("onDragEnd", WRec.of("x" to WNum.of(endV.x), "y" to WNum.of(endV.y)))
+                            } finally {
+                                // Always release handles, grabbed bodies, touchPos & controller drag even on cancellation
+                                if (activeHandle != null) {
+                                    state.handles.endDrag()
+                                    state.refreshNow(reducedMotion)
                                     ctx.controller.endDrag()
+                                } else if (grabbedBodyId != null) {
+                                    state.physics.releaseGrabbed()
+                                    state.refreshNow(reducedMotion)
+                                } else {
+                                    state.setTouchPos(null)
+                                    if (canvasDragStarted) {
+                                        if (node.args["onDragEnd"] != null) {
+                                            val endV = state.camera.screenToView(lastPos.x.toDouble(), lastPos.y.toDouble(), state.scene.view, w, h, cover)
+                                            fireCanvasFn("onDragEnd", WRec.of("x" to WNum.of(endV.x), "y" to WNum.of(endV.y)))
+                                        }
+                                        ctx.controller.endDrag()
+                                    }
                                 }
                             }
                         }
