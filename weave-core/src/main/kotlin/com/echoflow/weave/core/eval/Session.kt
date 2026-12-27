@@ -530,28 +530,68 @@ class Session(
 
     private fun deferredArgs(a: WAction, ev: Evaluator): Deferred {
         // Names and places the host needs as names, not values: `!ask(update: [a, b])`,
-        // `!tool(into: $x)` (03 §9.2, §13.2).
+        // `!tool(into: $x)`, `!ai(..., into: $x)` (03 §9.2, §13.2).
         fun asNames(e: Expr): WValue = when (e) {
             is ListLit -> WList(e.items.map { (it as? Name)?.let { n -> WStr(n.name) } ?: ev.topLevel(it, a.scope) })
             is Name -> WList(listOf(WStr(e.name)))
             else -> ev.topLevel(e, a.scope)
         }
-        fun asPlace(e: Expr): WValue = (e as? StateRef)?.let { WStr("$" + it.name) } ?: ev.topLevel(e, a.scope)
+        val nb = NodeBuilder(ev)
+        fun asPlace(e: Expr): WValue = nb.place(e, a.scope)?.let { WStr(it.toString()) }
+            ?: (e as? StateRef)?.let { WStr("$" + it.name) }
+            ?: ev.topLevel(e, a.scope)
         val args = a.args.mapIndexed { i, e ->
             when {
                 a.kind == "ask" && i == 1 -> asNames(e)
                 a.kind == "tool" && i == 2 -> asPlace(e)
+                a.kind == "ai" && i == 1 -> asPlace(e)
                 else -> ev.topLevel(e, a.scope)
             }
         }
         val named = a.named.associate { (k, v) ->
             k to when {
                 a.kind == "ask" && k == "update" -> asNames(v)
-                a.kind == "tool" && k == "into" -> asPlace(v)
+                (a.kind == "tool" || a.kind == "ai") && k == "into" -> asPlace(v)
                 else -> ev.topLevel(v, a.scope)
             }
         }
         return Deferred(a, args, named)
+    }
+
+    /**
+     * Parses a serialized place string such as `$result` or `$form.output` back into a [Place].
+     */
+    fun parsePlace(raw: String): Place? {
+        val clean = raw.trim().removePrefix("$")
+        if (clean.isEmpty()) return null
+        val parts = clean.split('.')
+        val root = parts.first().substringBefore('[')
+        if (root.isEmpty()) return null
+        val path = ArrayList<WValue>()
+        fun addBrackets(segment: String) {
+            Regex("""\[([^\]]+)]""").findAll(segment).forEach { m ->
+                val inner = m.groupValues[1].trim()
+                val num = inner.toDoubleOrNull()
+                path += if (num != null) WNum.of(num) else WStr(inner.trim('"', '\''))
+            }
+        }
+        addBrackets(parts.first())
+        for (seg in parts.drop(1)) {
+            val head = seg.substringBefore('[')
+            if (head.isNotEmpty()) path += WStr(head)
+            addBrackets(seg)
+        }
+        return Place(root, path)
+    }
+
+    /**
+     * Writes an async AI/tool completion result into [place] and runs [thenAction] (on success) or
+     * [onErrorAction] (on error) in a single transaction.
+     */
+    fun completeAsync(place: Place, result: WRec, thenAction: WValue? = null, onErrorAction: WValue? = null) {
+        val hasError = result["error"] != WNull && result["error"].truthy()
+        val followUp = if (hasError) onErrorAction else thenAction
+        input(place, result, onChange = followUp, drag = false)
     }
 
     private fun deferred(d: Deferred, fromEffect: Boolean, chain: IntArray) {
