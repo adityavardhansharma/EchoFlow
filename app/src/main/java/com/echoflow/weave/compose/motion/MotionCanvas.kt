@@ -30,6 +30,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -46,6 +48,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,6 +101,7 @@ fun MotionCanvas(
     node: WNode,
     ctx: RenderCtx,
     modifier: Modifier = Modifier,
+    allowExpand: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val reducedMotion = rememberReducedMotion()
@@ -187,6 +192,38 @@ fun MotionCanvas(
 
     val canvasHeight = TokenResolver.heightOr(node.args["h"], "l", ctx.screenHeight)
     val stageShape = RoundedCornerShape(18.dp)
+    var expandedStage by remember { mutableStateOf(false) }
+
+    if (expandedStage && allowExpand) {
+        Dialog(
+            onDismissRequest = { expandedStage = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Surface(
+                color = scheme.surface,
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                shape = RoundedCornerShape(24.dp),
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = node.str("label") ?: "Interactive Stage",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                        )
+                        IconButton(onClick = { expandedStage = false }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close stage", tint = scheme.onSurfaceVariant)
+                        }
+                    }
+                    MotionCanvas(node = node, ctx = ctx, modifier = Modifier.fillMaxWidth(), allowExpand = false)
+                }
+            }
+        }
+    }
 
     fun fireCanvasFn(key: String, payload: WRec) {
         val fn = node.args[key] as? WFn ?: return
@@ -427,6 +464,42 @@ fun MotionCanvas(
                     iconPainters = iconPainters,
                 )
             }
+
+            // Zoom badge when interactive camera is zoomed away from 1.0× (isolated composable so parent never recomposes)
+            if (compiled.interactiveCamera) {
+                CameraZoomBadge(
+                    state = state,
+                    reducedMotion = reducedMotion,
+                    onReset = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+                )
+            }
+
+            // Full-screen immersive stage expand button for complex motion/physics canvases
+            if (allowExpand && (compiled.hasBeats || compiled.physics || compiled.interactiveCamera)) {
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainerHigh.copy(alpha = 0.82f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            expandedStage = true
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.Fullscreen,
+                            contentDescription = "Expand motion stage",
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
         }
 
         // Synced narration caption pill for beat-driven explainers
@@ -448,6 +521,36 @@ fun MotionCanvas(
                 onHaptic = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
             )
         }
+    }
+}
+
+@Composable
+private fun CameraZoomBadge(
+    state: MotionCanvasState,
+    reducedMotion: Boolean,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    @Suppress("UNUSED_VARIABLE")
+    val tick = state.frameVersion
+    val curZoom = state.camera.effectiveZoom()
+    if (kotlin.math.abs(curZoom - 1.0) <= 0.08) return
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.88f),
+        modifier = modifier.clickable {
+            state.camera.resetUserOverride()
+            state.refreshNow(reducedMotion)
+            onReset()
+        },
+    ) {
+        Text(
+            text = String.format(java.util.Locale.US, "%.1f×", curZoom),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = scheme.primary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        )
     }
 }
 
@@ -628,6 +731,36 @@ private fun MotionPlaybackDock(
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
+                        }
+                        if (scene.beats.size in 2..6) {
+                            Spacer(Modifier.width(4.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                scene.beats.forEachIndexed { idx, _ ->
+                                    val active = idx == state.activeBeatIndex
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (active) scheme.primary else scheme.surfaceContainerHighest,
+                                        modifier = Modifier
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable {
+                                                state.stepBeat(idx - state.activeBeatIndex, reducedMotion)
+                                                onHaptic()
+                                            },
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = if (active) 9.dp else 6.dp),
+                                        ) {
+                                            Text(
+                                                text = "${idx + 1}",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -58,6 +58,17 @@ data class SimBody(
     var fixed: Boolean,
 )
 
+/** Transient collision or wall-bounce impact shockwave rendered by DrawScope. */
+data class PhysicsImpact(
+    val x: Double,
+    val y: Double,
+    val intensity: Double,
+    val ageSec: Double = 0.0,
+    val maxAgeSec: Double = 0.36,
+) {
+    val progress: Double get() = (ageSec / maxAgeSec.coerceAtLeast(1e-3)).coerceIn(0.0, 1.0)
+}
+
 /**
  * Fixed-timestep 120Hz 2D rigid-body, spring-link, wall-bounce, elastic-collision,
  * touch-field, and finger-fling physics engine for interactive Weave `Canvas` scenes.
@@ -66,6 +77,7 @@ class MotionPhysicsWorld {
     private val bodies = LinkedHashMap<String, SimBody>()
     private val bodyChains = LinkedHashMap<String, List<MotionScene.Companion.GroupTransform>>()
     private val groupedFields = java.util.IdentityHashMap<FieldMark, FieldMark>()
+    private val impacts = ArrayList<PhysicsImpact>()
     private var accumulator = 0.0
 
     var grabbedBodyId: String? = null
@@ -78,16 +90,28 @@ class MotionPhysicsWorld {
         /** 6 substeps at 120Hz covers the full 50ms frame clamp (20fps) without falling behind. */
         const val MAX_SUBSTEPS = 6
         const val MAX_SPEED = 240.0
+        const val MAX_IMPACTS = 16
+        const val IMPACT_SPEED_THRESHOLD = 14.0
     }
 
     fun clear() {
         bodies.clear()
         bodyChains.clear()
         groupedFields.clear()
+        impacts.clear()
         accumulator = 0.0
         grabbedBodyId = null
         grabVx = 0.0
         grabVy = 0.0
+    }
+
+    fun activeImpacts(): List<PhysicsImpact> = impacts.toList()
+
+    private fun recordImpact(x: Double, y: Double, speed: Double) {
+        if (speed < IMPACT_SPEED_THRESHOLD) return
+        val intensity = ((speed - IMPACT_SPEED_THRESHOLD) / 90.0).coerceIn(0.25, 1.0)
+        if (impacts.size >= MAX_IMPACTS) impacts.removeAt(0)
+        impacts += PhysicsImpact(x = x, y = y, intensity = intensity, ageSec = 0.0)
     }
 
     fun bodyState(id: String): SimBody? = bodies[id]
@@ -387,6 +411,17 @@ class MotionPhysicsWorld {
                 a.vy -= impulse * invMA * ny
                 b.vx += impulse * invMB * nx
                 b.vy += impulse * invMB * ny
+                recordImpact(a.x + nx * a.r, a.y + ny * a.r, abs(velAlongNormal))
+            }
+        }
+
+        // 5. Age and prune impact shockwave ripples
+        if (impacts.isNotEmpty()) {
+            val iter = impacts.listIterator()
+            while (iter.hasNext()) {
+                val imp = iter.next()
+                val nextAge = imp.ageSec + dt
+                if (nextAge >= imp.maxAgeSec) iter.remove() else iter.set(imp.copy(ageSec = nextAge))
             }
         }
     }
@@ -401,20 +436,32 @@ class MotionPhysicsWorld {
             if (reflectVelocity) b.vx = 0.0
         } else if (b.x < minX) {
             b.x = minX
-            if (reflectVelocity && b.vx < 0) b.vx = -b.vx * b.bounce
+            if (reflectVelocity && b.vx < 0) {
+                recordImpact(view.x, b.y, abs(b.vx))
+                b.vx = -b.vx * b.bounce
+            }
         } else if (b.x > maxX) {
             b.x = maxX
-            if (reflectVelocity && b.vx > 0) b.vx = -b.vx * b.bounce
+            if (reflectVelocity && b.vx > 0) {
+                recordImpact(view.x + view.w, b.y, abs(b.vx))
+                b.vx = -b.vx * b.bounce
+            }
         }
         if (minY > maxY) {
             b.y = view.center.y
             if (reflectVelocity) b.vy = 0.0
         } else if (b.y < minY) {
             b.y = minY
-            if (reflectVelocity && b.vy < 0) b.vy = -b.vy * b.bounce
+            if (reflectVelocity && b.vy < 0) {
+                recordImpact(b.x, view.y, abs(b.vy))
+                b.vy = -b.vy * b.bounce
+            }
         } else if (b.y > maxY) {
             b.y = maxY
-            if (reflectVelocity && b.vy > 0) b.vy = -b.vy * b.bounce
+            if (reflectVelocity && b.vy > 0) {
+                recordImpact(b.x, view.y + view.h, abs(b.vy))
+                b.vy = -b.vy * b.bounce
+            }
         }
     }
 
