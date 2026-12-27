@@ -1082,7 +1082,6 @@ class WidgetManualRefresh : ActionCallback {
         // Offload potentially slow web/AI refreshes to WorkManager so Glance's broadcast timeout is never hit
         val req = androidx.work.OneTimeWorkRequestBuilder<WeaveWidgetWorker>()
             .setInputData(androidx.work.workDataOf(WeaveWidgetWorker.MANUAL_LIBRARY_ID to libraryId))
-            .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
         androidx.work.WorkManager.getInstance(context).enqueueUniqueWork(
             "weave_widget_manual_$libraryId",
