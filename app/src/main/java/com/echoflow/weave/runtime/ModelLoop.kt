@@ -105,11 +105,8 @@ class ModelLoop(
         val stream = e.named["stream"]?.truthy() ?: true
         val schema = e.named["schema"]?.takeIf { it != WNull }
         val customSystem = (e.named["system"] as? WStr)?.v
-        val imageUri = when (val img = e.named["image"]) {
-            is WImage -> img.uri
-            is WStr -> img.v
-            else -> null
-        }
+        // Security: only accept user-picked or app-generated WImage objects, never arbitrary block-authored path strings
+        val imageUri = (e.named["image"] as? WImage)?.uri
         val messages = ((e.named["messages"] as? WList)?.items ?: emptyList()).mapNotNull { item ->
             when (item) {
                 is WRec -> {
@@ -130,11 +127,11 @@ class ModelLoop(
         val onErrorAction = e.named["onError"]?.takeIf { it != WNull }
 
         if (!model.aiAvailable) {
-            block.completeAsync(place, aiRecord(WNull, "", false, "No AI model configured", enginePref), thenAction, onErrorAction)
+            block.completeAsync(place, aiRecord(WNull, "", false, "No AI model configured", enginePref), thenAction, onErrorAction, fromEffect = e.fromEffect)
             return
         }
         if (!allow(block)) {
-            block.completeAsync(place, aiRecord(WNull, "", false, "Hourly AI limit reached", enginePref), thenAction, onErrorAction)
+            block.completeAsync(place, aiRecord(WNull, "", false, "Hourly AI limit reached", enginePref), thenAction, onErrorAction, fromEffect = e.fromEffect)
             return
         }
 
@@ -170,11 +167,15 @@ class ModelLoop(
                 val finalRec = if (reply.error != null || reply.text == null) {
                     aiRecord(WNull, "", false, reply.error ?: "AI request failed", reply.engine)
                 } else {
-                    val parsed = AiSchema.parseResponse(reply.text, schema, formatter)
-                    aiRecord(parsed, reply.text.trim(), false, null, reply.engine)
+                    val checked = AiSchema.parseChecked(reply.text, schema, formatter)
+                    if (checked.error != null) {
+                        aiRecord(WNull, reply.text.trim(), false, checked.error, reply.engine)
+                    } else {
+                        aiRecord(checked.value, reply.text.trim(), false, null, reply.engine)
+                    }
                 }
                 withContext(Dispatchers.Main) {
-                    block.completeAsync(place, finalRec, thenAction, onErrorAction)
+                    block.completeAsync(place, finalRec, thenAction, onErrorAction, fromEffect = e.fromEffect)
                 }
             } finally {
                 withContext(Dispatchers.Main) {

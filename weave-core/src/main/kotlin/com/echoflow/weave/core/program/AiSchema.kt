@@ -75,16 +75,25 @@ object AiSchema {
         return candidate.substring(start)
     }
 
+    /** Result of structured schema parsing: `error` is non-null when a requested schema could not be parsed. */
+    data class ParseResult(val value: WValue, val error: String? = null)
+
+    fun parseChecked(raw: String, schema: WValue?, formatter: Formatter = Formatter()): ParseResult {
+        if (schema == null || schema == WNull) return ParseResult(WStr(raw.trim()))
+        val jsonText = extractJson(raw) ?: return ParseResult(WNull, "Structured response did not contain JSON")
+        val parsed = TolerantJson.parse(jsonText)?.let { toWValue(it) }
+            ?: return ParseResult(WNull, "Structured response JSON could not be parsed")
+        return ParseResult(coerceToSchema(parsed, schema, Coercion(formatter)))
+    }
+
     /**
      * Parses [raw] according to [schema]. Without a schema returns `WStr(raw.trim())`.
      * With a schema, extracts and parses JSON and coerces matching fields; falls back to
-     * `WStr(raw.trim())` if no JSON can be recovered so apps never crash.
+     * `WStr(raw.trim())` if no JSON can be recovered so callers that ignore errors never crash.
      */
     fun parseResponse(raw: String, schema: WValue?, formatter: Formatter = Formatter()): WValue {
-        if (schema == null || schema == WNull) return WStr(raw.trim())
-        val jsonText = extractJson(raw) ?: return WStr(raw.trim())
-        val parsed = TolerantJson.parse(jsonText)?.let { toWValue(it) } ?: return WStr(raw.trim())
-        return coerceToSchema(parsed, schema, Coercion(formatter))
+        val res = parseChecked(raw, schema, formatter)
+        return if (res.error == null) res.value else WStr(raw.trim())
     }
 
     private fun toWValue(j: TolerantJson.J): WValue = when (j) {
@@ -98,28 +107,30 @@ object AiSchema {
         })
     }
 
-    private fun coerceToSchema(value: WValue, schema: WValue, c: Coercion): WValue = when (schema) {
-        is WRec -> {
-            val rec = value as? WRec ?: return value
-            val out = LinkedHashMap<String, WValue>(rec.fields)
-            for ((k, spec) in schema.fields) {
-                val cur = rec.fields[k] ?: WNull
-                out[k] = coerceToSchema(cur, spec, c)
+    private fun coerceToSchema(value: WValue, schema: WValue, c: Coercion): WValue {
+        return when (schema) {
+            is WRec -> {
+                val rec = value as? WRec ?: return value
+                val out = LinkedHashMap<String, WValue>(rec.fields)
+                for ((k, spec) in schema.fields) {
+                    val cur = rec.fields[k] ?: WNull
+                    out[k] = coerceToSchema(cur, spec, c)
+                }
+                WRec(out)
             }
-            WRec(out)
-        }
-        is WList -> {
-            val itemSpec = schema.items.firstOrNull() ?: return value
-            val list = when (value) {
-                is WList -> value.items
-                WNull -> emptyList()
-                else -> listOf(value)
+            is WList -> {
+                val itemSpec = schema.items.firstOrNull() ?: return value
+                val list = when (value) {
+                    is WList -> value.items
+                    WNull -> emptyList()
+                    else -> listOf(value)
+                }
+                WList(list.map { coerceToSchema(it, itemSpec, c) })
             }
-            WList(list.map { coerceToSchema(it, itemSpec, c) })
+            is WStr -> coercePrimitive(value, schema.v, c)
+            is WSym -> coercePrimitive(value, schema.name, c)
+            else -> value
         }
-        is WStr -> coercePrimitive(value, schema.v, c)
-        is WSym -> coercePrimitive(value, schema.name, c)
-        else -> value
     }
 
     private fun coercePrimitive(v: WValue, typeName: String, c: Coercion): WValue = when (typeName.lowercase()) {

@@ -122,6 +122,8 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
             }
         }
         if (localModels.isNotEmpty() && appEngine != "cloud") {
+            var showAllLocal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            val visibleLocal = if (showAllLocal) localModels else localModels.take(6)
             Text("Preferred on-device model", Modifier.padding(top = Spacing.s), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 androidx.compose.material3.FilterChip(
@@ -129,11 +131,18 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
                     onClick = { viewModel.setEchoUiLocalModel(null) },
                     label = { Text("First installed") },
                 )
-                localModels.take(6).forEach { lm ->
+                visibleLocal.forEach { lm ->
                     androidx.compose.material3.FilterChip(
                         selected = localModelId == lm.id,
                         onClick = { viewModel.setEchoUiLocalModel(lm.id) },
                         label = { Text(lm.name) },
+                    )
+                }
+                if (localModels.size > 6) {
+                    androidx.compose.material3.FilterChip(
+                        selected = showAllLocal,
+                        onClick = { showAllLocal = !showAllLocal },
+                        label = { Text(if (showAllLocal) "Show fewer" else "Show all (${localModels.size})") },
                     )
                 }
             }

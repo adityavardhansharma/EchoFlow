@@ -57,7 +57,7 @@ class WeaveAppAi(private val context: Context) {
 
     /** Resolves a cloud model id ready for hidden UI requests (`!ask`, `lazy`, remix, repair). */
     fun pickCloudModel(): String? {
-        val candidate = settings.echoUiModel.value?.takeIf { it.isNotBlank() }
+        val candidate = settings.getEchoUiModelDirect()?.takeIf { it.isNotBlank() }
             ?: settings.getSelectedModelDirect().takeIf { it.isNotBlank() }
             ?: return null
         if (candidate.startsWith("local/")) return null
@@ -86,35 +86,87 @@ class WeaveAppAi(private val context: Context) {
 
     /** Executes one `!ai(...)` call, streaming partial accumulated text to [onPartial]. */
     suspend fun runAi(request: AiRequest, onPartial: (String) -> Unit = {}): AiReply = withContext(Dispatchers.IO) {
+        val effectivePref = when (request.enginePreference.lowercase()) {
+            "cloud", "local" -> request.enginePreference.lowercase()
+            else -> settings.getEchoUiAppEngineDirect()
+        }
         val resolved = resolveModel(request.enginePreference)
             ?: return@withContext AiReply(
                 text = null,
                 engine = request.enginePreference,
-                error = if (request.enginePreference == "local") "No downloaded on-device model found" else "No cloud or local AI model configured",
+                error = if (effectivePref == "local") "No downloaded on-device model found" else "No cloud or local AI model configured",
             )
         val (modelId, engineLabel) = resolved
-        val history = buildHistory(request)
-        val sb = StringBuilder()
-        val error = runCatching {
-            val completed = withTimeoutOrNull(request.timeoutMs) {
-                runner.stream(
-                    modelId = modelId,
-                    history = history,
-                    systemPrompt = request.systemPrompt,
-                    runId = "weave-ai-${UUID.randomUUID()}",
-                    localWaitTimeoutMillis = 15_000L,
-                ).collect { delta ->
-                    sb.append(delta)
-                    onPartial(sb.toString())
-                }
-                true
-            }
-            if (completed != true) "Timed out" else null
-        }.fold({ it }, { it.message?.take(140) ?: "AI request failed" })
+        val safeImage = sanitizeImageUri(request.imageUri)
+        val mime = safeImage?.let { detectMimeType(it) }
+        val history = buildHistory(request.copy(imageUri = safeImage), mime)
 
-        if (error != null) AiReply(null, engineLabel, error)
-        else if (sb.isBlank()) AiReply(null, engineLabel, "Empty response")
-        else AiReply(sb.toString(), engineLabel, null)
+        suspend fun tryRun(targetModelId: String, label: String): AiReply {
+            val sb = StringBuilder()
+            val error = runCatching {
+                val completed = withTimeoutOrNull(request.timeoutMs) {
+                    runner.stream(
+                        modelId = targetModelId,
+                        history = history,
+                        systemPrompt = request.systemPrompt,
+                        runId = "weave-ai-${UUID.randomUUID()}",
+                        localWaitTimeoutMillis = 15_000L,
+                    ).collect { delta ->
+                        sb.append(delta)
+                        onPartial(sb.toString())
+                    }
+                    true
+                }
+                if (completed != true) "Timed out" else null
+            }.fold({ it }, { it.message?.take(140) ?: "AI request failed" })
+            return if (error != null) AiReply(null, label, error)
+            else if (sb.isBlank()) AiReply(null, label, "Empty response")
+            else AiReply(sb.toString(), label, null)
+        }
+
+        val first = tryRun(modelId, engineLabel)
+        // True "Cloud + Local fallback" when in automatic mode and cloud fails (e.g. offline/network error)
+        if (first.error != null && engineLabel == "cloud" && effectivePref == "auto") {
+            val localFallback = pickLocalModel()
+            if (localFallback != null) {
+                return@withContext tryRun(localFallback.id, "local")
+            }
+        }
+        first
+    }
+
+    /**
+     * Restricts image attachments to user-picked `content://` URIs or app-generated image files
+     * inside EchoFlow's dedicated generated-images directory, preventing arbitrary file exfiltration.
+     */
+    private fun sanitizeImageUri(raw: String?): String? {
+        val uri = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (uri.startsWith("content://")) return uri
+        val file = runCatching {
+            val path = if (uri.startsWith("file://")) android.net.Uri.parse(uri).path else uri
+            path?.let { java.io.File(it).canonicalFile }
+        }.getOrNull() ?: return null
+        val allowedRoots = listOf(
+            java.io.File(appContext.filesDir, "generated_images").canonicalFile,
+            java.io.File(appContext.cacheDir, "weave_camera").canonicalFile,
+        )
+        return if (allowedRoots.any { root -> file.path.startsWith(root.path + java.io.File.separator) } && file.isFile) {
+            file.path
+        } else null
+    }
+
+    private fun detectMimeType(uriStr: String): String {
+        if (uriStr.startsWith("content://")) {
+            runCatching { appContext.contentResolver.getType(android.net.Uri.parse(uriStr)) }
+                .getOrNull()?.takeIf { it.startsWith("image/") }?.let { return it }
+        }
+        val lower = uriStr.lowercase()
+        return when {
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".webp") -> "image/webp"
+            lower.endsWith(".gif") -> "image/gif"
+            else -> "image/png"
+        }
     }
 
     /** Builds a standalone [HiddenModel] usable from Library apps and widgets (cloud + local `!ai`). */
@@ -143,7 +195,7 @@ class WeaveAppAi(private val context: Context) {
     }
 
     companion object {
-        internal fun buildHistory(request: AiRequest): List<ChatMessage> {
+        internal fun buildHistory(request: AiRequest, mimeType: String? = null): List<ChatMessage> {
             val now = System.currentTimeMillis()
             val out = ArrayList<ChatMessage>(request.messages.size + 1)
             request.messages.forEachIndexed { idx, (role, content) ->
@@ -166,7 +218,7 @@ class WeaveAppAi(private val context: Context) {
                 content = request.prompt,
                 createdAt = now + request.messages.size + 1,
                 localAttachmentUri = img,
-                localAttachmentMimeType = if (img != null) "image/png" else null,
+                localAttachmentMimeType = if (img != null) (mimeType ?: "image/png") else null,
             )
             return out
         }

@@ -241,6 +241,7 @@ class SettingsRepository(context: Context, appFlagDao: AppFlagDao? = null) {
     private val _echoUiModel = MutableStateFlow(prefs.getString("echoui_model", null))
     /** "Model for live updates" (05 §8.8); null = the chat's own model. */
     val echoUiModel: StateFlow<String?> = _echoUiModel.asStateFlow()
+    fun getEchoUiModelDirect(): String? = prefs.getString("echoui_model", null)
 
     private val _echoUiAppEngine = MutableStateFlow(getEchoUiAppEngineDirect())
     /** Execution engine for `!ai(...)` inside generated apps and widgets: `auto`, `cloud`, or `local`. */

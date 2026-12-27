@@ -182,7 +182,19 @@ class WeaveBlockController internal constructor(
             )
             val created = Session(next, withExtras, runtime.catalog)
             row?.let { r ->
-                created.restore(StateCodec.decodeState(next, r.stateJson, created.ctx.formatter))
+                val restored = StateCodec.decodeState(next, r.stateJson, created.ctx.formatter)
+                // Clear orphaned `loading: true` flags on persisted !ai records interrupted during shutdown
+                val cleaned = restored.mapValues { (_, v) ->
+                    val rec = v as? com.echoflow.weave.core.eval.WRec
+                    if (rec != null && rec["loading"] == com.echoflow.weave.core.eval.WBool.TRUE &&
+                        "text" in rec.fields && "engine" in rec.fields
+                    ) {
+                        val copy = LinkedHashMap(rec.fields)
+                        copy["loading"] = com.echoflow.weave.core.eval.WBool.FALSE
+                        com.echoflow.weave.core.eval.WRec(copy)
+                    } else v
+                }
+                created.restore(cleaned)
                 if (WeaveRuntime.hasFlag(r.firedJson, "appear")) created.markAppeared()
             }
             session = created
@@ -233,9 +245,10 @@ class WeaveBlockController internal constructor(
         result: com.echoflow.weave.core.eval.WRec,
         thenAction: WValue? = null,
         onErrorAction: WValue? = null,
+        fromEffect: Boolean = false,
     ) {
         val s = session ?: return
-        runCatching { s.completeAsync(place, result, thenAction, onErrorAction) }
+        runCatching { s.completeAsync(place, result, thenAction, onErrorAction, fromEffect = fromEffect) }
         afterEvent()
     }
 

@@ -154,21 +154,27 @@ object WeaveTools {
             val host = url.toHttpUrlOrNull()?.host ?: error("Not a valid address")
             require(!isPrivateHost(host)) { "Only public pages" }
             val req = Request.Builder().url(url).header("Accept", "application/json, text/plain, */*").build()
-            client.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
-                val text = r.body?.let { body ->
-                    val buf = okio.Buffer()
-                    val src = body.source()
-                    while (buf.size < MAX_FETCH_BYTES && src.read(buf, MAX_FETCH_BYTES - buf.size) != -1L) Unit
-                    buf.readString(body.contentType()?.charset() ?: Charsets.UTF_8)
-                }.orEmpty()
-                val parsedJson = parseJsonValue(text)
-                WRec.of(
-                    "status" to WNum.of(r.code),
-                    "url" to WStr(url),
-                    "body" to WStr(text.take(40_000)),
-                    "json" to parsedJson,
-                )
+            val call = bytesClient.newCall(req)
+            kotlinx.coroutines.coroutineScope {
+                val watcher = launch { try { kotlinx.coroutines.awaitCancellation() } finally { call.cancel() } }
+                try {
+                    call.execute().use { r ->
+                        if (!r.isSuccessful) error("HTTP ${r.code}")
+                        val text = r.body?.let { body ->
+                            val buf = okio.Buffer()
+                            val src = body.source()
+                            while (buf.size < MAX_FETCH_BYTES && src.read(buf, MAX_FETCH_BYTES - buf.size) != -1L) Unit
+                            buf.readString(body.contentType()?.charset() ?: Charsets.UTF_8)
+                        }.orEmpty()
+                        val parsedJson = parseJsonValue(text)
+                        WRec.of(
+                            "status" to WNum.of(r.code),
+                            "url" to WStr(url),
+                            "body" to WStr(text.take(40_000)),
+                            "json" to parsedJson,
+                        )
+                    }
+                } finally { watcher.cancel() }
             }
         }
     }
@@ -215,15 +221,23 @@ object WeaveTools {
                 val apiKey = settings.getApiKeyDirect()
                 if (apiKey.isBlank()) return@imageGenerate null
                 val db = AppDatabase.getDatabase(app)
-                val modelId = db.imageModelDao().getAllSync().firstOrNull()?.id
+                val modelId = settings.getImageGenModelDirect().takeIf { it.isNotBlank() }
                     ?: return@imageGenerate null
                 val engine = OpenRouterImageGenerationEngine(OpenRouterService(app), GeneratedImageStore(app, db.generatedImageDao()))
+                val userMsg = com.echoflow.data.ChatMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    chatId = "weave-image",
+                    role = "user",
+                    content = prompt,
+                    createdAt = System.currentTimeMillis(),
+                )
                 val ev = engine.generate(
                     ImageGenerationRequest(
                         chatId = "weave-image",
                         prompt = prompt,
                         modelId = modelId,
                         apiKey = apiKey,
+                        history = listOf(userMsg),
                         aspectRatio = aspect,
                     ),
                 ).firstOrNull { it is ImageGenerationEvent.ImageFile } as? ImageGenerationEvent.ImageFile
