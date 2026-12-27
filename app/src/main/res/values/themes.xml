@@ -2,4 +2,13 @@
 <resources>
 
     <style name="Theme.EchoFlow" parent="android:Theme.DeviceDefault.NoActionBar" />
+
+    <style name="Theme.EchoFlow.TransparentOverlay" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.42</item>
+        <item name="android:windowSoftInputMode">adjustResize|stateVisible</item>
+    </style>
 </resources>
