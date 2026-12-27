@@ -51,7 +51,10 @@ data class MotionRenderSnapshot(
  * composables at zero recompositions during 60–120fps motion.
  */
 @Stable
-class MotionCanvasState(initialScene: MotionScene) {
+class MotionCanvasState(
+    initialScene: MotionScene,
+    initialReducedMotion: Boolean = false,
+) {
     var scene: MotionScene = initialScene
         private set
 
@@ -64,11 +67,18 @@ class MotionCanvasState(initialScene: MotionScene) {
     var frameVersion by mutableIntStateOf(0)
         private set
 
-    var isPlaying by mutableStateOf(initialScene.playing)
+    private var lastDeclaredPlaying: Boolean = initialScene.playing
+
+    var isPlaying by mutableStateOf(
+        if (initialScene.controls || initialScene.hasBeats) initialScene.playing
+        else initialScene.playing || initialScene.hasContinuousMotion,
+    )
         private set
 
     var speedMultiplier by mutableFloatStateOf(1f)
         private set
+
+    private var timelineMsExact: Double = 0.0
 
     var timelineMs by mutableLongStateOf(0L)
         private set
@@ -88,26 +98,42 @@ class MotionCanvasState(initialScene: MotionScene) {
     var touchViewPos: Vec2? = null
         private set
 
-    private var currentFrame: MagicMoveFrame = MagicMove.evaluate(initialScene, 0L, reducedMotion = false)
+    private var currentFrame: MagicMoveFrame = MagicMove.evaluate(initialScene, 0L, reducedMotion = initialReducedMotion)
     private var latestSnapshot: MotionRenderSnapshot = buildSnapshot(currentFrame)
 
     init {
         syncSubsystems(currentFrame.marks)
+        camera.step(0.0, currentFrame.camera, initialScene.view, MotionScene.indexBounds(currentFrame.marks), reducedMotion = initialReducedMotion)
         latestSnapshot = buildSnapshot(currentFrame)
     }
 
     /** Updates the compiled [MotionScene] when Weave state changes without resetting live physics/clock. */
-    fun updateScene(next: MotionScene) {
+    fun updateScene(next: MotionScene, reducedMotion: Boolean = false) {
         val viewChanged = next.view != scene.view
         val beatCountChanged = next.beats.size != scene.beats.size
+        val playingPropChanged = next.playing != lastDeclaredPlaying
         scene = next
+        if (playingPropChanged) {
+            lastDeclaredPlaying = next.playing
+            isPlaying = next.playing
+        }
         if (viewChanged) camera.reset(next.view)
         if (beatCountChanged) {
+            timelineMsExact = 0.0
             timelineMs = 0L
             activeBeatIndex = 0
         }
-        currentFrame = MagicMove.evaluate(scene, timelineMs, reducedMotion = false)
+        currentFrame = MagicMove.evaluate(scene, timelineMs, reducedMotion = reducedMotion)
         syncSubsystems(currentFrame.marks)
+        if (reducedMotion) {
+            camera.step(0.0, currentFrame.camera, scene.view, MotionScene.indexBounds(currentFrame.marks), reducedMotion = true)
+        }
+        latestSnapshot = buildSnapshot(currentFrame)
+        frameVersion++
+    }
+
+    /** Rebuilds the render snapshot immediately (used after direct user drag/pan/zoom when paused or under reduced motion). */
+    fun refreshNow(reducedMotion: Boolean = false) {
         latestSnapshot = buildSnapshot(currentFrame)
         frameVersion++
     }
@@ -116,12 +142,14 @@ class MotionCanvasState(initialScene: MotionScene) {
 
     fun setTouchPos(pos: Vec2?) {
         touchViewPos = pos
+        latestSnapshot = latestSnapshot.copy(touchPos = pos)
         frameVersion++
     }
 
     fun togglePlay() {
         isPlaying = !isPlaying
         if (isPlaying && scene.hasBeats && !scene.loop && timelineMs >= scene.totalDurationMs) {
+            timelineMsExact = 0.0
             timelineMs = 0L
         }
         frameVersion++
@@ -144,7 +172,8 @@ class MotionCanvasState(initialScene: MotionScene) {
     fun seekToFraction(fraction: Float, reducedMotion: Boolean = false) {
         if (!scene.hasBeats) return
         val total = scene.totalDurationMs.coerceAtLeast(1L)
-        timelineMs = (fraction.coerceIn(0f, 1f) * total).toLong()
+        timelineMsExact = fraction.coerceIn(0f, 1f).toDouble() * total
+        timelineMs = timelineMsExact.toLong()
         evaluateAtCurrentTime(0.0, reducedMotion)
     }
 
@@ -152,6 +181,7 @@ class MotionCanvasState(initialScene: MotionScene) {
         if (!scene.hasBeats) return
         val nextIdx = (activeBeatIndex + delta).coerceIn(0, scene.beats.lastIndex)
         timelineMs = MagicMove.beatStartMs(scene, nextIdx)
+        timelineMsExact = timelineMs.toDouble()
         evaluateAtCurrentTime(0.0, reducedMotion)
     }
 
@@ -161,17 +191,15 @@ class MotionCanvasState(initialScene: MotionScene) {
      */
     fun stepFrame(dtSec: Double, reducedMotion: Boolean): List<HandleUpdate> {
         val dt = dtSec.coerceIn(0.0, 0.05)
-        if (dt <= 0.0) return emptyList()
+        if (dt <= 0.0 || !isPlaying) return emptyList()
 
         val scaledDt = dt * speedMultiplier
-        if (isPlaying || !scene.hasBeats) {
-            elapsedSec += scaledDt
-        }
+        elapsedSec += scaledDt
 
-        if (scene.hasBeats && isPlaying) {
-            val total = scene.totalDurationMs.coerceAtLeast(1L)
-            val nextMs = timelineMs + (scaledDt * 1000.0).toLong()
-            timelineMs = if (scene.loop) {
+        if (scene.hasBeats) {
+            val total = scene.totalDurationMs.coerceAtLeast(1L).toDouble()
+            val nextMs = timelineMsExact + scaledDt * 1000.0
+            timelineMsExact = if (scene.loop) {
                 nextMs % total
             } else {
                 if (nextMs >= total) {
@@ -179,6 +207,7 @@ class MotionCanvasState(initialScene: MotionScene) {
                     total
                 } else nextMs
             }
+            timelineMs = timelineMsExact.toLong()
         }
 
         val handleUpdates = evaluateAtCurrentTime(if (reducedMotion) 0.0 else scaledDt, reducedMotion)

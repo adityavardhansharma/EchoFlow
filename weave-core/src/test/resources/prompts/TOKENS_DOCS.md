@@ -6,5 +6,5 @@ Tokenizer: approximate, ceil(UTF-8 bytes / 4). Phase 3 catalog, every component 
 |---|---|---|
 | tier3_balanced_source_docs.txt | 5684 | 3321 |
 | tier3_immersive_source_docs.txt | 5713 | 3351 |
-| tier4_balanced_source_docs.txt | 6131 | 3726 |
-| tier4_immersive_source_docs.txt | 6161 | 3756 |
+| tier4_balanced_source_docs.txt | 6134 | 3730 |
+| tier4_immersive_source_docs.txt | 6164 | 3759 |

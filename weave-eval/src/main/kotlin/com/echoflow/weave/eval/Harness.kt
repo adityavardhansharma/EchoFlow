@@ -53,8 +53,9 @@ private fun usage(): Nothing {
 fun catalogFor(tier: Int, phase: Int) = if (phase <= 1) BuiltinCatalog.forBuild(tier) else BuiltinCatalog.restrictedTo(tier, phase)
 
 fun prepare(run: File, tier: Int, level: IntelligentUiLevel, phase: Int = 1) {
-    // `play` tasks need tier 4 and phase 3 (frame, Canvas gestures, games)
-    val tasks = Tasks.forTier(if (phase >= 3) tier else minOf(tier, 3))
+    // `play` & `motion` tasks need tier 4 and phase 3 (frame, Canvas gestures, unified motion)
+    val base = Tasks.forTier(if (phase >= 3) tier else minOf(tier, 3))
+    val tasks = if (tier >= 4 && phase >= 3) base + MotionTasks.all else base
     File(run, "tasks").mkdirs()
     File(run, "responses").mkdirs()
     File(run, "system.md").writeText(EchoUiPrompt.section(tier, level, catalog = catalogFor(tier, phase)))
@@ -90,7 +91,7 @@ private fun manifest(run: File): Manifest {
     // runs prepared before phases existed are phase 1
     val phase = lines.firstOrNull { it.startsWith("phase\t") }?.substringAfter('\t')?.toInt() ?: 1
     val ids = lines.filterNot { it.startsWith("tier\t") || it.startsWith("level\t") || it.startsWith("phase\t") }.map { it.substringBefore('\t') }
-    val byId = Tasks.all.associateBy { it.id }
+    val byId = (Tasks.all + MotionTasks.all).associateBy { it.id }
     return Manifest(tier, level, phase, ids.mapNotNull { byId[it] })
 }
 

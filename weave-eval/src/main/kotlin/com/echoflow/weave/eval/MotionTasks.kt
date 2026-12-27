@@ -22,7 +22,7 @@ object MotionTasks {
                 prompt = "Visualize the unit circle and its sine wave so I can drag the angle with my finger.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 0, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 0, requireAdvanced = true, requiredMarks = setOf("handle", "plot"), requireHandleBinding = true),
                     Check.Text("angle|sin|cos"),
                 ),
             ),
@@ -40,7 +40,7 @@ object MotionTasks {
                     line(26, 30, px, py, stroke: primary, width: 2),
                     line(px, py, 48, py, stroke: tertiary, dashed: true, width: 1.5),
                     plot(fn: x => 30 - sin((x - 48) * 0.14) * 16, domain: [48, 94], samples: 40, stroke: primary, width: 2),
-                    handle(${'$'}deg, id: "theta", x: px, y: py, constraint: orbit, bounds: [26, 30, 16], snap: 15, autoSpin: 36, tone: primary, label: "{round(${'$'}deg)}°")
+                    handle("theta", value: ${'$'}deg, x: px, y: py, constraint: orbit, bounds: [26, 30, 16], snap: 15, autoSpin: 36, tone: primary, label: "{round(${'$'}deg)}°")
                   ],
                   Row(gap: m) [
                     Metric("Angle", ${'$'}deg, suffix: "°", format: int),
@@ -58,7 +58,7 @@ object MotionTasks {
                 prompt = "Animate how binary search finds 23 in a sorted array step by step.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 3, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 3, requireAdvanced = true, requiredMarks = setOf("box")),
                 ),
             ),
             referenceSource = """
@@ -105,7 +105,7 @@ object MotionTasks {
                 prompt = "Create an interactive spring-mass oscillator where I can grab and fling the mass.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 0, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 0, requireAdvanced = true, requiredMarks = setOf("body", "springLink"), requirePhysics = true),
                 ),
             ),
             referenceSource = """
@@ -130,7 +130,7 @@ object MotionTasks {
                 prompt = "Build an interactive Snell's Law light refraction visualizer with a draggable ray.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 0, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 0, requireAdvanced = true, requiredMarks = setOf("handle", "arrow"), requireHandleBinding = true),
                     Check.Text("glass|air|refract"),
                 ),
             ),
@@ -153,7 +153,7 @@ object MotionTasks {
                     label(86, 52, "Glass (n={${'$'}n2})", style: labelSmall, tone: secondary),
                     arrow(sx, 8, 50, 30, stroke: warning, width: 2.5),
                     arrow(50, 30, ex, 54, stroke: primary, width: 2.5),
-                    handle(${'$'}pos, id: "src", x: sx, y: 8, constraint: line, bounds: [12, 8, 46, 8], tone: warning, label: "Beam")
+                    handle("src", value: ${'$'}pos, x: sx, y: 8, constraint: line, bounds: [12, 8, 46, 8], tone: warning, label: "Beam")
                   ],
                   Slider(${'$'}n2, min: 1.0, max: 2.4, step: 0.05, label: "Refractive index n2")
                 ]
@@ -167,7 +167,7 @@ object MotionTasks {
                 prompt = "Explain the TCP 3-way handshake with animated packet flows.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 3, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 3, requireAdvanced = true, requiredMarks = setOf("box", "connect")),
                 ),
             ),
             referenceSource = """
@@ -204,7 +204,7 @@ object MotionTasks {
                 prompt = "Make a touch-reactive swirling particle vortex I can steer with my finger.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 0, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 0, requireAdvanced = true, requiredMarks = setOf("particles", "field")),
                 ),
             ),
             referenceSource = """
@@ -228,7 +228,7 @@ object MotionTasks {
                 prompt = "Build a 2D elastic bouncing balls sandbox with adjustable gravity.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 0, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 0, requireAdvanced = true, requiredMarks = setOf("body"), requirePhysics = true),
                 ),
             ),
             referenceSource = """
@@ -253,7 +253,7 @@ object MotionTasks {
                 prompt = "Show an animated compound growth curve comparing linear vs exponential growth.",
                 checks = listOf(
                     Check.Has(setOf("Canvas")),
-                    Check.MotionValid(minBeats = 2, requireAdvanced = true),
+                    Check.MotionValid(minBeats = 2, requireAdvanced = true, requiredMarks = setOf("axes", "plot")),
                 ),
             ),
             referenceSource = """

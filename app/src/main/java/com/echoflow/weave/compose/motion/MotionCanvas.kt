@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +66,7 @@ import com.echoflow.ui.theme.rememberReducedMotion
 import com.echoflow.weave.compose.motion.MotionDrawRenderer.renderSnapshot
 import com.echoflow.weave.compose.render.RenderCtx
 import com.echoflow.weave.compose.render.str
+import com.echoflow.weave.compose.render.word
 import com.echoflow.weave.compose.tokens.TokenResolver
 import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.WBool
@@ -71,8 +74,11 @@ import com.echoflow.weave.core.eval.WFn
 import com.echoflow.weave.core.eval.WNode
 import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WRec
+import com.echoflow.weave.core.eval.WValue
 import com.echoflow.weave.core.motion.HandleMark
+import com.echoflow.weave.core.motion.IconMark
 import com.echoflow.weave.core.motion.MotionCompiler
+import com.echoflow.weave.core.motion.MotionScene
 import com.echoflow.weave.core.motion.Vec2
 import kotlin.math.max
 
@@ -92,31 +98,44 @@ fun MotionCanvas(
     val view = LocalView.current
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
+    val cover = node.word("fit") == "cover"
 
-    val compiled = remember(node, ctx.controller.version) {
+    // Resolve spring()/tween() WAnimated arguments on all marks before compiling to MotionScene
+    val resolvedNode = resolveAnimatedTree(node)
+
+    val compiled = remember(resolvedNode, ctx.controller.version) {
         MotionCompiler.compile(
-            canvas = node,
+            canvas = resolvedNode,
             formatter = ctx.formatter,
             callFn = { fn, args -> ctx.controller.callFn(fn, args) },
         )
     }
 
-    // Key by node source statement or viewBox so live state updates preserve physics/clock/camera
-    val stateKey = node.sourceStmt.ifEmpty { node.str("label") ?: "motion_canvas" }
-    val state = remember(stateKey) { MotionCanvasState(compiled) }
-
-    LaunchedEffect(compiled) {
-        state.updateScene(compiled)
+    // Preload real Material vector painters for all IconMarks in this Canvas
+    val iconNames = remember(compiled) {
+        compiled.allMarks().filterIsInstance<IconMark>().map { it.name }.distinct()
+    }
+    val iconPainters = iconNames.associateWith { name ->
+        rememberVectorPainter(TokenResolver.icon(name))
     }
 
-    // Collect handle state places directly from the raw WNode tree so drags write back cleanly
-    val handlePlaces = remember(node) { collectHandlePlaces(node) }
+    // Key by node source statement or viewBox so live state updates preserve physics/clock/camera
+    val stateKey = node.sourceStmt.ifEmpty { node.str("label") ?: "motion_canvas" }
+    val state = remember(stateKey) { MotionCanvasState(compiled, initialReducedMotion = reducedMotion) }
 
-    // 120fps zero-recomposition frame loop (foreground-only, skipped when empty or reducedMotion)
+    LaunchedEffect(compiled, reducedMotion) {
+        state.updateScene(compiled, reducedMotion = reducedMotion)
+    }
+
+    // Collect handle state places & mark-level onTap handlers directly from raw WNode tree
+    val handlePlaces = remember(resolvedNode) { collectHandlePlaces(resolvedNode) }
+    val markTapHandlers = remember(resolvedNode) { collectMarkTapHandlers(resolvedNode) }
+
+    // 120fps zero-recomposition frame loop (foreground-only, skipped when paused, empty, or reducedMotion)
     val lifecycle = LocalLifecycleOwner.current
     val hasRenderableContent = compiled.marks.isNotEmpty() || compiled.beats.isNotEmpty()
-    LaunchedEffect(state, compiled.hasContinuousMotion, state.isPlaying, reducedMotion, hasRenderableContent, lifecycle) {
-        if (reducedMotion || !hasRenderableContent || (!compiled.hasContinuousMotion && !state.isPlaying)) return@LaunchedEffect
+    LaunchedEffect(state, state.isPlaying, reducedMotion, hasRenderableContent, lifecycle) {
+        if (reducedMotion || !hasRenderableContent || !state.isPlaying) return@LaunchedEffect
         lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             var lastNanos = 0L
             var lastAutoWriteNs = 0L
@@ -163,34 +182,55 @@ fun MotionCanvas(
                     .fillMaxWidth()
                     .height(canvasHeight)
                     .semantics { contentDescription = node.str("label") ?: "Interactive motion canvas" }
-                    .pointerInput(state, compiled.interactiveCamera) {
+                    .pointerInput(state, compiled.interactiveCamera, markTapHandlers, cover, reducedMotion) {
+                        val minTouchPx = with(density) { 48.dp.toPx() }
                         detectTapGestures(
                             onDoubleTap = {
                                 if (compiled.interactiveCamera) {
                                     state.camera.resetUserOverride()
+                                    state.refreshNow(reducedMotion)
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 }
                             },
                             onTap = { off ->
+                                val w = size.width.toDouble()
+                                val h = size.height.toDouble()
                                 val v = state.camera.screenToView(
                                     off.x.toDouble(),
                                     off.y.toDouble(),
                                     state.scene.view,
-                                    size.width.toDouble(),
-                                    size.height.toDouble(),
+                                    w,
+                                    h,
+                                    cover,
                                 )
-                                fireCanvasFn("onTap", WRec.of("x" to WNum.of(v.x), "y" to WNum.of(v.y)))
+                                // Check topmost mark-level onTap action before falling back to Canvas onTap
+                                val snap = state.snapshot()
+                                val ppu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
+                                val minHalfView = (minTouchPx * 0.5) / ppu
+                                val markHit = findTappedMarkAction(
+                                    v = v,
+                                    minHalfView = minHalfView,
+                                    snapMarks = snap.marks,
+                                    activeBeatIndex = snap.beatIndex,
+                                    hasBeats = state.scene.hasBeats,
+                                    handlers = markTapHandlers,
+                                )
+                                if (markHit != null) {
+                                    ctx.fire(markHit)
+                                } else {
+                                    fireCanvasFn("onTap", WRec.of("x" to WNum.of(v.x), "y" to WNum.of(v.y)))
+                                }
                             },
                         )
                     }
-                    .pointerInput(state, handlePlaces, compiled.interactiveCamera) {
+                    .pointerInput(state, handlePlaces, compiled.interactiveCamera, cover, reducedMotion) {
                         val minTouchPx = with(density) { 48.dp.toPx() }
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val w = size.width.toDouble()
                             val h = size.height.toDouble()
-                            val downView = state.camera.screenToView(down.position.x.toDouble(), down.position.y.toDouble(), state.scene.view, w, h)
-                            val ppu = state.camera.pixelsPerUnit(state.scene.view, w, h).coerceAtLeast(1e-3)
+                            val downView = state.camera.screenToView(down.position.x.toDouble(), down.position.y.toDouble(), state.scene.view, w, h, cover)
+                            val ppu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
                             val hitRadView = max(6.0, (minTouchPx * 0.55) / ppu)
 
                             val snap = state.snapshot()
@@ -200,6 +240,7 @@ fun MotionCanvas(
 
                             if (activeHandle != null) {
                                 val u = state.handles.beginDrag(activeHandle, downView, state.scene.view)
+                                state.refreshNow(reducedMotion)
                                 if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
                                 if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
@@ -208,6 +249,7 @@ fun MotionCanvas(
                                 val hitBody = state.physics.hitTest(downView, minHitRadius = hitRadView)
                                 if (hitBody != null) {
                                     state.physics.grabBody(hitBody.id, downView)
+                                    state.refreshNow(reducedMotion)
                                     grabbedBodyId = hitBody.id
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                     down.consume()
@@ -232,14 +274,27 @@ fun MotionCanvas(
                                 val dtSec = ((nowNs - lastEventTimeNs) / 1_000_000_000.0).coerceIn(0.002, 0.05)
                                 lastEventTimeNs = nowNs
 
-                                // Two-finger pinch-zoom & pan camera when interactiveCamera is enabled
-                                if (pressed.size >= 2 && compiled.interactiveCamera && activeHandle == null && grabbedBodyId == null) {
+                                // Two-finger pinch-zoom & pan camera AND/OR Canvas onPinch callback
+                                if (pressed.size >= 2 && activeHandle == null && grabbedBodyId == null && (compiled.interactiveCamera || node.args["onPinch"] != null)) {
                                     val zoom = event.calculateZoom()
                                     val pan = event.calculatePan()
-                                    if (zoom != 1f) state.camera.zoomBy(zoom.toDouble())
-                                    if (pan != Offset.Zero) {
-                                        val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h).coerceAtLeast(1e-3)
-                                        state.camera.panByViewDelta(pan.x / curPpu, pan.y / curPpu, state.scene.view)
+                                    if (node.args["onPinch"] != null && zoom != 1f) {
+                                        val centroid = event.calculateCentroid(useCurrent = true)
+                                        if (centroid != Offset.Unspecified) {
+                                            val cv = state.camera.screenToView(centroid.x.toDouble(), centroid.y.toDouble(), state.scene.view, w, h, cover)
+                                            fireCanvasFn(
+                                                "onPinch",
+                                                WRec.of("scale" to WNum.of(zoom.toDouble()), "cx" to WNum.of(cv.x), "cy" to WNum.of(cv.y)),
+                                            )
+                                        }
+                                    }
+                                    if (compiled.interactiveCamera) {
+                                        if (zoom != 1f) state.camera.zoomBy(zoom.toDouble())
+                                        if (pan != Offset.Zero) {
+                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
+                                            state.camera.panByViewDelta(pan.x / curPpu, pan.y / curPpu, state.scene.view)
+                                        }
+                                        state.refreshNow(reducedMotion)
                                     }
                                     pressed.forEach { it.consume() }
                                     continue
@@ -248,11 +303,12 @@ fun MotionCanvas(
                                 val primary = pressed.first()
                                 val delta = primary.positionChange()
                                 lastPos = primary.position
-                                val curView = state.camera.screenToView(primary.position.x.toDouble(), primary.position.y.toDouble(), state.scene.view, w, h)
+                                val curView = state.camera.screenToView(primary.position.x.toDouble(), primary.position.y.toDouble(), state.scene.view, w, h, cover)
 
                                 when {
                                     activeHandle != null -> {
                                         val u = state.handles.dragTo(activeHandle, curView, state.scene.view)
+                                        state.refreshNow(reducedMotion)
                                         if (u.hapticTick) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                         val place = handlePlaces[u.handleId] ?: u.placeState?.let { Place(it, emptyList()) }
                                         if (place != null) ctx.controller.input(place, WNum.of(u.scalarValue), drag = true)
@@ -260,16 +316,18 @@ fun MotionCanvas(
                                     }
                                     grabbedBodyId != null -> {
                                         state.physics.moveGrabbed(curView, dtSec, state.scene.view)
+                                        state.refreshNow(reducedMotion)
                                         primary.consume()
                                     }
                                     else -> {
                                         state.setTouchPos(curView)
                                         if (compiled.interactiveCamera && delta != Offset.Zero) {
-                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h).coerceAtLeast(1e-3)
+                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
                                             state.camera.panByViewDelta(delta.x / curPpu, delta.y / curPpu, state.scene.view)
+                                            state.refreshNow(reducedMotion)
                                             primary.consume()
                                         } else if (node.args["onDrag"] != null && delta != Offset.Zero) {
-                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h).coerceAtLeast(1e-3)
+                                            val curPpu = state.camera.pixelsPerUnit(state.scene.view, w, h, cover).coerceAtLeast(1e-3)
                                             fireCanvasFn(
                                                 "onDrag",
                                                 WRec.of(
@@ -289,13 +347,15 @@ fun MotionCanvas(
                             // Release & fling handoff
                             if (activeHandle != null) {
                                 state.handles.endDrag()
+                                state.refreshNow(reducedMotion)
                                 ctx.controller.endDrag()
                             } else if (grabbedBodyId != null) {
                                 state.physics.releaseGrabbed()
+                                state.refreshNow(reducedMotion)
                             } else {
                                 state.setTouchPos(null)
                                 if (node.args["onDragEnd"] != null) {
-                                    val endV = state.camera.screenToView(lastPos.x.toDouble(), lastPos.y.toDouble(), state.scene.view, w, h)
+                                    val endV = state.camera.screenToView(lastPos.x.toDouble(), lastPos.y.toDouble(), state.scene.view, w, h, cover)
                                     fireCanvasFn("onDragEnd", WRec.of("x" to WNum.of(endV.x), "y" to WNum.of(endV.y)))
                                     ctx.controller.endDrag()
                                 }
@@ -314,6 +374,8 @@ fun MotionCanvas(
                     dark = ctx.dark,
                     measurer = measurer,
                     activeHandleId = state.handles.activeHandleId,
+                    cover = cover,
+                    iconPainters = iconPainters,
                 )
             }
         }
@@ -529,6 +591,7 @@ private fun MotionPlaybackDock(
                         IconButton(
                             onClick = {
                                 state.camera.resetUserOverride()
+                                state.refreshNow(reducedMotion)
                                 onHaptic()
                             },
                             modifier = Modifier.size(32.dp),
@@ -576,11 +639,102 @@ private fun collectHandlePlaces(root: WNode): Map<String, Place> {
     fun walk(n: WNode) {
         if (n.type == "handle") {
             val id = (n.args["id"] as? com.echoflow.weave.core.eval.WStr)?.v ?: "handle"
-            val place = n.places["value"]
+            val place = n.places["value"] ?: n.places.values.firstOrNull()
             if (place != null) out[id] = place
         }
         for (c in n.children) walk(c)
     }
     walk(root)
     return out
+}
+
+@Composable
+private fun resolveAnimatedTree(node: WNode): WNode {
+    val resolvedArgs = androidx.compose.runtime.key(node.key) {
+        WeaveAnimValues.resolveAnimatedNumbers(node)
+    }
+    val nextChildren = if (node.children.isEmpty()) node.children else node.children.map { child ->
+        androidx.compose.runtime.key(child.key) { resolveAnimatedTree(child) }
+    }
+    val childrenChanged = nextChildren.indices.any { nextChildren[it] !== node.children[it] }
+    if (resolvedArgs.isEmpty() && !childrenChanged) return node
+    val mergedArgs = if (resolvedArgs.isEmpty()) node.args else LinkedHashMap(node.args).apply {
+        for ((k, v) in resolvedArgs) this[k] = WNum.of(v)
+    }
+    return WNode(
+        type = node.type,
+        args = mergedArgs,
+        children = nextChildren,
+        key = node.key,
+        sourceStmt = node.sourceStmt,
+        places = node.places,
+        waiting = node.waiting,
+        error = node.error,
+        anims = node.anims,
+    )
+}
+
+private data class MarkTapTarget(
+    val beatIndex: Int?,
+    val id: String?,
+    val markIndexInScope: Int,
+    val action: WValue,
+)
+
+private fun collectMarkTapHandlers(canvas: WNode): List<MarkTapTarget> {
+    val out = ArrayList<MarkTapTarget>()
+    var beatIdx = 0
+    var topIdx = 0
+    fun walk(n: WNode, beat: Int?, idx: Int) {
+        val action = n.args["onTap"]
+        if (action != null) {
+            val id = (n.args["id"] as? com.echoflow.weave.core.eval.WStr)?.v
+            out += MarkTapTarget(beatIndex = beat, id = id, markIndexInScope = idx, action = action)
+        }
+        n.children.forEachIndexed { ci, child -> walk(child, beat, ci) }
+    }
+    for (child in canvas.children) {
+        if (child.type == "beat") {
+            var bMarkIdx = 0
+            for (m in child.children) {
+                if (m.type != "camera") {
+                    walk(m, beatIdx, bMarkIdx)
+                    bMarkIdx++
+                }
+            }
+            beatIdx++
+        } else if (child.type != "camera") {
+            walk(child, null, topIdx)
+            topIdx++
+        }
+    }
+    return out
+}
+
+private fun findTappedMarkAction(
+    v: Vec2,
+    minHalfView: Double,
+    snapMarks: List<com.echoflow.weave.core.motion.MotionMark>,
+    activeBeatIndex: Int,
+    hasBeats: Boolean,
+    handlers: List<MarkTapTarget>,
+): WValue? {
+    if (handlers.isEmpty()) return null
+    val scopeHandlers = handlers.filter { it.beatIndex == (if (hasBeats) activeBeatIndex else null) }
+    if (scopeHandlers.isEmpty()) return null
+    val byId = scopeHandlers.filter { it.id != null }.associate { it.id!! to it.action }
+    val byTopIndex = scopeHandlers.filter { it.id == null }.associate { it.markIndexInScope to it.action }
+
+    val flat = MotionScene.flattenWithBounds(snapMarks)
+    for (i in flat.indices.reversed()) {
+        val (mark, bounds) = flat[i]
+        if (bounds == null || mark.opacity <= 0.05) continue
+        val action = mark.id?.let { byId[it] } ?: byTopIndex[i] ?: continue
+        val padX = max(0.0, minHalfView - bounds.width * 0.5)
+        val padY = max(0.0, minHalfView - bounds.height * 0.5)
+        if (v.x in (bounds.left - padX)..(bounds.right + padX) && v.y in (bounds.top - padY)..(bounds.bottom + padY)) {
+            return action
+        }
+    }
+    return null
 }

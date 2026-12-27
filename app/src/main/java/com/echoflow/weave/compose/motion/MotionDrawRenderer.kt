@@ -12,9 +12,12 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.VectorPainter
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -39,6 +42,7 @@ import com.echoflow.weave.core.motion.FlowMark
 import com.echoflow.weave.core.motion.GroupMark
 import com.echoflow.weave.core.motion.HandleMark
 import com.echoflow.weave.core.motion.IconMark
+import com.echoflow.weave.core.motion.ImageMark
 import com.echoflow.weave.core.motion.LabelMark
 import com.echoflow.weave.core.motion.LineMark
 import com.echoflow.weave.core.motion.MotionCamera
@@ -75,10 +79,11 @@ object MotionDrawRenderer {
         val camera: MotionCamera,
         val w: Float,
         val h: Float,
+        val cover: Boolean = false,
     ) {
-        val ppu: Float = camera.pixelsPerUnit(view, w.toDouble(), h.toDouble()).toFloat()
+        val ppu: Float = camera.pixelsPerUnit(view, w.toDouble(), h.toDouble(), cover).toFloat()
         fun pt(v: Vec2): Offset {
-            val s = camera.viewToScreen(v, view, w.toDouble(), h.toDouble())
+            val s = camera.viewToScreen(v, view, w.toDouble(), h.toDouble(), cover)
             return Offset(s.x.toFloat(), s.y.toFloat())
         }
         fun pt(x: Double, y: Double) = pt(Vec2(x, y))
@@ -93,8 +98,10 @@ object MotionDrawRenderer {
         dark: Boolean,
         measurer: TextMeasurer,
         activeHandleId: String? = null,
+        cover: Boolean = false,
+        iconPainters: Map<String, VectorPainter> = emptyMap(),
     ) {
-        val m = Mapper(view, camera, size.width, size.height)
+        val m = Mapper(view, camera, size.width, size.height, cover)
 
         // 1. Background trails behind marks
         for (ribbon in snapshot.trails) {
@@ -103,7 +110,7 @@ object MotionDrawRenderer {
 
         // 2. Main scene marks
         for (mark in snapshot.marks) {
-            drawMark(mark, m, snapshot, scheme, dark, measurer, activeHandleId)
+            drawMark(mark, m, snapshot, scheme, dark, measurer, activeHandleId, iconPainters, parentAlpha = 1f)
         }
 
         // 3. Animated flow packets on top of connectors
@@ -129,9 +136,11 @@ object MotionDrawRenderer {
         dark: Boolean,
         measurer: TextMeasurer,
         activeHandleId: String?,
+        iconPainters: Map<String, VectorPainter>,
+        parentAlpha: Float,
     ) {
-        if (mark.opacity <= 0.01) return
-        val alpha = mark.opacity.toFloat().coerceIn(0f, 1f)
+        val alpha = (mark.opacity.toFloat().coerceIn(0f, 1f) * parentAlpha).coerceIn(0f, 1f)
+        if (alpha <= 0.01f) return
 
         when (mark) {
             is AxesMark -> drawAxes(mark, m, scheme, dark, measurer, alpha)
@@ -178,11 +187,31 @@ object MotionDrawRenderer {
             is PolyMark -> drawPolyMark(mark, m, scheme, dark, alpha)
             is LabelMark -> drawLabelMark(mark, m, scheme, dark, measurer, alpha)
             is IconMark -> {
-                val c = resolveColor(mark.tone ?: "primary", scheme, dark).copy(alpha = alpha)
+                val c = resolveColor(mark.tone ?: "onSurface", scheme, dark).copy(alpha = alpha)
                 val center = m.pt(mark.x, mark.y)
-                val r = when (mark.size) { "s" -> 8.dp.toPx(); "l" -> 16.dp.toPx(); else -> 12.dp.toPx() }
-                drawCircle(c.copy(alpha = alpha * 0.16f), r, center)
-                drawCircle(c, r * 0.35f, center)
+                val s = when (mark.size) { "s" -> 18.dp.toPx(); "l" -> 32.dp.toPx(); else -> 24.dp.toPx() }
+                val painter = iconPainters[mark.name]
+                if (painter != null) {
+                    translate(center.x - s * 0.5f, center.y - s * 0.5f) {
+                        with(painter) {
+                            draw(Size(s, s), alpha = alpha, colorFilter = ColorFilter.tint(c))
+                        }
+                    }
+                } else {
+                    val r = s * 0.5f
+                    drawCircle(c.copy(alpha = alpha * 0.16f), r, center)
+                    drawCircle(c, r * 0.35f, center)
+                }
+            }
+            is ImageMark -> {
+                val tl = m.pt(mark.x, mark.y)
+                val sz = Size(max(2f, m.len(mark.w)), max(2f, m.len(mark.h)))
+                drawRoundRect(
+                    color = scheme.surfaceContainerHigh.copy(alpha = alpha),
+                    topLeft = tl,
+                    size = sz,
+                    cornerRadius = CornerRadius(4.dp.toPx()),
+                )
             }
             is BracketMark -> drawBracket(mark, m, snap, scheme, dark, measurer, alpha)
             is PointerMark -> drawPointer(mark, m, snap, scheme, dark, measurer, alpha)
@@ -199,7 +228,7 @@ object MotionDrawRenderer {
                     if (mark.scale != 1.0) scale(mark.scale.toFloat(), mark.scale.toFloat(), pivot)
                 }) {
                     for (child in mark.children) {
-                        drawMark(child, m, snap, scheme, dark, measurer, activeHandleId)
+                        drawMark(child, m, snap, scheme, dark, measurer, activeHandleId, iconPainters, parentAlpha = alpha)
                     }
                 }
             }
@@ -326,13 +355,20 @@ object MotionDrawRenderer {
             if (mark.scale != 1.0) scale(mark.scale.toFloat(), mark.scale.toFloat(), center)
         }) {
             drawRoundRect(
-                color = container.copy(alpha = alpha),
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        container.copy(alpha = alpha),
+                        container.copy(alpha = (alpha * 0.86f).coerceIn(0f, 1f)),
+                    ),
+                    startY = topLeft.y,
+                    endY = topLeft.y + boxH,
+                ),
                 topLeft = topLeft,
                 size = Size(boxW, boxH),
                 cornerRadius = corner,
             )
             drawRoundRect(
-                color = border.copy(alpha = alpha * 0.85f),
+                color = border.copy(alpha = alpha * 0.88f),
                 topLeft = topLeft,
                 size = Size(boxW, boxH),
                 cornerRadius = corner,
@@ -503,21 +539,24 @@ object MotionDrawRenderer {
             moveTo(p0.x, p0.y)
             if (kotlin.math.abs(curve) > 0.05) quadraticTo(p1.x, p1.y, p2.x, p2.y) else lineTo(p2.x, p2.y)
         }
+        val pm = PathMeasure().apply { setPath(full, false) }
+        val trimDist = pm.length * trim.toFloat().coerceIn(0f, 1f)
         val path = if (trim < 0.999) {
-            val pm = PathMeasure()
-            pm.setPath(full, false)
-            Path().also { seg -> pm.getSegment(0f, pm.length * trim.toFloat(), seg, true) }
+            Path().also { seg -> pm.getSegment(0f, trimDist, seg, true) }
         } else full
 
         val effect = if (dashed) PathEffect.dashPathEffect(floatArrayOf(10f, 7f)) else null
         drawPath(path, color = stroke, style = Stroke(width = widthPx, cap = StrokeCap.Round, pathEffect = effect))
 
-        if (arrowHead && trim > 0.15) {
-            val tipV = quadBezier(start, ctrl, end, trim)
-            val prevV = quadBezier(start, ctrl, end, (trim - 0.04).coerceAtLeast(0.0))
-            val tip = m.pt(tipV)
-            val prev = m.pt(prevV)
-            val angle = atan2((tip.y - prev.y).toDouble(), (tip.x - prev.x).toDouble())
+        if (arrowHead && trim > 0.15 && pm.length > 1f) {
+            val tip = pm.getPosition(trimDist)
+            val tan = pm.getTangent(trimDist)
+            val angle = if (tan != Offset.Unspecified && (tan.x != 0f || tan.y != 0f)) {
+                atan2(tan.y.toDouble(), tan.x.toDouble())
+            } else {
+                val prev = pm.getPosition((trimDist - 4f).coerceAtLeast(0f))
+                atan2((tip.y - prev.y).toDouble(), (tip.x - prev.x).toDouble())
+            }
             val headLen = max(8f, widthPx * 3.4f)
             val spread = 0.48
             val left = Offset(tip.x - (headLen * cos(angle - spread)).toFloat(), tip.y - (headLen * sin(angle - spread)).toFloat())
@@ -847,11 +886,23 @@ object MotionDrawRenderer {
             "attract" -> scheme.tertiary
             else -> scheme.primary
         }
+        val isTouching = mark.touch && snap.touchPos != null
+        if (isTouching) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(col.copy(alpha = alpha * 0.24f), col.copy(alpha = 0f)),
+                    center = c,
+                    radius = rad * 0.95f,
+                ),
+                radius = rad * 0.95f,
+                center = c,
+            )
+        }
         val phase = ((snap.elapsedSec * 0.65) % 1.0).toFloat()
         for (i in 0 until 3) {
             val k = (phase + i / 3f) % 1f
             val r = rad * (0.25f + 0.75f * k)
-            val ringAlpha = alpha * (1f - k) * 0.22f
+            val ringAlpha = alpha * (1f - k) * if (isTouching) 0.36f else 0.22f
             drawCircle(col.copy(alpha = ringAlpha), radius = r, center = c, style = Stroke(width = 1.2.dp.toPx()))
         }
     }

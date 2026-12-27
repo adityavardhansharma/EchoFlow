@@ -39,8 +39,14 @@ sealed interface Check {
     /** All of the alternatives in [any] — passes when any one passes. */
     data class AnyOf(val any: List<Check>) : Check
 
-    /** Verifies every Canvas compiles as a valid MotionScene and passes mobile 360dp/412dp MotionGeometryLint. */
-    data class MotionValid(val minBeats: Int = 0, val requireAdvanced: Boolean = true) : Check
+    /** Verifies every Canvas compiles as a valid MotionScene, has required interactive/motion marks, and passes mobile 360dp/412dp MotionGeometryLint. */
+    data class MotionValid(
+        val minBeats: Int = 0,
+        val requireAdvanced: Boolean = true,
+        val requiredMarks: Set<String> = emptySet(),
+        val requirePhysics: Boolean = false,
+        val requireHandleBinding: Boolean = false,
+    ) : Check
 }
 
 /** Every chart component (04 §12): a pie chart is as good an answer to "show a chart" as a bar chart. */
@@ -138,17 +144,49 @@ class CheckRunner(private val s: Session) {
             val canvases = s.nodes().filter { it.type == "Canvas" }
             if (canvases.isEmpty()) return CheckResult(false, "no Canvas node found")
             val ev = s.evaluator()
+            val allMarkTypes = HashSet<String>()
+            val handlePlaces = ArrayList<com.echoflow.weave.core.eval.Place>()
+            fun walkMarks(n: WNode) {
+                for (ch in n.children) {
+                    allMarkTypes += ch.type
+                    if (ch.type == "handle") (ch.places["value"] ?: ch.places.values.firstOrNull())?.let { handlePlaces += it }
+                    walkMarks(ch)
+                }
+            }
+            var hasPhysics = false
             for (cv in canvases) {
                 if (c.requireAdvanced && !com.echoflow.weave.core.motion.MotionCompiler.isAdvanced(cv)) {
                     return CheckResult(false, "Canvas is not an advanced motion scene")
                 }
+                walkMarks(cv)
                 val scene = com.echoflow.weave.core.motion.MotionCompiler.compile(cv, callFn = { fn, args -> ev.safeCall(fn, args) })
+                if (scene.physics) hasPhysics = true
                 if (scene.beats.size < c.minBeats) {
                     return CheckResult(false, "expected at least ${c.minBeats} beats, found ${scene.beats.size}")
                 }
                 val report = com.echoflow.weave.core.motion.MotionGeometryLint.lint(scene)
                 if (!report.passed) {
                     return CheckResult(false, "MotionGeometryLint errors: ${report.errors.joinToString("; ") { it.message }}")
+                }
+            }
+            val missingMarks = c.requiredMarks - allMarkTypes
+            if (missingMarks.isNotEmpty()) {
+                return CheckResult(false, "missing required Canvas marks: $missingMarks (found $allMarkTypes)")
+            }
+            if (c.requirePhysics && !hasPhysics) {
+                return CheckResult(false, "expected Canvas(physics: true)")
+            }
+            if (c.requireHandleBinding) {
+                val place = handlePlaces.firstOrNull()
+                    ?: return CheckResult(false, "expected interactive handle bound to state")
+                val before = allText() + canvases.joinToString { it.toString() }
+                val prev = s.state[place.state]
+                val probe = if (prev is WNum) WNum(prev.v + 0.42) else WNum(45.0)
+                s.input(place, probe, null)
+                val afterCanvases = s.nodes().filter { it.type == "Canvas" }
+                val after = allText() + afterCanvases.joinToString { it.toString() }
+                if (after == before) {
+                    return CheckResult(false, "updating handle state ${place.state} did not change the rendered output")
                 }
             }
             CheckResult(true, "motion ok")

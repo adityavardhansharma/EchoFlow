@@ -112,7 +112,7 @@ class MotionCanvasTest {
                 springLink(from: "pin", to: "bob", rest: 22, stiffness: 140, damping: 6),
                 particles(50, 30, rate: 24, speed: 20, gravity: 0, life: 1.0),
                 field(x: 50, y: 30, mode: swirl, strength: 50, radius: 35, touch: true),
-                handle(${'$'}angle, id: "dial", x: 24, y: 30, constraint: orbit, bounds: [24, 30, 12], autoSpin: 30)
+                handle("dial", value: ${'$'}angle, x: 24, y: 30, constraint: orbit, bounds: [24, 30, 12], autoSpin: 30)
               ]
             ]
             """.trimIndent(),
