@@ -244,13 +244,15 @@ on appear -> action            on every(5s) when ${'$'}running -> action"""
 - Name every argument except the leads shown in the signatures.
 - Keep the block under 120 lines. Reuse parts with `fn` instead of repeating them.
 - Use real, correct numbers and facts. Compute values with expressions instead of hard-coding results.
-- For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: ${'$'}var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.
 - Button text for !say must say exactly what will be sent.
 - Never ask for passwords, card numbers, OTPs or other secrets.
 - If something needs a real website or a JavaScript library, do not use Weave."""
 
     private fun rules(tier: Int, level: IntelligentUiLevel, c: Catalog): String {
         val sb = StringBuilder(RULES)
+        if (tier >= 2 && c.action("ai") != null) {
+            sb.append("\n- For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: \$var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.")
+        }
         if (tier >= 3 && c.action("ask") != null && c.function("lazy") != null) {
             sb.append("\n- Use !ask only for changes that need you (new content, new search); compute everything else locally.")
             sb.append("\n- Use lazy for content the user may never open, such as extra tabs or details.")
