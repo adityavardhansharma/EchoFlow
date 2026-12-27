@@ -121,11 +121,11 @@ object WidgetProfile {
     data class ShapeCard(val shape: String, val tone: String, val label: String?) : W
 
     /** Interactive widget controls. */
-    data class Tap(val label: String, val key: String, val local: Boolean, val tone: String? = null, val icon: String? = null) : W
-    data class IconTap(val icon: String, val label: String, val key: String, val local: Boolean, val tone: String? = null) : W
-    data class CheckItem(val label: String, val checked: Boolean, val key: String, val isToggle: Boolean) : W
-    data class StepControl(val label: String, val valueText: String, val key: String, val min: Double?, val max: Double?, val step: Double) : W
-    data class QuickInput(val label: String, val placeholder: String, val key: String, val placeState: String?, val mode: InputMode) : W
+    data class Tap(val label: String, val key: String, val local: Boolean, val tone: String? = null, val icon: String? = null, val disabled: Boolean = false) : W
+    data class IconTap(val icon: String, val label: String, val key: String, val local: Boolean, val tone: String? = null, val disabled: Boolean = false) : W
+    data class CheckItem(val label: String, val checked: Boolean, val key: String, val isToggle: Boolean, val disabled: Boolean = false) : W
+    data class StepControl(val label: String, val valueText: String, val key: String, val min: Double?, val max: Double?, val step: Double, val disabled: Boolean = false) : W
+    data class QuickInput(val label: String, val placeholder: String, val key: String, val placeState: String?, val mode: InputMode, val disabled: Boolean = false) : W
     data class PagerDeck(val pages: List<W>, val key: String) : W
 
     data class Items(val lines: List<String>, val more: Int) : W
@@ -285,6 +285,7 @@ object WidgetProfile {
                 local = isLocal(n.args["onTap"]),
                 tone = word(n.args["tone"]),
                 icon = word(n.args["icon"]),
+                disabled = n.args["disabled"]?.truthy() == true,
             )
             "IconButton" -> IconTap(
                 icon = word(n.args["icon"]) ?: "bolt",
@@ -292,12 +293,14 @@ object WidgetProfile {
                 key = n.key,
                 local = isLocal(n.args["onTap"]),
                 tone = word(n.args["tone"]),
+                disabled = n.args["disabled"]?.truthy() == true,
             )
             "Check", "Toggle" -> CheckItem(
                 label = text("label").ifBlank { n.places["value"]?.state ?: "Toggle" },
                 checked = n.args["value"]?.truthy() ?: false,
                 key = n.key,
                 isToggle = n.type == "Toggle",
+                disabled = n.args["disabled"]?.truthy() == true,
             )
             "Stepper" -> {
                 val v = (n.args["value"] as? WNum)?.v ?: 0.0
@@ -312,6 +315,7 @@ object WidgetProfile {
                     min = mn,
                     max = mx,
                     step = step,
+                    disabled = n.args["disabled"]?.truthy() == true,
                 )
             }
             "TextField", "VoiceInput", "PhotoPick" -> {
@@ -333,7 +337,7 @@ object WidgetProfile {
                     }
                 }
                 val ph = rawPh ?: lbl
-                QuickInput(lbl, ph, n.key, n.places["value"]?.state, mode)
+                QuickInput(lbl, ph, n.key, n.places["value"]?.state, mode, disabled = n.args["disabled"]?.truthy() == true)
             }
             "Pager", "Carousel" -> {
                 val pages = n.children.take(6).mapNotNull { node(it, s, f, budget, sizeClass) }

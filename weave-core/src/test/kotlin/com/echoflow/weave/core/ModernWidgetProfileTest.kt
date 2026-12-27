@@ -40,6 +40,9 @@ class ModernWidgetProfileTest {
         assertEquals(emptyList<String>(), p.errors.map { it.toString() })
         assertEquals("oled", p.header.widgetStyle)
         assertEquals(WidgetStyle.OLED, WidgetStyle.fromId(p.header.widgetStyle))
+        // CanonicalPrinter round-trip must preserve widgetStyle across edits
+        val reprinted = Compiler.compile(p.print(BuiltinCatalog), BuiltinCatalog)
+        assertEquals("oled", reprinted.header.widgetStyle)
 
         val smallSession = Session(p, EvalContext(widgetSize = WidgetSizeClass.SMALL.id))
         val smallTree = WidgetProfile.fitSession(smallSession, WidgetSizeClass.SMALL) as WidgetProfile.Stack

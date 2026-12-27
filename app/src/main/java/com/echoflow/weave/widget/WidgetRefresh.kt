@@ -56,6 +56,9 @@ object WidgetRefresh {
     /** Shown in place of a query's value when it has never run in the widget. */
     const val NOT_LOADED = "Open EchoFlow to load"
 
+    fun queryCacheKey(stmt: String, widgetSize: String?): String =
+        if (widgetSize.isNullOrBlank()) stmt else "$stmt@$widgetSize"
+
     /** A session of [row] whose queries read [cache] and report what they ask for to [onQuery]. */
     fun session(
         row: WeaveLibraryRow,
@@ -68,7 +71,9 @@ object WidgetRefresh {
             widgetSize = widgetSize,
             queryValue = { stmt, tool, args, every ->
                 onQuery(stmt, tool, args, every)
-                ((cache[stmt] as? WRec)?.get("rec") as? WRec) ?: ModelLoop.queryRecord(WNull, false, NOT_LOADED)
+                val sizedEntry = widgetSize?.let { cache[queryCacheKey(stmt, it)] as? WRec }
+                val entry = sizedEntry ?: (cache[stmt] as? WRec)
+                (entry?.get("rec") as? WRec) ?: ModelLoop.queryRecord(WNull, false, NOT_LOADED)
             },
         )
         val session = Session(program, ctx)
@@ -228,7 +233,8 @@ object WidgetRefresh {
         // 2. queries (`web.fetch`, `web.search`, `web.read`), discovering from BOTH `root` and `widget` views across size classes
         val ran = HashSet<String>()
         var queried = false
-        while (ran.size < Limits.QUERIES_PER_BLOCK) {
+        val maxEntries = Limits.QUERIES_PER_BLOCK * (WidgetSizeClass.entries.size + 1)
+        while (ran.size < maxEntries) {
             val row = dao.get(libraryId) ?: break
             val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
             val (prog, baseSession) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
@@ -236,23 +242,26 @@ object WidgetRefresh {
             if ("widget" in prog.bindings || row.source.contains("widgetSize")) {
                 for (sc in WidgetSizeClass.entries) {
                     val (_, ws) = session(row, cache, widgetSize = sc.id) { stmt, tool, args, every ->
-                        requests[stmt] = Triple(tool, args, every)
+                        val baseReq = requests[stmt]
+                        // Store a separate size-keyed entry whenever widgetSize alters the query arguments or query only exists in widget
+                        val key = if (baseReq == null || !weaveEquals(baseReq.second, args)) queryCacheKey(stmt, sc.id) else stmt
+                        requests[key] = Triple(tool, args, every)
                     }
                     ws.widgetRoot()
                 }
             }
-            val next = requests.entries.firstOrNull { (stmt, req) ->
-                stmt !in ran && req.first in allowed && tools[req.first] != null && due(cache[stmt] as? WRec, req.second, req.third, now)
+            val next = requests.entries.firstOrNull { (cacheKey, req) ->
+                cacheKey !in ran && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
             } ?: break
-            val (stmt, req) = next.key to next.value
-            ran += stmt
+            val (cacheKey, req) = next.key to next.value
+            ran += cacheKey
             val (toolName, args, _) = req
             if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
-            val previous = ((cache[stmt] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
+            val previous = ((cache[cacheKey] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
             val result = runCatching { tools.getValue(toolName).run(args) }
             if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
             val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
-            cache[stmt] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
+            cache[cacheKey] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
             queried = true
         }
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))

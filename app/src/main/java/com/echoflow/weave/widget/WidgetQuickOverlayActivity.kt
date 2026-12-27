@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -42,10 +43,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,15 +56,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.echoflow.data.AppDatabase
+import com.echoflow.ui.lock.AppLock
 import com.echoflow.ui.theme.EchoFlowTheme
 import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.WFn
 import com.echoflow.weave.core.eval.WImage
 import com.echoflow.weave.core.eval.WStr
+import com.echoflow.weave.core.eval.truthy
 import com.echoflow.weave.core.program.StateCodec
 import com.echoflow.weave.core.widget.WidgetProfile
 import com.echoflow.weave.runtime.WeaveAppAi
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -76,8 +83,11 @@ import kotlinx.coroutines.withContext
  */
 class WidgetQuickOverlayActivity : ComponentActivity() {
 
+    private lateinit var appLock: AppLock
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        appLock = AppLock(this).also { it.load() }
         val libraryId = intent?.getStringExtra(WeaveWidget.EXTRA_LIBRARY_ID).orEmpty()
         val nodeKey = intent?.getStringExtra(WeaveWidget.EXTRA_NODE_KEY).orEmpty()
         val placeState = intent?.getStringExtra(WeaveWidget.EXTRA_PLACE_STATE).orEmpty()
@@ -92,15 +102,61 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
 
         setContent {
             EchoFlowTheme {
-                QuickOverlaySheet(
-                    libraryId = libraryId,
-                    nodeKey = nodeKey,
-                    placeState = placeState,
-                    widgetSize = widgetSize,
-                    initialMode = runCatching { WidgetProfile.InputMode.valueOf(modeName) }.getOrDefault(WidgetProfile.InputMode.TEXT),
-                    label = label,
-                    onDismiss = { finish() },
-                )
+                val locked by appLock.locked.collectAsState()
+                if (locked) {
+                    LockedOverlaySheet(
+                        onUnlock = { appLock.unlock() },
+                        onDismiss = { finish() },
+                    )
+                } else {
+                    QuickOverlaySheet(
+                        libraryId = libraryId,
+                        nodeKey = nodeKey,
+                        placeState = placeState,
+                        widgetSize = widgetSize,
+                        initialMode = runCatching { WidgetProfile.InputMode.valueOf(modeName) }.getOrDefault(WidgetProfile.InputMode.TEXT),
+                        label = label,
+                        onDismiss = { finish() },
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun LockedOverlaySheet(
+        onUnlock: () -> Unit,
+        onDismiss: () -> Unit,
+    ) {
+        val scheme = MaterialTheme.colorScheme
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Transparent)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss,
+                ),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = scheme.surfaceContainerHigh,
+                tonalElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("EchoFlow is locked", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
+                    Text("Unlock EchoFlow to edit widgets or run AI actions.", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth()) {
+                        Text("Unlock")
+                    }
+                }
             }
         }
     }
@@ -117,9 +173,9 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
     ) {
         val scope = rememberCoroutineScope()
         val scheme = MaterialTheme.colorScheme
-        var text by remember { mutableStateOf("") }
-        var imageUri by remember { mutableStateOf<String?>(null) }
-        var enginePref by remember { mutableStateOf("auto") }
+        var text by rememberSaveable { mutableStateOf("") }
+        var imageUri by rememberSaveable { mutableStateOf<String?>(null) }
+        var enginePref by rememberSaveable { mutableStateOf("auto") }
         var busy by remember { mutableStateOf(false) }
         var liveReply by remember { mutableStateOf<String?>(null) }
         var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -152,29 +208,34 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
         }
 
         fun submit() {
-            if (busy) return
+            if (busy || appLock.locked.value) return
             if (text.isBlank() && imageUri == null) return
             busy = true
             errorMsg = null
             liveReply = null
-            scope.launch {
+            val submittedText = text.trim()
+            val submittedImage = imageUri
+            val submittedEngine = enginePref
+            // Run on a process-level retained scope so activity rotation never cancels the state write
+            val job = submissionScope.launch {
                 val err = runQuickOverlaySubmission(
+                    appCtx = applicationContext,
                     libraryId = libraryId,
                     nodeKey = nodeKey,
                     placeState = placeState,
                     widgetSize = widgetSize,
-                    textValue = text.trim(),
-                    imageUri = imageUri,
-                    enginePreference = enginePref,
-                    onPartial = { partial -> liveReply = partial },
+                    textValue = submittedText,
+                    imageUri = submittedImage,
+                    enginePreference = submittedEngine,
+                    onPartial = { partial -> scope.launch { liveReply = partial } },
                 )
-                busy = false
-                if (err == null) {
-                    onDismiss()
-                } else {
-                    errorMsg = err
+                scope.launch {
+                    busy = false
+                    if (err == null) onDismiss() else errorMsg = err
                 }
             }
+            @Suppress("UNUSED_VARIABLE")
+            val tracked = job
         }
 
         Box(
@@ -333,65 +394,75 @@ class WidgetQuickOverlayActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun runQuickOverlaySubmission(
-        libraryId: String,
-        nodeKey: String,
-        placeState: String,
-        widgetSize: String?,
-        textValue: String,
-        imageUri: String?,
-        enginePreference: String,
-        onPartial: (String) -> Unit,
-    ): String? = withContext(Dispatchers.IO) {
-        val ctx = applicationContext
-        val dao = AppDatabase.getDatabase(ctx).weaveLibraryDao()
-        val ai = WeaveAppAi(ctx)
+    companion object {
+        private val submissionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-        WeaveWidgets.lock(libraryId).withLock {
-            val row = dao.get(libraryId) ?: return@withContext "Widget block not found."
-            val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(ctx, libraryId).fields, widgetSize = widgetSize)
-            val node = if (nodeKey.isNotBlank()) WidgetProfile.findByKey(session, nodeKey) else null
-            if (node?.type == "TextField") {
-                val lbl = node.args["label"]?.let { session.ctx.formatter.auto(it) }
-                val ph = (node.args["placeholder"] as? WStr)?.v
-                if (WidgetProfile.isSecretShaped(lbl, ph)) {
-                    return@withContext "EchoFlow blocks can't ask for secrets."
+        private suspend fun runQuickOverlaySubmission(
+            appCtx: android.content.Context,
+            libraryId: String,
+            nodeKey: String,
+            placeState: String,
+            widgetSize: String?,
+            textValue: String,
+            imageUri: String?,
+            enginePreference: String,
+            onPartial: (String) -> Unit,
+        ): String? = withContext(Dispatchers.IO) {
+            if (com.echoflow.ui.lock.AppLockState.locked.value) {
+                return@withContext "Unlock EchoFlow to use this widget."
+            }
+            val dao = AppDatabase.getDatabase(appCtx).weaveLibraryDao()
+            val ai = WeaveAppAi(appCtx)
+
+            WeaveWidgets.lock(libraryId).withLock {
+                val row = dao.get(libraryId) ?: return@withContext "Widget block not found."
+                val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(appCtx, libraryId).fields, widgetSize = widgetSize)
+                val node = if (nodeKey.isNotBlank()) WidgetProfile.findByKey(session, nodeKey) else null
+                if (node?.args?.get("disabled")?.truthy() == true) {
+                    return@withContext "This control is disabled."
                 }
-            }
-            val place = node?.places?.get("value") ?: placeState.takeIf { it.isNotBlank() }?.let { Place(it, emptyList()) }
-                ?: return@withContext "No editable state bound on this widget."
-
-            val wVal = if (imageUri != null && node?.type == "PhotoPick") WImage(imageUri, 0, 0) else WStr(textValue)
-            session.input(place, wVal, node?.args?.get("onChange"))
-
-            // Fire component-specific completion handler (onDone for VoiceInput/TextField, onPick for PhotoPick)
-            val completionHandler = when (node?.type) {
-                "VoiceInput" -> node.args["onDone"]
-                "PhotoPick" -> node.args["onPick"]
-                "TextField" -> node.args["onSubmit"] ?: node.args["onDone"]
-                else -> null
-            }
-            if (completionHandler != null) {
-                if (completionHandler is WFn) {
-                    session.evaluator().safeCall(completionHandler, listOf(wVal))?.let { session.fire(it) }
-                } else {
-                    session.fire(completionHandler)
+                if (node?.type == "TextField") {
+                    val lbl = node.args["label"]?.let { session.ctx.formatter.auto(it) }
+                    val ph = (node.args["placeholder"] as? WStr)?.v
+                    if (WidgetProfile.isSecretShaped(lbl, ph)) {
+                        return@withContext "EchoFlow blocks can't ask for secrets."
+                    }
                 }
+                val place = node?.places?.get("value") ?: placeState.takeIf { it.isNotBlank() }?.let { Place(it, emptyList()) }
+                    ?: return@withContext "No editable state bound on this widget."
+
+                val wVal = if (imageUri != null && node?.type == "PhotoPick") WImage(imageUri, 0, 0) else WStr(textValue)
+                session.input(place, wVal, node?.args?.get("onChange"))
+
+                // Fire component-specific completion handler (onDone for VoiceInput/TextField, onPick for PhotoPick)
+                val completionHandler = when (node?.type) {
+                    "VoiceInput" -> node.args["onDone"]
+                    "PhotoPick" -> node.args["onPick"]
+                    "TextField" -> node.args["onSubmit"] ?: node.args["onDone"]
+                    else -> null
+                }
+                if (completionHandler != null) {
+                    if (completionHandler is WFn) {
+                        session.evaluator().safeCall(completionHandler, listOf(wVal))?.let { session.fire(it) }
+                    } else {
+                        session.fire(completionHandler)
+                    }
+                }
+
+                WidgetRefresh.executePendingAi(
+                    session = session,
+                    runAi = { req, cb -> ai.runAi(req, cb) },
+                    engineOverride = enginePreference,
+                    extraImageUri = imageUri,
+                    onPartial = onPartial,
+                )
+
+                val json = StateCodec.encodeState(program, session.state)
+                dao.updateState(libraryId, json, System.currentTimeMillis())
+                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             }
-
-            WidgetRefresh.executePendingAi(
-                session = session,
-                runAi = { req, cb -> ai.runAi(req, cb) },
-                engineOverride = enginePreference,
-                extraImageUri = imageUri,
-                onPartial = onPartial,
-            )
-
-            val json = StateCodec.encodeState(program, session.state)
-            dao.updateState(libraryId, json, System.currentTimeMillis())
-            com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
+            runCatching { WeaveWidget.redrawAll(appCtx) }
+            null
         }
-        runCatching { WeaveWidget.redrawAll(ctx) }
-        null
     }
 }

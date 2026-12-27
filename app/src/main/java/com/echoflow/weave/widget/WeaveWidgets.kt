@@ -131,27 +131,36 @@ object WeaveWidgets {
     }
 
     /**
-     * Exact background capabilities requested by [source] (never over-grants unused tools).
+     * Exact background capabilities requested by [source], discovered via canonical parsed program
+     * (handles arbitrary whitespace before `(` as well as `widget` bindings) without over-granting.
      */
     fun requestedBackgroundTools(source: String): Set<String> {
         val tools = LinkedHashSet<String>()
-        Regex("""\bquery\(\s*"([A-Za-z_.]+)"""").findAll(source).forEach { m ->
+        val canonical = runCatching {
+            val program = Compiler.compile(source, BuiltinCatalog)
+            val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
+            session.nodes()
+            session.widgetRoot()
+            program.print(BuiltinCatalog)
+        }.getOrDefault(source)
+        val combined = "$source\n$canonical"
+        Regex("""\bquery\s*\(\s*"([A-Za-z_.]+)"""").findAll(combined).forEach { m ->
             val name = m.groupValues[1]
             if (name in WidgetRefresh.TOOLS) tools += name
         }
-        if (source.contains("!ai(")) tools += "ai.refresh"
-        return tools
+        if (Regex("""!ai\s*\(""").containsMatchIn(combined)) tools += "ai.refresh"
+        return tools.filter { it in WidgetRefresh.TOOLS }.toSet()
     }
 
     /**
-     * The tools a kept block's queries call. Read from the source as well as by evaluating it once
-     * with no query results, so a query that is only reached after another one answers (a
-     * `web.read` of a search's URL) is offered too.
+     * The tools a kept block's queries call. Read from the parsed program as well as by evaluating
+     * both `root` and `widget` views once with no query results.
      */
     fun queryTools(row: WeaveLibraryRow): Set<String> = runCatching {
         val tools = LinkedHashSet<String>()
-        Regex("""\bquery\(\s*"([A-Za-z_.]+)"""").findAll(row.source).forEach { tools += it.groupValues[1] }
         val program = Compiler.compile(row.source, BuiltinCatalog)
+        val canonical = program.print(BuiltinCatalog)
+        Regex("""\bquery\s*\(\s*"([A-Za-z_.]+)"""").findAll("${row.source}\n$canonical").forEach { tools += it.groupValues[1] }
         val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
         session.restore(StateCodec.decodeState(program, row.stateJson))
         session.nodes()

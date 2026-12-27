@@ -233,38 +233,49 @@ class WeaveWidget : GlanceAppWidget() {
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
             val node = WidgetProfile.findByKey(session, key) ?: return false
             if (node.type != "Button" && node.type != "IconButton") return false
+            if (node.args["disabled"]?.truthy() == true) return false
             if (node.type == "Button" && label != null && node.args["label"]?.let { session.ctx.formatter.auto(it) } != label) return false
             val action = node.args["onTap"]?.takeIf { WidgetProfile.isLocal(it) } ?: return false
             session.fire(action)
+            if (session.outbox.any { it.kind == "ai" }) {
+                val ai = com.echoflow.weave.runtime.WeaveAppAi(context)
+                WidgetRefresh.executePendingAi(session, runAi = { req, cb -> ai.runAi(req, cb) })
+            }
             val json = StateCodec.encodeState(program, session.state)
             dao.updateState(libraryId, json, System.currentTimeMillis())
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
 
-        /** Toggles a `Check` or `Toggle` widget control directly in place. */
+        /** Toggles a `Check` or `Toggle` widget control directly in place (and runs any triggered `!ai`). */
         suspend fun toggleControl(context: Context, libraryId: String, key: String, widgetSize: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
             val row = dao.get(libraryId) ?: return false
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
             val node = WidgetProfile.findByKey(session, key) ?: return false
             if (node.type != "Check" && node.type != "Toggle") return false
+            if (node.args["disabled"]?.truthy() == true) return false
             val place = node.places["value"] ?: return false
             val next = !(node.args["value"]?.truthy() ?: false)
             session.input(place, WBool.of(next), node.args["onChange"])
+            if (session.outbox.any { it.kind == "ai" }) {
+                val ai = com.echoflow.weave.runtime.WeaveAppAi(context)
+                WidgetRefresh.executePendingAi(session, runAi = { req, cb -> ai.runAi(req, cb) })
+            }
             val json = StateCodec.encodeState(program, session.state)
             dao.updateState(libraryId, json, System.currentTimeMillis())
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
             true
         }
 
-        /** Increments or decrements a `Stepper` widget control directly in place (honoring only declared min/max). */
+        /** Increments or decrements a `Stepper` widget control directly in place (honoring only declared min/max & triggered `!ai`). */
         suspend fun stepControl(context: Context, libraryId: String, key: String, direction: Int, widgetSize: String? = null): Boolean = WeaveWidgets.lock(libraryId).withLock {
             val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
             val row = dao.get(libraryId) ?: return false
             val (program, session) = WidgetRefresh.session(row, WeaveWidgets.queryCache(context, libraryId).fields, widgetSize = widgetSize)
             val node = WidgetProfile.findByKey(session, key) ?: return false
             if (node.type != "Stepper") return false
+            if (node.args["disabled"]?.truthy() == true) return false
             val place = node.places["value"] ?: return false
             val cur = (node.args["value"] as? WNum)?.v ?: 0.0
             val mn = (node.args["min"] as? WNum)?.v
@@ -274,6 +285,10 @@ class WeaveWidget : GlanceAppWidget() {
             if (mn != null && next < mn) next = mn
             if (mx != null && next > mx) next = mx
             session.input(place, WNum.of(next), node.args["onChange"])
+            if (session.outbox.any { it.kind == "ai" }) {
+                val ai = com.echoflow.weave.runtime.WeaveAppAi(context)
+                WidgetRefresh.executePendingAi(session, runAi = { req, cb -> ai.runAi(req, cb) })
+            }
             val json = StateCodec.encodeState(program, session.state)
             dao.updateState(libraryId, json, System.currentTimeMillis())
             com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, json)
@@ -580,14 +595,15 @@ private fun Part(
                     ),
                 )
             } else open
-            val bg = if (w.tone != null) Color(p.toneColor(w.tone)) else Color(p.pillBg)
-            val fg = if (w.tone != null && p.dark) Color(0xFF0A0A0D) else Color(p.pillFg)
+            val bg = if (w.disabled) Color(p.tileBg) else if (w.tone != null) Color(p.toneColor(w.tone)) else Color(p.pillBg)
+            val fg = if (w.disabled) Color(p.textMuted) else if (w.tone != null && p.dark) Color(0xFF0A0A0D) else Color(p.pillFg)
+            val tapMod = GlanceModifier
+                .background(bg)
+                .cornerRadius(99.dp)
+                .let { if (w.disabled) it else it.clickable(action) }
+                .padding(horizontal = 12.dp, vertical = 7.dp)
             Box(
-                GlanceModifier
-                    .background(bg)
-                    .cornerRadius(99.dp)
-                    .clickable(action)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                tapMod,
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -609,12 +625,13 @@ private fun Part(
                     ),
                 )
             } else open
+            val iconTapMod = GlanceModifier
+                .size(34.dp)
+                .background(Color(p.tileBg))
+                .cornerRadius(99.dp)
+                .let { if (w.disabled) it else it.clickable(action) }
             Box(
-                GlanceModifier
-                    .size(34.dp)
-                    .background(Color(p.tileBg))
-                    .cornerRadius(99.dp)
-                    .clickable(action),
+                iconTapMod,
                 contentAlignment = Alignment.Center,
             ) {
                 bitmaps[w]?.let { bmp ->
@@ -638,13 +655,14 @@ private fun Part(
                     ),
                 )
             } else open
+            val checkMod = GlanceModifier
+                .fillMaxWidth()
+                .background(Color(p.tileBg))
+                .cornerRadius(12.dp)
+                .let { if (w.disabled) it else it.clickable(action) }
+                .padding(horizontal = 10.dp, vertical = 7.dp)
             Row(
-                GlanceModifier
-                    .fillMaxWidth()
-                    .background(Color(p.tileBg))
-                    .cornerRadius(12.dp)
-                    .clickable(action)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                checkMod,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -694,20 +712,20 @@ private fun Part(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    GlanceModifier.size(28.dp).background(Color(p.pillBg)).cornerRadius(99.dp).clickable(decAction),
+                    GlanceModifier.size(28.dp).background(Color(p.pillBg)).cornerRadius(99.dp).let { if (w.disabled) it else it.clickable(decAction) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("−", style = TextStyle(color = ColorProvider(Color(p.pillFg)), fontSize = 15.sp, fontWeight = FontWeight.Bold))
+                    Text("−", style = TextStyle(color = ColorProvider(if (w.disabled) Color(p.textMuted) else Color(p.pillFg)), fontSize = 15.sp, fontWeight = FontWeight.Bold))
                 }
                 Column(GlanceModifier.defaultWeight().padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (w.label.isNotBlank()) Text(w.label, style = TextStyle(color = mutedText, fontSize = 10.sp), maxLines = 1)
-                    Text(w.valueText, style = TextStyle(color = primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+                    Text(w.valueText, style = TextStyle(color = if (w.disabled) mutedText else primaryText, fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
                 }
                 Box(
-                    GlanceModifier.size(28.dp).background(Color(p.accent)).cornerRadius(99.dp).clickable(incAction),
+                    GlanceModifier.size(28.dp).background(if (w.disabled) Color(p.tileBg) else Color(p.accent)).cornerRadius(99.dp).let { if (w.disabled) it else it.clickable(incAction) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("+", style = TextStyle(color = ColorProvider(Color(0xFF0A0A0D)), fontSize = 15.sp, fontWeight = FontWeight.Bold))
+                    Text("+", style = TextStyle(color = ColorProvider(if (w.disabled) Color(p.textMuted) else Color(0xFF0A0A0D)), fontSize = 15.sp, fontWeight = FontWeight.Bold))
                 }
             }
         }
@@ -727,18 +745,19 @@ private fun Part(
                 WidgetProfile.InputMode.PHOTO -> "📷 "
                 WidgetProfile.InputMode.TEXT -> "✎ "
             }
+            val inputMod = GlanceModifier
+                .fillMaxWidth()
+                .background(if (w.disabled) Color(p.tileBg) else Color(p.accentSoft))
+                .cornerRadius(99.dp)
+                .let { if (w.disabled) it else it.clickable(actionStartActivity(quickIntent)) }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
             Row(
-                GlanceModifier
-                    .fillMaxWidth()
-                    .background(Color(p.accentSoft))
-                    .cornerRadius(99.dp)
-                    .clickable(actionStartActivity(quickIntent))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                inputMod,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "$prefix${w.placeholder}",
-                    style = TextStyle(color = primaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                    style = TextStyle(color = if (w.disabled) mutedText else primaryText, fontSize = 12.sp, fontWeight = FontWeight.Medium),
                     maxLines = 1,
                 )
             }
