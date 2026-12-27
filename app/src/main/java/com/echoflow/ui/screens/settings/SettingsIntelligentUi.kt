@@ -51,13 +51,17 @@ internal fun IntelligentUiLevel.title(): String = when (this) {
 }
 
 /** Settings → Intelligent UI (05 §11.1). */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -> Unit = {}, onBack: () -> Unit) {
     val level by viewModel.intelligentUiLevel.collectAsState()
     val autoFix by viewModel.echoUiAutoFix.collectAsState()
     val scripts by viewModel.echoUiScripts.collectAsState()
     val uiModel by viewModel.echoUiModel.collectAsState()
+    val appEngine by viewModel.echoUiAppEngine.collectAsState()
+    val localModelId by viewModel.echoUiLocalModel.collectAsState()
+    val cloudModels by viewModel.echoUiCloudModels.collectAsState()
+    val localModels by viewModel.echoUiLocalModels.collectAsState()
     var explainer by remember { mutableStateOf(false) }
     SettingsPageScaffold(title = "Intelligent UI", subtitle = "Powered by Echo UI", onBack = onBack) {
         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
@@ -83,7 +87,12 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
                 }
             }
         }
-        Text("Live UI works with cloud models.", Modifier.padding(top = Spacing.s), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Creating new Intelligent UI uses cloud models. Apps and widgets you create can run their built-in AI on either cloud or on-device local models.",
+            Modifier.padding(top = Spacing.s),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         val model by viewModel.selectedModel.collectAsState()
         if (!model.startsWith("local/")) {
@@ -91,7 +100,6 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
             var override by remember(model) { mutableStateOf(viewModel.echoUiTierOverride(model)) }
             val auto = com.echoflow.weave.runtime.tiers.EchoUiModelTiers.tierFor(model, false, null)
             val names = listOf("Off", "Display", "Interactive", "Agentic", "Extreme")
-            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 (listOf(null to "Automatic (${names[auto]})") + names.mapIndexed { i, n -> i to n }).forEach { (t, label) ->
                     androidx.compose.material3.FilterChip(override == t, { override = t; viewModel.setEchoUiTierOverride(model, t) }, { Text(label) })
@@ -99,13 +107,59 @@ internal fun IntelligentUiPage(viewModel: SettingsViewModel, onOpenLibrary: () -
             }
         }
 
+        PageSection("App & widget AI engine", "Where self-contained !ai calls run inside mini-apps and widgets.")
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            listOf(
+                "auto" to "Auto (Cloud + Local fallback)",
+                "cloud" to "Cloud only",
+                "local" to "On-device (Free & Offline)",
+            ).forEach { (key, label) ->
+                androidx.compose.material3.FilterChip(
+                    selected = appEngine == key,
+                    onClick = { viewModel.setEchoUiAppEngine(key) },
+                    label = { Text(label) },
+                )
+            }
+        }
+        if (localModels.isNotEmpty() && appEngine != "cloud") {
+            Text("Preferred on-device model", Modifier.padding(top = Spacing.s), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                androidx.compose.material3.FilterChip(
+                    selected = localModelId == null,
+                    onClick = { viewModel.setEchoUiLocalModel(null) },
+                    label = { Text("First installed") },
+                )
+                localModels.take(6).forEach { lm ->
+                    androidx.compose.material3.FilterChip(
+                        selected = localModelId == lm.id,
+                        onClick = { viewModel.setEchoUiLocalModel(lm.id) },
+                        label = { Text(lm.name) },
+                    )
+                }
+            }
+        }
+
         PageSection("Live updates")
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+            androidx.compose.material3.FilterChip(
+                selected = uiModel.isNullOrBlank(),
+                onClick = { viewModel.setEchoUiModel(null) },
+                label = { Text("Same as chat") },
+            )
+            cloudModels.filter { !it.id.startsWith("local/") }.take(6).forEach { cm ->
+                androidx.compose.material3.FilterChip(
+                    selected = uiModel == cm.id,
+                    onClick = { viewModel.setEchoUiModel(cm.id) },
+                    label = { Text(cm.name.ifBlank { cm.id.substringAfterLast('/') }) },
+                )
+            }
+        }
         OutlinedTextField(
             uiModel ?: "", { viewModel.setEchoUiModel(it.trim().ifEmpty { null }) },
-            Modifier.fillMaxWidth(),
-            label = { Text("Model for live updates") },
+            Modifier.fillMaxWidth().padding(top = Spacing.xs),
+            label = { Text("Custom model ID (optional)") },
             placeholder = { Text("Same as the chat") },
-            supportingText = { Text("Used when a block asks the model to update itself or fill in a part.") },
+            supportingText = { Text("Used when a block updates itself or runs cloud !ai calls.") },
             singleLine = true,
         )
         // the whole row is the switch, so a screen reader announces it with its label
