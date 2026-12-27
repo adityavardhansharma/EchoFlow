@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Close
@@ -204,7 +205,7 @@ fun MotionCanvas(
     val stageShape = RoundedCornerShape(18.dp)
 
     if (expandedStage && allowExpand) {
-        val expandedHeight = (ctx.screenHeight * 0.54f).coerceIn(320.dp, 540.dp)
+        val expandedHeight = (ctx.screenHeight * 0.52f).coerceIn(220.dp, 520.dp)
         Dialog(
             onDismissRequest = { expandedStage = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -214,7 +215,12 @@ fun MotionCanvas(
                 modifier = Modifier.fillMaxWidth().padding(12.dp),
                 shape = RoundedCornerShape(24.dp),
             ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    Modifier
+                        .padding(14.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,

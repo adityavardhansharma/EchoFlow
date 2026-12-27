@@ -159,6 +159,12 @@ object WeaveStudioTemplates {
                     VoiceInput(${'$'}phrase, label: "Speak"),
                     Button("Translate", tone: primary, onTap: !ai("Translate cleanly into {${'$'}lang} with brief pronunciation: {${'$'}phrase}", into: ${'$'}res, stream: true, engine: ${'$'}engine))
                   ],
+                  when(${'$'}res.loading, Text("Translating…", tone: muted)),
+                  when(${'$'}res.error != null, Card(gap: xs) [
+                    Text("Translation unavailable", tone: error),
+                    Text(${'$'}res.error, tone: error),
+                    Text("Tip: choose a Cloud or Local model in Settings → Echo UI.", tone: muted)
+                  ]),
                   when(${'$'}res.text != "", Card(gap: xs) [
                     Text(${'$'}res.text),
                     Row(gap: s) [
