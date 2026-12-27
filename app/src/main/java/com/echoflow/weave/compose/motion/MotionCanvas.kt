@@ -1,34 +1,60 @@
 package com.echoflow.weave.compose.motion
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.echoflow.ui.theme.rememberReducedMotion
@@ -282,6 +308,257 @@ fun MotionCanvas(
                     measurer = measurer,
                     activeHandleId = state.handles.activeHandleId,
                 )
+            }
+        }
+
+        // Synced narration caption pill for beat-driven explainers
+        if (compiled.captions && compiled.hasBeats && state.activeCaption.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            MotionCaptionCard(
+                beatIndex = state.activeBeatIndex,
+                beatCount = compiled.beats.size,
+                caption = state.activeCaption,
+            )
+        }
+
+        // Mobile playback controls dock (scrubber + Play/Pause + Step ◀/▶ + speed chip)
+        if (compiled.controls && (compiled.hasBeats || compiled.hasContinuousMotion)) {
+            Spacer(Modifier.height(8.dp))
+            MotionPlaybackDock(
+                state = state,
+                reducedMotion = reducedMotion,
+                onHaptic = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MotionCaptionCard(
+    beatIndex: Int,
+    beatCount: Int,
+    caption: String,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = scheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = scheme.primaryContainer,
+            ) {
+                Text(
+                    text = "${beatIndex + 1}/$beatCount",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            AnimatedContent(
+                targetState = caption,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "motionCaption",
+                modifier = Modifier.weight(1f),
+            ) { text ->
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MotionPlaybackDock(
+    state: MotionCanvasState,
+    reducedMotion: Boolean,
+    onHaptic: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val scene = state.scene
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = scheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, scheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            // Beat-notched interactive scrubber bar
+            if (scene.hasBeats) {
+                val totalMs = scene.totalDurationMs.coerceAtLeast(1L).toFloat()
+                val beatNotches = remember(scene.beats) {
+                    var acc = 0L
+                    scene.beats.dropLast(1).map { b ->
+                        acc += b.durationMs
+                        (acc / totalMs).coerceIn(0.02f, 0.98f)
+                    }
+                }
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(22.dp)
+                        .semantics { contentDescription = "Motion timeline scrubber" }
+                        .pointerInput(scene, reducedMotion) {
+                            detectTapGestures { off ->
+                                val frac = (off.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                state.seekToFraction(frac, reducedMotion)
+                                onHaptic()
+                            }
+                        }
+                        .pointerInput(scene, reducedMotion) {
+                            detectHorizontalDragGestures { change, _ ->
+                                change.consume()
+                                val frac = (change.position.x / size.width.toFloat().coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                state.seekToFraction(frac, reducedMotion)
+                            }
+                        },
+                ) {
+                    val trackH = 5.dp.toPx()
+                    val cy = size.height * 0.5f
+                    val corner = CornerRadius(trackH * 0.5f)
+                    drawRoundRect(
+                        color = scheme.surfaceContainerHighest,
+                        topLeft = Offset(0f, cy - trackH * 0.5f),
+                        size = Size(size.width, trackH),
+                        cornerRadius = corner,
+                    )
+                    val filledW = (size.width * state.totalProgress).coerceIn(0f, size.width)
+                    if (filledW > 0f) {
+                        drawRoundRect(
+                            color = scheme.primary,
+                            topLeft = Offset(0f, cy - trackH * 0.5f),
+                            size = Size(filledW, trackH),
+                            cornerRadius = corner,
+                        )
+                    }
+                    for (notch in beatNotches) {
+                        val nx = size.width * notch
+                        drawCircle(scheme.surface, radius = 2.5.dp.toPx(), center = Offset(nx, cy))
+                    }
+                    // Scrubber thumb
+                    drawCircle(scheme.primary, radius = 6.5.dp.toPx(), center = Offset(filledW, cy))
+                    drawCircle(scheme.onPrimary, radius = 2.5.dp.toPx(), center = Offset(filledW, cy))
+                }
+            }
+
+            // Transport controls row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.primary,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                state.togglePlay()
+                                onHaptic()
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                                tint = scheme.onPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    if (scene.hasBeats) {
+                        IconButton(
+                            onClick = { state.stepBeat(-1, reducedMotion); onHaptic() },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipPrevious,
+                                contentDescription = "Previous beat",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { state.stepBeat(1, reducedMotion); onHaptic() },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipNext,
+                                contentDescription = "Next beat",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (scene.interactiveCamera) {
+                        IconButton(
+                            onClick = {
+                                state.camera.resetUserOverride()
+                                onHaptic()
+                            },
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.CenterFocusStrong,
+                                contentDescription = "Reset camera",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+
+                    // Speed chip: 0.5x / 1x / 2x
+                    val speedText = when {
+                        state.speedMultiplier < 0.75f -> "0.5×"
+                        state.speedMultiplier > 1.5f -> "2×"
+                        else -> "1×"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = scheme.surfaceContainerHighest,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable {
+                                state.cycleSpeed()
+                                onHaptic()
+                            },
+                    ) {
+                        Text(
+                            text = speedText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
             }
         }
     }
