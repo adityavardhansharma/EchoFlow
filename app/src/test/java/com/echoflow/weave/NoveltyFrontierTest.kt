@@ -114,6 +114,20 @@ class NoveltyFrontierTest {
         )
         assertEquals(1080, bmp.width)
         assertEquals(760, bmp.height)
+
+        // Canvas(tilt: true) with omitted gravity must default to 95.0 (not 0.0)
+        val tiltDefaultProg = Compiler.compile(
+            """
+            @weave 1 id: tilt_def title: "Tilt Default"
+            root = Canvas(view: [0, 0, 100, 60], tilt: true) [
+              body(id: "b1", x: 50, y: 30, r: 5)
+            ]
+            """.trimIndent(),
+            BuiltinCatalog,
+        )
+        val tiltScene = MotionCompiler.compile(Session(tiltDefaultProg, EvalContext()).nodes().first { it.type == "Canvas" })
+        assertTrue(tiltScene.tilt)
+        assertEquals(95.0, tiltScene.gravity, 0.01)
     }
 
     @Test

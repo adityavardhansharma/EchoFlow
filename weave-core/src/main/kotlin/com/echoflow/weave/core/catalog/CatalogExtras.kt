@@ -115,7 +115,7 @@ internal object CatalogExtras {
         comp("Waterfall", "data: list<rec>, x: field, y: field, h: height = m", 1, 1, 2, "running-total bars", "Charts", placeholder = PlaceholderKind.CHART),
 
         // ---- canvas (04 §13) — unified drawing, continuous motion, physics, finger handles & beat explainers
-        comp("Canvas", "view: list = [0, 0, 100, 60], h: height = l, fit: contain|cover = contain, playing?: bool, controls?: bool, captions: bool = true, physics: bool = false, gravity: num = 0, tilt: bool = false, sound: bool = false, interactiveCamera: bool = false, loop: bool = true, onTap?: fn(p) → action, onDrag?: fn(p) → action, onDragEnd?: fn(p) → action, onPinch?: fn(s) → action, label: str = \"Drawing\"", 0, 2, 3,
+        comp("Canvas", "view: list = [0, 0, 100, 60], h: height = l, fit: contain|cover = contain, playing?: bool, controls?: bool, captions: bool = true, physics: bool = false, gravity?: num, tilt: bool = false, sound: bool = false, interactiveCamera: bool = false, loop: bool = true, onTap?: fn(p) → action, onDrag?: fn(p) → action, onDragEnd?: fn(p) → action, onPinch?: fn(s) → action, label: str = \"Drawing\"", 0, 2, 3,
             "interactive canvas for drawings, live motion, physics, handles, and beat explainers", "Visual", ChildrenSpec.Marks("Canvas"), placeholder = PlaceholderKind.CHART),
 
         // ---- visual (04 §14)

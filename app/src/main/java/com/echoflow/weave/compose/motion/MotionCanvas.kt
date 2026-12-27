@@ -601,6 +601,10 @@ fun MotionCanvas(
                                 val badge = if (compiled.hasBeats) "Beat ${snap.beatIndex + 1}/${compiled.beats.size}" else null
                                 val title = node.str("label") ?: "EchoFlow Visual"
                                 val palette = MotionCardExporter.paletteFromScheme(scheme)
+                                val liveCamera = com.echoflow.weave.core.motion.CameraTarget(
+                                    center = state.camera.effectiveCenter(),
+                                    zoom = state.camera.effectiveZoom(),
+                                )
                                 scope.launch {
                                     MotionCardExporter.shareStudioCard(
                                         context = context,
@@ -611,6 +615,7 @@ fun MotionCanvas(
                                         timeMs = state.timelineMs,
                                         palette = palette,
                                         liveMarks = snap.marks,
+                                        liveCamera = liveCamera,
                                     )
                                 }
                             },

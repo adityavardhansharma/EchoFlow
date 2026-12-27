@@ -276,7 +276,7 @@ object WeaveStudioTemplates {
                     Row(gap: s) [
                       Button(${'$'}flipped ? "Show Question" : "Flip Card", tone: primary, onTap: !toggle(${'$'}flipped)),
                       Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !reset(${'$'}deep)]),
-                      Button("Mastered", onTap: [!inc(${'$'}mastered, by: 1, max: 30), !inc(${'$'}idx, by: 1), !set(${'$'}flipped, false)])
+                      Button("Mastered", onTap: [!inc(${'$'}mastered, by: 1, max: 30), !inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !reset(${'$'}deep)])
                     ]
                   ],
                   Row(gap: s) [
@@ -294,10 +294,10 @@ object WeaveStudioTemplates {
                 ]
                 widget = Column [
                   Title("Study • {${'$'}mastered} mastered"),
-                  Text(cur.q, maxLines: 2),
+                  Text(${'$'}flipped ? cur.a : cur.q, maxLines: 2),
                   Row [
-                    Button("Flip", onTap: !toggle(${'$'}flipped)),
-                    Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false)])
+                    Button(${'$'}flipped ? "Question" : "Flip", onTap: !toggle(${'$'}flipped)),
+                    Button("Next", onTap: [!inc(${'$'}idx, by: 1), !set(${'$'}flipped, false), !reset(${'$'}deep)])
                   ]
                 ]
             """.trimIndent(),
@@ -312,30 +312,30 @@ object WeaveStudioTemplates {
             source = """
                 @weave 1 id: studio_solar_orrery title: "Interactive Solar Orrery" icon: public widgetStyle: oled
                 ${'$'}cw = 30
-                r1 = ${'$'}cw * 3.14159 / 180
-                r2 = (${'$'}cw * 0.62) * 3.14159 / 180
-                r3 = (${'$'}cw * 0.34) * 3.14159 / 180
-                mX = 50 + cos(r1) * 11
-                mY = 32 + sin(r1) * 11
-                eX = 50 + cos(r2) * 19
-                eY = 32 + sin(r2) * 19
-                jX = 50 + cos(r3) * 27
-                jY = 32 + sin(r3) * 27
+                rOuter = ${'$'}cw * 3.14159 / 180
+                rMid = (${'$'}cw * 2) * 3.14159 / 180
+                rInner = (${'$'}cw * 3) * 3.14159 / 180
+                mX = 50 + cos(rInner) * 11
+                mY = 32 + sin(rInner) * 11
+                eX = 50 + cos(rMid) * 19
+                eY = 32 + sin(rMid) * 19
+                jX = 50 + cos(rOuter) * 27
+                jY = 32 + sin(rOuter) * 27
                 root = Card(gap: s) [
-                  Title("Solar Orrery", subtitle: "Drag the inner planet or pinch to zoom"),
+                  Title("Solar Orrery", subtitle: "Drag the outer planet or pinch to zoom"),
                   Canvas(view: [0, 0, 100, 64], h: l, label: "Interactive Solar Orrery", playing: true, interactiveCamera: true) [
                     circle(50, 32, 11, stroke: outline, width: 0.8),
                     circle(50, 32, 19, stroke: outline, width: 0.8),
                     circle(50, 32, 27, stroke: outline, width: 0.8),
                     circle(50, 32, 4.6, fill: warning, id: "sun"),
-                    circle(eX, eY, 2.8, fill: primary, trail: 22, id: "earth"),
-                    circle(jX, jY, 3.6, fill: tertiary, trail: 24, id: "mars"),
-                    handle("mercury", value: ${'$'}cw, x: mX, y: mY, constraint: orbit, bounds: [50, 32, 11], autoSpin: 38, r: 2.6, tone: secondary, label: "Orbit")
+                    circle(mX, mY, 2.3, fill: secondary, trail: 18, id: "mercury"),
+                    circle(eX, eY, 3.0, fill: primary, trail: 22, id: "earth"),
+                    handle("outer", value: ${'$'}cw, x: jX, y: jY, constraint: orbit, bounds: [50, 32, 27], autoSpin: 22, r: 3.4, tone: tertiary, label: "Orbit")
                   ],
                   Row(gap: m) [
-                    Metric("Inner", ${'$'}cw, suffix: "°", format: int, tone: secondary),
-                    Metric("Earth", (${'$'}cw * 0.62) % 360, suffix: "°", format: int, tone: primary),
-                    Metric("Outer", (${'$'}cw * 0.34) % 360, suffix: "°", format: int, tone: tertiary)
+                    Metric("Inner 3×", (${'$'}cw * 3) % 360, suffix: "°", format: int, tone: secondary),
+                    Metric("Earth 2×", (${'$'}cw * 2) % 360, suffix: "°", format: int, tone: primary),
+                    Metric("Outer 1×", ${'$'}cw, suffix: "°", format: int, tone: tertiary)
                   ]
                 ]
             """.trimIndent(),

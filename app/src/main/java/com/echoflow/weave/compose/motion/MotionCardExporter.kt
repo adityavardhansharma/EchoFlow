@@ -52,6 +52,7 @@ object MotionCardExporter {
         widthPx: Int = 1080,
         heightPx: Int = 780,
         liveMarks: List<com.echoflow.weave.core.motion.MotionMark>? = null,
+        liveCamera: com.echoflow.weave.core.motion.CameraTarget? = null,
     ): Bitmap {
         val w = widthPx.coerceIn(480, 1600)
         val h = heightPx.coerceIn(360, 1400)
@@ -133,8 +134,12 @@ object MotionCardExporter {
 
         val stageW = stageRect.width().toInt().coerceAtLeast(120)
         val stageH = stageRect.height().toInt().coerceAtLeast(120)
-        val effectiveScene = if (!liveMarks.isNullOrEmpty()) {
-            scene.copy(marks = liveMarks, beats = emptyList())
+        val effectiveScene = if (!liveMarks.isNullOrEmpty() || liveCamera != null) {
+            scene.copy(
+                marks = liveMarks ?: scene.marks,
+                beats = if (!liveMarks.isNullOrEmpty()) emptyList() else scene.beats,
+                camera = liveCamera ?: scene.camera,
+            )
         } else scene
         val sceneBmp = MotionBitmapRenderer.renderFrame(
             scene = effectiveScene,
@@ -191,28 +196,32 @@ object MotionCardExporter {
         timeMs: Long,
         palette: MotionBitmapPalette,
         liveMarks: List<com.echoflow.weave.core.motion.MotionMark>? = null,
+        liveCamera: com.echoflow.weave.core.motion.CameraTarget? = null,
     ): Boolean {
         val file = withContext(Dispatchers.Default) {
-            val bmp = renderStudioCard(
-                scene = scene,
-                title = title,
-                caption = caption,
-                beatBadge = beatBadge,
-                timeMs = timeMs,
-                palette = palette,
-                liveMarks = liveMarks,
-            )
-            val dir = File(context.cacheDir, "shared_docs").apply { mkdirs() }
-            // Prune oldest share cards so cache remains bounded
-            dir.listFiles { f -> f.name.startsWith("weave-card-") && f.name.endsWith(".png") }
-                ?.sortedByDescending { it.lastModified() }
-                ?.drop(MAX_CACHED_CARDS - 1)
-                ?.forEach { runCatching { it.delete() } }
+            runCatching {
+                val bmp = renderStudioCard(
+                    scene = scene,
+                    title = title,
+                    caption = caption,
+                    beatBadge = beatBadge,
+                    timeMs = timeMs,
+                    palette = palette,
+                    liveMarks = liveMarks,
+                    liveCamera = liveCamera,
+                )
+                val dir = File(context.cacheDir, "shared_docs").apply { mkdirs() }
+                // Prune oldest share cards so cache remains bounded
+                dir.listFiles { f -> f.name.startsWith("weave-card-") && f.name.endsWith(".png") }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.drop(MAX_CACHED_CARDS - 1)
+                    ?.forEach { runCatching { it.delete() } }
 
-            val out = File(dir, "weave-card-${System.currentTimeMillis()}.png")
-            out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            out
-        }
+                val out = File(dir, "weave-card-${System.currentTimeMillis()}.png")
+                out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                out
+            }.getOrNull()
+        } ?: return false
         val uri = runCatching {
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }.getOrNull() ?: return false
