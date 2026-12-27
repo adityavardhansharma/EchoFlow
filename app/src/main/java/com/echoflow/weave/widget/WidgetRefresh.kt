@@ -10,100 +10,304 @@ import com.echoflow.data.WebSearchService
 import com.echoflow.weave.core.Limits
 import com.echoflow.weave.core.catalog.BuiltinCatalog
 import com.echoflow.weave.core.eval.EvalContext
+import com.echoflow.weave.core.eval.Place
 import com.echoflow.weave.core.eval.Session
+import com.echoflow.weave.core.eval.WImage
+import com.echoflow.weave.core.eval.WList
 import com.echoflow.weave.core.eval.WNull
 import com.echoflow.weave.core.eval.WNum
 import com.echoflow.weave.core.eval.WRec
+import com.echoflow.weave.core.eval.WStr
+import com.echoflow.weave.core.eval.WSym
 import com.echoflow.weave.core.eval.WValue
 import com.echoflow.weave.core.eval.weaveEquals
+import com.echoflow.weave.core.program.AiSchema
 import com.echoflow.weave.core.program.Compiler
 import com.echoflow.weave.core.program.StateCodec
 import com.echoflow.weave.core.program.WeaveProgram
+import com.echoflow.weave.core.prompt.HiddenPrompts
 import com.echoflow.weave.core.widget.WidgetProfile
+import com.echoflow.weave.core.widget.WidgetSizeClass
+import com.echoflow.weave.runtime.AiReply
+import com.echoflow.weave.runtime.AiRequest
 import com.echoflow.weave.runtime.ModelLoop
+import com.echoflow.weave.runtime.WeaveAppAi
 import com.echoflow.weave.runtime.WeaveTool
 import com.echoflow.weave.runtime.WeaveTools
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
 import kotlinx.coroutines.sync.withLock
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
- * A widget's background refresh (05 §16.3). A widget has no running block: every 15 minutes it
- * catches up the `every(≥ 15m)` effects due since the last refresh, runs the queries the user
- * allowed when pinning it, and saves the state back to the kept block.
+ * A widget's background refresh: every 15 minutes it catches up `every(≥ 15m)` effects due since
+ * the last refresh, runs consented queries (`web.fetch`, `web.search`, `web.read`), runs consented
+ * daily-capped `!ai(...)` briefings (via Cloud OR free offline On-Device LiteRT), and saves state.
  */
 object WidgetRefresh {
-    /** Tools a widget query may run in the background, after consent at pin time. */
-    val TOOLS = setOf("web.fetch", "web.search", "web.read")
+    /** Tools & background capabilities a widget may run after consent at pin time. */
+    val TOOLS = setOf("web.fetch", "web.search", "web.read", "ai.refresh")
+
+    /** Daily safety caps for background scheduled `!ai(...)` widget refreshes. */
+    const val MAX_CLOUD_AI_RUNS_PER_DAY = 12
+    const val MAX_LOCAL_AI_RUNS_PER_DAY = 96
+    const val MAX_AI_CHAIN = 4
 
     /** Shown in place of a query's value when it has never run in the widget. */
     const val NOT_LOADED = "Open EchoFlow to load"
+
+    fun queryCacheKey(stmt: String, widgetSize: String?): String =
+        if (widgetSize.isNullOrBlank()) stmt else "$stmt@$widgetSize"
 
     /** A session of [row] whose queries read [cache] and report what they ask for to [onQuery]. */
     fun session(
         row: WeaveLibraryRow,
         cache: Map<String, WValue>,
+        widgetSize: String? = null,
         onQuery: (stmt: String, tool: String, args: WValue, everyMs: Long?) -> Unit = { _, _, _, _ -> },
     ): Pair<WeaveProgram, Session> {
         val program = Compiler.compile(row.source, BuiltinCatalog)
-        val ctx = EvalContext(queryValue = { stmt, tool, args, every ->
-            onQuery(stmt, tool, args, every)
-            ((cache[stmt] as? WRec)?.get("rec") as? WRec) ?: ModelLoop.queryRecord(WNull, false, NOT_LOADED)
-        })
+        val ctx = EvalContext(
+            widgetSize = widgetSize,
+            queryValue = { stmt, tool, args, every ->
+                onQuery(stmt, tool, args, every)
+                val sizedEntry = widgetSize?.let { cache[queryCacheKey(stmt, it)] as? WRec }
+                val entry = sizedEntry ?: (cache[stmt] as? WRec)
+                (entry?.get("rec") as? WRec) ?: ModelLoop.queryRecord(WNull, false, NOT_LOADED)
+            },
+        )
         val session = Session(program, ctx)
         session.restore(StateCodec.decodeState(program, row.stateJson))
         session.markAppeared()
         return program to session
     }
 
+    /**
+     * Drains and executes pending `HostEffect("ai", ...)` calls on [session], including any
+     * follow-up `!ai(...)` calls enqueued by `then:`, `onError:`, or `on change` continuations
+     * (capped at [MAX_AI_CHAIN]). Shared by Quick-Overlay and scheduled refresh.
+     */
+    suspend fun executePendingAi(
+        session: Session,
+        runAi: suspend (AiRequest, (String) -> Unit) -> AiReply,
+        engineOverride: String = "auto",
+        extraImageUri: String? = null,
+        onPartial: (String) -> Unit = {},
+        maxCalls: Int = MAX_AI_CHAIN,
+    ): Int {
+        var ran = 0
+        while (ran < maxCalls) {
+            val pending = session.outbox.filter { it.kind == "ai" }.toList()
+            if (pending.isEmpty()) break
+            session.outbox.removeAll { it.kind == "ai" }
+            var progressed = false
+            for (eff in pending) {
+                if (ran >= maxCalls) break
+                val prompt = (eff.args.getOrNull(0) ?: eff.named["prompt"])?.let { (it as? WStr)?.v }?.trim().orEmpty()
+                if (prompt.isEmpty()) continue
+                val intoRaw = (eff.named["into"] ?: eff.args.getOrNull(1))?.let { (it as? WStr)?.v } ?: continue
+                val intoPlace = session.parsePlace(intoRaw) ?: Place(intoRaw.removePrefix("$"), emptyList())
+                val schema = eff.named["schema"]?.takeIf { it != WNull }
+                val customSys = (eff.named["system"] as? WStr)?.v
+                val effEngine = when (val eng = eff.named["engine"]) {
+                    is WSym -> eng.name
+                    is WStr -> eng.v
+                    else -> "auto"
+                }
+                val finalEngine = if (engineOverride != "auto") engineOverride else effEngine
+                val imageUri = extraImageUri ?: when (val img = eff.named["image"]) {
+                    is WImage -> img.uri
+                    else -> null
+                }
+                val messages = ((eff.named["messages"] as? WList)?.items ?: emptyList()).mapNotNull { item ->
+                    when (item) {
+                        is WRec -> {
+                            val role = (item["role"] as? WStr)?.v ?: (item["role"] as? WSym)?.name ?: "user"
+                            val content = (item["content"] as? WStr)?.v ?: (item["text"] as? WStr)?.v ?: return@mapNotNull null
+                            role to content
+                        }
+                        is WStr -> "user" to item.v
+                        else -> null
+                    }
+                }
+                val req = AiRequest(
+                    prompt = prompt,
+                    systemPrompt = HiddenPrompts.aiSystemPrompt(customSys, schema?.let { AiSchema.describe(it) }),
+                    messages = messages,
+                    imageUri = imageUri,
+                    enginePreference = finalEngine,
+                )
+                val reply = runAi(req, onPartial)
+                val rec = if (reply.error != null || reply.text == null) {
+                    ModelLoop.aiRecord(WNull, "", false, reply.error ?: "AI failed", reply.engine)
+                } else {
+                    val checked = AiSchema.parseChecked(reply.text, schema, session.ctx.formatter)
+                    if (checked.error != null) {
+                        ModelLoop.aiRecord(WNull, reply.text.trim(), false, checked.error, reply.engine)
+                    } else {
+                        ModelLoop.aiRecord(checked.value, reply.text.trim(), false, null, reply.engine)
+                    }
+                }
+                session.completeAsync(
+                    intoPlace,
+                    rec,
+                    eff.named["then"]?.takeIf { it != WNull },
+                    eff.named["onError"]?.takeIf { it != WNull },
+                    fromEffect = eff.fromEffect,
+                )
+                ran++
+                progressed = true
+            }
+            if (!progressed) break
+        }
+        session.outbox.removeAll { it.kind == "ai" }
+        return ran
+    }
+
+    /** Per-block refresh serialization so overlapping periodic + manual refreshes never overwrite newer query results. */
+    private val refreshLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private fun refreshLock(libraryId: String): kotlinx.coroutines.sync.Mutex =
+        refreshLocks.getOrPut(libraryId) { kotlinx.coroutines.sync.Mutex() }
+
     /** Refreshes one kept block's widget data. Returns whether its state or query results changed. */
-    suspend fun refresh(context: Context, libraryId: String, now: Long = System.currentTimeMillis(), tools: Map<String, WeaveTool> = defaultTools(context)): Boolean {
+    suspend fun refresh(
+        context: Context,
+        libraryId: String,
+        now: Long = System.currentTimeMillis(),
+        tools: Map<String, WeaveTool> = defaultTools(context),
+        aiRunner: (suspend (AiRequest, (String) -> Unit) -> AiReply)? = null,
+    ): Boolean = refreshLock(libraryId).withLock {
         val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
         val prefs = WeaveWidgets.prefs(context)
         val cache = LinkedHashMap(WeaveWidgets.queryCache(context, libraryId).fields)
+        val allowed = WeaveWidgets.consented(context, libraryId)
 
-        // 1. effects, under the block's lock, so a widget tap can't land between the read and the write
+        val ranArgs = HashMap<String, WValue>()
+        var totalQueriesRun = 0
+        val maxEntries = Limits.QUERIES_PER_BLOCK * (WidgetSizeClass.entries.size + 1)
+
+        suspend fun runDueQueries(): Boolean {
+            var didQuery = false
+            while (totalQueriesRun < maxEntries) {
+                val row = dao.get(libraryId) ?: break
+                val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
+                val (prog, baseSession) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id) { stmt, tool, args, every ->
+                    requests[stmt] = Triple(tool, args, every)
+                }
+                baseSession.nodes()
+                if ("widget" in prog.bindings || row.source.contains("widgetSize")) {
+                    for (sc in WidgetSizeClass.entries) {
+                        val (_, ws) = session(row, cache, widgetSize = sc.id) { stmt, tool, args, every ->
+                            val baseReq = requests[stmt]
+                            // Store a separate size-keyed entry whenever widgetSize alters the query arguments or query only exists in widget
+                            val key = if (baseReq == null || !weaveEquals(baseReq.second, args)) queryCacheKey(stmt, sc.id) else stmt
+                            requests[key] = Triple(tool, args, every)
+                        }
+                        ws.widgetRoot()
+                    }
+                }
+                val next = requests.entries.firstOrNull { (cacheKey, req) ->
+                    val alreadyRanSameArgs = ranArgs[cacheKey]?.let { weaveEquals(it, req.second) } == true
+                    !alreadyRanSameArgs && req.first in allowed && tools[req.first] != null && due(cache[cacheKey] as? WRec, req.second, req.third, now)
+                } ?: break
+                val (cacheKey, req) = next.key to next.value
+                ranArgs[cacheKey] = req.second
+                totalQueriesRun++
+                val (toolName, args, _) = req
+                if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
+                val previous = ((cache[cacheKey] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
+                val result = runCatching { tools.getValue(toolName).run(args) }
+                if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
+                val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
+                cache[cacheKey] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
+                didQuery = true
+            }
+            return didQuery
+        }
+
+        // 1. Run due queries FIRST so scheduled `!ai` briefings summarize fresh web data rather than stale cache
+        var queried = runDueQueries()
+
+        // 2. Effects (+ consented scheduled !ai refreshes), under the block's lock with device.isWidget == true
         val stateChanged = WeaveWidgets.lock(libraryId).withLock {
-            val row = dao.get(libraryId) ?: return false
+            val row = dao.get(libraryId) ?: return@withLock false
             val anchor = prefs.getLong("anchor:$libraryId", now)
             val last = prefs.getLong("last:$libraryId", anchor).coerceAtLeast(anchor)
-            val (program, session) = session(row, cache)
+            val (program, session) = session(row, cache, widgetSize = WidgetSizeClass.LARGE.id)
+            val beforeState = LinkedHashMap(session.state)
             val before = StateCodec.encodeState(program, session.state)
             session.catchUpEvery(last - anchor, now - anchor, WidgetProfile.MIN_EVERY_MS, WidgetProfile.MAX_CATCH_UP_RUNS)
+
+            if (session.outbox.any { it.kind == "ai" } && "ai.refresh" in allowed) {
+                val dayKey = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate().toString()
+                val cloudKey = "aicnt_cloud:$libraryId:$dayKey"
+                val localKey = "aicnt_local:$libraryId:$dayKey"
+                var cloudUsed = prefs.getInt(cloudKey, 0)
+                var localUsed = prefs.getInt(localKey, 0)
+                val appAi by lazy { WeaveAppAi(context) }
+                val runner: suspend (AiRequest, (String) -> Unit) -> AiReply = aiRunner ?: { req, cb -> appAi.runAi(req, cb) }
+                executePendingAi(
+                    session = session,
+                    runAi = { req, cb ->
+                        // Resolve which engine will actually execute BEFORE charging daily cloud vs local budget
+                        val effectiveEngine = if (aiRunner != null) {
+                            if (req.enginePreference == "local") "local" else "cloud"
+                        } else {
+                            appAi.resolveModel(req.enginePreference)?.second ?: req.enginePreference
+                        }
+                        if (effectiveEngine == "local") {
+                            if (localUsed >= MAX_LOCAL_AI_RUNS_PER_DAY) {
+                                AiReply(null, "local", "Daily local widget AI refresh limit reached ($MAX_LOCAL_AI_RUNS_PER_DAY/day)")
+                            } else {
+                                localUsed++
+                                prefs.edit().putInt(localKey, localUsed).apply()
+                                runner(req, cb)
+                            }
+                        } else {
+                            if (cloudUsed >= MAX_CLOUD_AI_RUNS_PER_DAY) {
+                                AiReply(null, effectiveEngine, "Daily cloud widget AI refresh limit reached ($MAX_CLOUD_AI_RUNS_PER_DAY/day)")
+                            } else {
+                                cloudUsed++
+                                prefs.edit().putInt(cloudKey, cloudUsed).apply()
+                                val reply = runner(req, cb)
+                                // If auto mode fell back to local execution, record against local quota too
+                                if (reply.engine == "local" && effectiveEngine != "local") {
+                                    localUsed++
+                                    prefs.edit().putInt(localKey, localUsed).apply()
+                                }
+                                reply
+                            }
+                        }
+                    },
+                )
+            } else {
+                session.outbox.removeAll { it.kind == "ai" }
+            }
+
             val after = StateCodec.encodeState(program, session.state)
             if (after != before) {
-                dao.updateState(libraryId, after, now)
-                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, after)
+                // Re-read row in case an open Library block was edited while AI ran; merge only keys changed by this refresh
+                val latest = dao.get(libraryId)
+                val finalJson = if (latest != null && latest.stateJson != row.stateJson) {
+                    val merged = LinkedHashMap(StateCodec.decodeState(program, latest.stateJson, session.ctx.formatter))
+                    for ((k, v) in session.state) {
+                        if (beforeState[k] != v) merged[k] = v
+                    }
+                    StateCodec.encodeState(program, merged)
+                } else after
+                dao.updateState(libraryId, finalJson, now)
+                com.echoflow.weave.runtime.WeaveRuntime.libraryStateWritten(libraryId, finalJson)
             }
             prefs.edit().putLong("last:$libraryId", now).apply()
             after != before
         }
 
-        // 2. queries, which write only their cache. A query whose arguments read another query's
-        // result is asked again after that result arrives, within QUERIES_PER_BLOCK runs.
-        val allowed = WeaveWidgets.consented(context, libraryId)
-        val ran = HashSet<String>()
-        var queried = false
-        while (ran.size < Limits.QUERIES_PER_BLOCK) {
-            val row = dao.get(libraryId) ?: break
-            val requests = LinkedHashMap<String, Triple<String, WValue, Long?>>()
-            val (_, session) = session(row, cache) { stmt, tool, args, every -> requests[stmt] = Triple(tool, args, every) }
-            session.nodes() // evaluates the tree, which reports its queries
-            val next = requests.entries.firstOrNull { (stmt, req) ->
-                stmt !in ran && req.first in allowed && tools[req.first] != null && due(cache[stmt] as? WRec, req.second, req.third, now)
-            } ?: break
-            val (stmt, req) = next.key to next.value
-            ran += stmt
-            val (toolName, args, _) = req
-            if (toolName == "web.read" && !WeaveTools.readAllowed(args, knownText(row, cache))) continue
-            val previous = ((cache[stmt] as? WRec)?.get("rec") as? WRec)?.get("value") ?: WNull
-            val result = runCatching { tools.getValue(toolName).run(args) }
-            if (result.exceptionOrNull() is kotlinx.coroutines.CancellationException) throw result.exceptionOrNull()!!
-            val rec = result.fold({ ModelLoop.queryRecord(it, false, null) }, { ModelLoop.queryRecord(previous, false, it.message?.take(120) ?: "Failed") })
-            cache[stmt] = WRec.of("args" to args, "rec" to rec, "at" to WNum.of(now.toDouble()))
+        // 3. If scheduled effects changed state, re-check for any newly due state-dependent queries
+        if (stateChanged && runDueQueries()) {
             queried = true
         }
         if (queried) WeaveWidgets.saveQueryCache(context, libraryId, WRec(cache))
-        return stateChanged || queried
+        stateChanged || queried
     }
 
     /**
@@ -115,13 +319,10 @@ object WidgetRefresh {
         if (!weaveEquals(cached["args"], args)) return true
         if (everyMs == null) return false
         val at = (cached["at"] as? WNum)?.v?.toLong() ?: return true
-        // WorkManager runs a little early or late; a minute of slack keeps a 15m query on a 15m beat
         return now - at >= maxOf(everyMs, WidgetProfile.MIN_EVERY_MS) - 60_000L
     }
 
-    /** What `web.read` may open (01 §6.5): links in the block's source or an earlier result. */
     private fun knownText(row: WeaveLibraryRow, cache: Map<String, WValue>) =
-        // results only: a request's own arguments mustn't vouch for the URL it asks for
         row.source + "\n" + cache.values.joinToString("\n") { ((it as? WRec)?.get("rec") as? WRec)?.get("value")?.let { v -> StateCodec.encode(v) } ?: "" }
 
     private fun defaultTools(context: Context): Map<String, WeaveTool> {
@@ -140,8 +341,8 @@ object WidgetRefresh {
 }
 
 /**
- * The widget worker: every 15 minutes it refreshes each pinned block (effects and queries) and
- * redraws; with [REDRAW_ONLY] it just redraws. It cancels itself once no widget is left.
+ * The widget worker: every 15 minutes it refreshes each pinned block (effects, queries, and
+ * consented AI briefings) and redraws; with [REDRAW_ONLY] it just redraws.
  */
 class WeaveWidgetWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -167,7 +368,6 @@ class WeaveWidgetWorker(context: Context, params: WorkerParameters) : CoroutineW
 
     companion object {
         const val REDRAW_ONLY = "redrawOnly"
-        /** Widget ids the user removed: forget them (05 §16.7). */
         const val FORGET = "forget"
     }
 }

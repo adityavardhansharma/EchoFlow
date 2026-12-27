@@ -41,6 +41,8 @@ class EvalContext(
     val blockExpanded: Boolean = false,
     val blockVisible: Boolean = true,
     val userFirstName: String? = null,
+    /** Active home-screen widget size class (`small`, `wide`, `tall`, `large`), or null inside the app. */
+    val widgetSize: String? = null,
     /** Reads `id::name` from earlier blocks' exports; null = not found. */
     val exports: (block: String, name: String) -> WValue? = { _, _ -> null },
     /**
@@ -64,6 +66,8 @@ class EvalContext(
         "width" to WSym(deviceWidth), "landscape" to WBool.of(landscape), "dark" to WBool.of(dark),
         "locale" to WStr(formatter.locale.toLanguageTag()), "currency" to WStr(formatter.currency),
         "reducedMotion" to WBool.of(reducedMotion), "fontScale" to WNum.of(fontScale),
+        "isWidget" to WBool.of(widgetSize != null),
+        "widgetSize" to (widgetSize?.let { WStr(it) } ?: WNull),
     )
 
     fun block(id: String, version: Int) = WRec.of(
@@ -212,6 +216,12 @@ class Evaluator(
 
     /** The root node, or null when there is none or it doesn't evaluate to a node. */
     fun root(): WNode? = program.root?.let { binding(it) as? WNode }
+
+    /** Dedicated home-screen `widget` binding if declared, otherwise falls back to [root]. */
+    fun widgetRoot(): WNode? {
+        val w = if ("widget" in program.bindings) binding("widget") as? WNode else null
+        return w ?: root()
+    }
 
     fun charge(n: Int = 1) {
         steps += n

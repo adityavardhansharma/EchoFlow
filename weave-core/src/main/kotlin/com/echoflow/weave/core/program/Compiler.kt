@@ -196,6 +196,7 @@ object Compiler {
 
     private val ID = Regex("[a-z][a-z0-9_]{0,31}")
     private val SIZES = setOf("inline", "card", "wide", "full")
+    private val WIDGET_STYLES = setOf("glass", "oled", "dot", "editorial", "adaptive")
 
     private fun header(h: HeaderStmt?, diags: MutableList<Diagnostic>): Header {
         if (h == null) return Header()
@@ -205,6 +206,7 @@ object Compiler {
         var icon: String? = null
         var keep = false
         var tier: Int? = null
+        var widgetStyle: String? = null
         for ((k, v) in h.attrs) {
             val value = (v as? Lit)?.value
             val text = when {
@@ -222,9 +224,10 @@ object Compiler {
                 "icon" -> icon = text
                 "keep" -> keep = text == "true"
                 "tier" -> tier = text?.toDoubleOrNull()?.toInt()
+                "widgetStyle" -> if (text in WIDGET_STYLES) widgetStyle = text else diags += Diag.unknownArg(v.span, "@weave", "widgetStyle: $text")
                 else -> diags += Diag.unknownArg(v.span, "@weave", k)
             }
         }
-        return Header(h.version, id, title, size, icon, keep, tier, h)
+        return Header(h.version, id, title, size, icon, keep, tier, widgetStyle, h)
     }
 }

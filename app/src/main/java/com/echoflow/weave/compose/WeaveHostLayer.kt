@@ -9,6 +9,7 @@ import android.provider.CalendarContract
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Toast
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -127,6 +128,9 @@ fun WeaveHostLayer(
         if (scripts != scriptsSeen) { scriptsSeen = scripts; runtime.redrawAll() }
     }
     runtime.onLibraryChanged = { com.echoflow.weave.widget.WeaveWidgets.redrawSoon(context.applicationContext) }
+    runtime.onChatBlockEdited = { chatId, blockId, newSource, newTitle, resetStates ->
+        com.echoflow.weave.widget.WeaveWidgets.enqueueLinkedChatEdit(context.applicationContext, chatId, blockId, newSource, newTitle, resetStates)
+    }
     val host = remember(runtime) {
         object : WeaveHost {
             override fun perform(block: WeaveBlockController, effect: HostEffect) {

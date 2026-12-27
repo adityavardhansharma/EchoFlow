@@ -52,6 +52,9 @@ class WeaveRuntime(
     /** Called with a kept block's id after its source, state or lazy parts are written: its widget redraws (05 §16.4). */
     var onLibraryChanged: (libraryId: String) -> Unit = {}
 
+    /** Called after a chat `weave edit` is accepted so live-linked pinned widgets update immediately. */
+    var onChatBlockEdited: (chatId: String, blockId: String, newSource: String, newTitle: String?, resetStates: Set<String>) -> Unit = { _, _, _, _, _ -> }
+
     /** "Script functions" (03 §10.12): read on every `js fn` call, so turning it off applies at once. */
     @Volatile var scriptsEnabled: () -> Boolean = { true }
 
@@ -78,6 +81,11 @@ class WeaveRuntime(
     /** A widget wrote a kept block's state: an open Library copy takes it, so its next save keeps it. */
     private fun reloadLibrary(libraryId: String, stateJson: String) {
         controllers.values.filter { it.messageId == LIBRARY + libraryId }.forEach { it.reloadState(stateJson) }
+    }
+
+    /** A linked chat edit updated a kept block's source/state: an open Library copy reloads its program and state. */
+    private fun reloadLibrarySource(libraryId: String, source: String, stateJson: String) {
+        controllers.values.filter { it.messageId == LIBRARY + libraryId }.forEach { it.reloadLibraryRow(source, stateJson) }
     }
 
     private val controllers = object : LinkedHashMap<String, WeaveBlockController>(16, 0.75f, true) {
@@ -241,18 +249,54 @@ class WeaveRuntime(
         } else dao.get(messageId, blockKey)
     }
 
-    /** "Keep in Library" (01 §23.5): source and state of the current version. */
-    fun keep(controller: WeaveBlockController) {
-        val p = controller.program ?: return
-        val s = controller.session ?: return
+    /** "Keep in Library" (01 §23.5): source and state of the current version (preserving widget state when updating an existing linked row). */
+    fun keep(controller: WeaveBlockController, context: android.content.Context? = null): String? {
+        val p = controller.program ?: return null
+        val s = controller.session ?: return null
         val now = System.currentTimeMillis()
-        val row = com.echoflow.weave.runtime.storage.WeaveLibraryRow(
-            id = java.util.UUID.randomUUID().toString(), title = p.header.title ?: "Block", icon = p.header.icon ?: "widgets",
-            // generated lazy parts go with it: the Library has no model to make them again
-            source = controller.source(), stateJson = StateCodec.encodeState(p, s.state), lazyJson = controller.lazyJson(), pinnedWidgetId = null,
-            createdAt = now, updatedAt = now,
-        )
-        writes.launch { library.upsert(row) }
+        val chatId = controller.chatId
+        val blockId = controller.blockId
+        val appCtx = context?.applicationContext
+        val existingLinked = if (appCtx != null && chatId != null && blockId != null) {
+            com.echoflow.weave.widget.WeaveWidgets.linkedLibraryIds(appCtx, chatId, blockId).firstOrNull()
+        } else null
+        val id = existingLinked ?: java.util.UUID.randomUUID().toString()
+        val source = controller.source()
+        val title = p.header.title ?: "Block"
+        val icon = p.header.icon ?: "widgets"
+        val encodedState = StateCodec.encodeState(p, s.state)
+        val lazyJson = controller.lazyJson()
+        writes.launch {
+            com.echoflow.weave.widget.WeaveWidgets.lock(id).withLock {
+                val existing = if (existingLinked != null) library.get(id) else null
+                val row = if (existing != null) {
+                    existing.copy(
+                        title = title,
+                        icon = icon,
+                        source = source,
+                        lazyJson = lazyJson,
+                        updatedAt = now,
+                    )
+                } else {
+                    com.echoflow.weave.runtime.storage.WeaveLibraryRow(
+                        id = id,
+                        title = title,
+                        icon = icon,
+                        source = source,
+                        stateJson = encodedState,
+                        lazyJson = lazyJson,
+                        pinnedWidgetId = null,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                }
+                library.upsert(row)
+                if (appCtx != null && chatId != null && blockId != null) {
+                    com.echoflow.weave.widget.WeaveWidgets.linkChatBlock(appCtx, chatId, blockId, id)
+                }
+            }
+        }
+        return id
     }
 
     fun observeLibrary() = library.observeAll()
@@ -365,6 +409,7 @@ class WeaveRuntime(
             }
         }
         liveCtl?.applyEdit(r, row.version + 1, fired)
+        onChatBlockEdited(chatId, targetId, source, r.program.header.title, r.resetStates)
         // stored copies of this chat's rows are now stale: reload them, and let readers of the
         // edited block's exports re-evaluate
         forgetStored(chatId)
@@ -405,6 +450,13 @@ class WeaveRuntime(
         fun libraryStateWritten(libraryId: String, stateJson: String) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 synchronized(LIVE) { LIVE.toList() }.forEach { it.reloadLibrary(libraryId, stateJson) }
+            }
+        }
+
+        /** Called after a linked chat edit updates a kept block's source/state; delivered on the main thread. */
+        fun libraryRowUpdated(libraryId: String, source: String, stateJson: String) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                synchronized(LIVE) { LIVE.toList() }.forEach { it.reloadLibrarySource(libraryId, source, stateJson) }
             }
         }
         private const val ARCHIVED = "#version:"

@@ -438,6 +438,31 @@ class WeaveBlockController internal constructor(
         version++
     }
 
+    /** Takes a linked chat edit's updated source and state so an open Library copy stays synced. */
+    fun reloadLibraryRow(source: String, stateJson: String) {
+        saveJob?.cancel()
+        row = row?.copy(source = source, stateJson = stateJson)
+        lastBody = source
+        lastComplete = true
+        val next = com.echoflow.weave.core.program.Compiler.compile(source, runtime.catalog)
+        val s = session
+        if (s != null) {
+            val wasAppeared = s.hasAppeared
+            program = next
+            val created = Session(next, s.ctx, runtime.catalog)
+            runCatching { created.restore(StateCodec.decodeState(next, stateJson, created.ctx.formatter)) }
+            if (wasAppeared) {
+                created.markAppeared()
+                runCatching { created.appear() }
+            }
+            session = created
+            version++
+            afterEvent()
+        } else {
+            publish(next)
+        }
+    }
+
     fun flush() {
         saveJob?.cancel()
         row?.let { save(it) }

@@ -259,6 +259,7 @@ on appear -> action            on every(5s) when ${'$'}running -> action"""
         val sb = StringBuilder(RULES)
         if (tier >= 2 && c.action("ai") != null) {
             sb.append("\n- For self-contained AI tools (translator, writer, tutor, analyzer, quiz/flashcard generator), call `!ai(prompt, into: \$var)` so results stream or fill state inside the block. Never use `!say` for in-app work; reserve `!say` only for handing back to the main chat.")
+            sb.append("\n- For blocks great as home-screen widgets (trackers, dashboards, briefings, habit grids), you may set `widgetStyle: glass|oled|dot|editorial|adaptive` in the header and optionally declare a compact `widget = ...` view reading `device.widgetSize` (`small`, `wide`, `tall`, `large`).")
         }
         if (tier >= 3 && c.action("ask") != null && c.function("lazy") != null) {
             sb.append("\n- Use !ask only for changes that need you (new content, new search); compute everything else locally.")

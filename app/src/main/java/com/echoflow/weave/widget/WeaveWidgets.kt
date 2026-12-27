@@ -17,9 +17,18 @@ import com.echoflow.weave.core.eval.Session
 import com.echoflow.weave.core.eval.WRec
 import com.echoflow.weave.core.program.Compiler
 import com.echoflow.weave.core.program.StateCodec
+import com.echoflow.weave.core.widget.WidgetSizeClass
+import com.echoflow.weave.core.widget.WidgetStyle
 import com.echoflow.weave.runtime.storage.WeaveLibraryRow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.asCoroutineDispatcher
 
 /**
  * Home-screen widgets for kept blocks (05 §16): which block each widget shows, pinning, the
@@ -129,17 +138,49 @@ object WeaveWidgets {
     }
 
     /**
-     * The tools a kept block's queries call. Read from the source as well as by evaluating it once
-     * with no query results, so a query that is only reached after another one answers (a
-     * `web.read` of a search's URL) is offered too.
+     * Exact background capabilities requested by [source], evaluated across all responsive
+     * [WidgetSizeClass] views + canonical parsed program so variable-named and size-branched
+     * queries are discovered accurately without over-granting.
+     */
+    fun requestedBackgroundTools(source: String): Set<String> {
+        val tools = LinkedHashSet<String>()
+        val canonical = runCatching {
+            val program = Compiler.compile(source, BuiltinCatalog)
+            val baseSession = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
+            baseSession.nodes()
+            for (sc in WidgetSizeClass.entries) {
+                val ws = Session(program, EvalContext(widgetSize = sc.id, queryValue = { _, tool, _, _ -> tools += tool; null }))
+                ws.widgetRoot()
+            }
+            program.print(BuiltinCatalog)
+        }.getOrDefault(source)
+        val combined = "$source\n$canonical"
+        Regex("""\bquery\s*\(\s*"([A-Za-z_.]+)"""").findAll(combined).forEach { m ->
+            val name = m.groupValues[1]
+            if (name in WidgetRefresh.TOOLS) tools += name
+        }
+        if (Regex("""!ai\s*\(""").containsMatchIn(combined)) tools += "ai.refresh"
+        return tools.filter { it in WidgetRefresh.TOOLS }.toSet()
+    }
+
+    /**
+     * The tools a kept block's queries call, evaluated across `root` and every responsive `widget`
+     * size class plus canonical source fallback.
      */
     fun queryTools(row: WeaveLibraryRow): Set<String> = runCatching {
         val tools = LinkedHashSet<String>()
-        Regex("""\bquery\(\s*"([A-Za-z_.]+)"""").findAll(row.source).forEach { tools += it.groupValues[1] }
         val program = Compiler.compile(row.source, BuiltinCatalog)
+        val canonical = program.print(BuiltinCatalog)
+        Regex("""\bquery\s*\(\s*"([A-Za-z_.]+)"""").findAll("${row.source}\n$canonical").forEach { tools += it.groupValues[1] }
+        val state = StateCodec.decodeState(program, row.stateJson)
         val session = Session(program, EvalContext(queryValue = { _, tool, _, _ -> tools += tool; null }))
-        session.restore(StateCodec.decodeState(program, row.stateJson))
+        session.restore(state)
         session.nodes()
+        for (sc in WidgetSizeClass.entries) {
+            val ws = Session(program, EvalContext(widgetSize = sc.id, queryValue = { _, tool, _, _ -> tools += tool; null }))
+            ws.restore(state)
+            ws.widgetRoot()
+        }
         tools.filter { it in WidgetRefresh.TOOLS }.toSet()
     }.getOrDefault(emptySet())
 
@@ -150,6 +191,108 @@ object WeaveWidgets {
 
     fun saveQueryCache(context: Context, libraryId: String, cache: WRec) {
         prefs(context).edit().putString("q:$libraryId", StateCodec.encode(cache)).apply()
+    }
+
+    // ---- modern non-M3 widget style & local pager state ------------------------------------------
+
+    /** Resolves the user's chosen visual style for [libraryId], falling back to the block header hint or GLASS. */
+    fun styleFor(context: Context, libraryId: String, headerStyleHint: String? = null): WidgetStyle {
+        val saved = prefs(context).getString("style:$libraryId", null)
+        return WidgetStyle.fromId(saved ?: headerStyleHint)
+    }
+
+    fun setStyle(context: Context, libraryId: String, style: WidgetStyle) {
+        prefs(context).edit().putString("style:$libraryId", style.id).apply()
+        redrawSoon(context)
+    }
+
+    fun pagerIndex(context: Context, libraryId: String, key: String): Int =
+        prefs(context).getInt("page:$libraryId:$key", 0).coerceAtLeast(0)
+
+    fun stepPager(context: Context, libraryId: String, key: String, delta: Int, count: Int): Int {
+        if (count <= 1) return 0
+        val cur = pagerIndex(context, libraryId, key)
+        val next = ((cur + delta) % count + count) % count
+        prefs(context).edit().putInt("page:$libraryId:$key", next).apply()
+        return next
+    }
+
+    // ---- live-linked chat edits → pinned widgets -------------------------------------------------
+
+    /** Links a chat block `(chatId, blockId)` to a kept [libraryId] so later `weave edit`s sync live to its widgets. */
+    fun linkChatBlock(context: Context, chatId: String, blockId: String, libraryId: String) {
+        val key = "link:$chatId:$blockId"
+        val cur = linkedLibraryIds(context, chatId, blockId).toMutableSet()
+        cur += libraryId
+        prefs(context).edit().putString(key, cur.sorted().joinToString(",")).apply()
+    }
+
+    fun linkedLibraryIds(context: Context, chatId: String, blockId: String): Set<String> =
+        prefs(context).getString("link:$chatId:$blockId", null)
+            ?.split(',')?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
+    /** Process-scoped single-threaded scope preserving exact acceptance order of linked chat edits even after a chat screen closes. */
+    private val editSyncScope = CoroutineScope(
+        SupervisorJob() + Executors.newSingleThreadExecutor { r ->
+            Thread(r, "weave-widget-edit-sync").apply { isDaemon = true }
+        }.asCoroutineDispatcher(),
+    )
+
+    fun enqueueLinkedChatEdit(
+        context: Context,
+        chatId: String,
+        blockId: String,
+        newSource: String,
+        newTitle: String? = null,
+        resetStates: Set<String> = emptySet(),
+    ) {
+        val appCtx = context.applicationContext
+        editSyncScope.launch {
+            runCatching {
+                syncLinkedChatEdit(appCtx, chatId, blockId, newSource, newTitle, resetStates)
+            }
+        }
+    }
+
+    /**
+     * Propagates an accepted chat `weave edit` directly to every linked kept block & pinned widget,
+     * applying any `reset` state declarations under lock so the home-screen widget stays live-synced.
+     */
+    suspend fun syncLinkedChatEdit(
+        context: Context,
+        chatId: String,
+        blockId: String,
+        newSource: String,
+        newTitle: String? = null,
+        resetStates: Set<String> = emptySet(),
+    ): Int {
+        val ids = linkedLibraryIds(context, chatId, blockId)
+        if (ids.isEmpty()) return 0
+        val dao = AppDatabase.getDatabase(context).weaveLibraryDao()
+        val now = System.currentTimeMillis()
+        var updated = 0
+        for (libId in ids) {
+            lock(libId).withLock {
+                val existing = dao.get(libId) ?: return@withLock
+                val nextStateJson = if (resetStates.isNotEmpty()) {
+                    val stored = StateCodec.decode(existing.stateJson) as? WRec
+                    if (stored != null && resetStates.any { it in stored.fields }) {
+                        StateCodec.encode(WRec(LinkedHashMap(stored.fields.filterKeys { it !in resetStates })))
+                    } else existing.stateJson
+                } else existing.stateJson
+                val next = existing.copy(
+                    source = newSource,
+                    title = newTitle?.takeIf { it.isNotBlank() } ?: existing.title,
+                    stateJson = nextStateJson,
+                    updatedAt = now,
+                )
+                dao.upsert(next)
+                com.echoflow.weave.runtime.WeaveRuntime.libraryRowUpdated(libId, newSource, nextStateJson)
+                updated++
+            }
+        }
+        if (updated > 0) redrawSoon(context)
+        return updated
     }
 
     // ---- pinning and scheduling ------------------------------------------------------------------

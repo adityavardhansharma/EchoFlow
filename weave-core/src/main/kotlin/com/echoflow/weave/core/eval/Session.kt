@@ -200,6 +200,14 @@ class Session(
         return r
     }
 
+    /** Dedicated home-screen `widget = ...` tree if present, else [root]. */
+    fun widgetRoot(): WNode? {
+        val ev = evaluator()
+        val r = ev.widgetRoot()
+        ev.diagnostics.forEach { report(it) }
+        return r
+    }
+
     fun binding(name: String): WValue {
         val ev = evaluator()
         return ev.binding(name).also { ev.diagnostics.forEach { d -> report(d) } }

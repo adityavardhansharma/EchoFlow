@@ -145,7 +145,7 @@ class CanonicalPrinter(
     companion object {
         private val WORD_OPS = setOf("and", "or", "in")
         private val IDENT = Regex("[A-Za-z_][A-Za-z0-9_]*")
-        val HEADER_ORDER = listOf("id", "title", "size", "icon", "keep", "tier")
+        val HEADER_ORDER = listOf("id", "title", "size", "icon", "keep", "tier", "widgetStyle")
 
         fun number(d: Double): String {
             if (d == Math.floor(d) && Math.abs(d) < 1e21) return BigDecimal(d).toPlainString()

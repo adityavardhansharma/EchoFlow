@@ -23,6 +23,7 @@ data class Header(
     val icon: String? = null,
     val keep: Boolean = false,
     val tier: Int? = null,
+    val widgetStyle: String? = null,
     /** The original header statement, for printing. */
     val stmt: HeaderStmt? = null,
 )
