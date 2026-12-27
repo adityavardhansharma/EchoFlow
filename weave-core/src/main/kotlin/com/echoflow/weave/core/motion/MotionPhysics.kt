@@ -64,6 +64,7 @@ data class SimBody(
  */
 class MotionPhysicsWorld {
     private val bodies = LinkedHashMap<String, SimBody>()
+    private val bodyChains = LinkedHashMap<String, List<MotionScene.Companion.GroupTransform>>()
     private var accumulator = 0.0
 
     var grabbedBodyId: String? = null
@@ -79,6 +80,7 @@ class MotionPhysicsWorld {
 
     fun clear() {
         bodies.clear()
+        bodyChains.clear()
         accumulator = 0.0
         grabbedBodyId = null
         grabVx = 0.0
@@ -89,47 +91,55 @@ class MotionPhysicsWorld {
 
     fun allBodies(): Collection<SimBody> = bodies.values
 
-    /** Syncs world bodies with the current frame's [BodyMark] declarations, preserving live motion. */
+    /** Syncs world bodies with the current frame's [BodyMark] declarations in world coordinates, preserving live motion. */
     fun sync(marks: List<MotionMark>) {
         val seen = HashSet<String>()
-        fun collect(list: List<MotionMark>) {
+        fun collect(list: List<MotionMark>, chain: List<MotionScene.Companion.GroupTransform>) {
             for (m in list) {
                 when (m) {
                     is BodyMark -> {
                         seen += m.id
+                        bodyChains[m.id] = chain
+                        val worldPos = MotionScene.applyChain(Vec2(m.x, m.y), chain)
+                        val worldScale = MotionScene.chainScale(chain)
+                        val worldR = m.r * worldScale
                         val existing = bodies[m.id]
                         if (existing == null) {
+                            val rotRad = Math.toRadians(MotionScene.chainRotateDeg(chain))
+                            val wvx = (m.vx * kotlin.math.cos(rotRad) - m.vy * kotlin.math.sin(rotRad)) * worldScale
+                            val wvy = (m.vx * kotlin.math.sin(rotRad) + m.vy * kotlin.math.cos(rotRad)) * worldScale
                             bodies[m.id] = SimBody(
                                 id = m.id,
-                                x = m.x,
-                                y = m.y,
-                                vx = m.vx,
-                                vy = m.vy,
-                                r = m.r,
+                                x = worldPos.x,
+                                y = worldPos.y,
+                                vx = wvx,
+                                vy = wvy,
+                                r = worldR,
                                 mass = m.mass,
                                 bounce = m.bounce,
                                 fixed = m.fixed,
                             )
                         } else {
-                            existing.r = m.r
+                            existing.r = worldR
                             existing.mass = m.mass
                             existing.bounce = m.bounce
                             existing.fixed = m.fixed
                             if (m.fixed) {
-                                existing.x = m.x
-                                existing.y = m.y
+                                existing.x = worldPos.x
+                                existing.y = worldPos.y
                                 existing.vx = 0.0
                                 existing.vy = 0.0
                             }
                         }
                     }
-                    is GroupMark -> collect(m.children)
+                    is GroupMark -> collect(m.children, chain + MotionScene.Companion.GroupTransform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate))
                     else -> Unit
                 }
             }
         }
-        collect(marks)
+        collect(marks, emptyList())
         bodies.keys.retainAll(seen)
+        bodyChains.keys.retainAll(seen)
         if (grabbedBodyId != null && grabbedBodyId !in bodies) grabbedBodyId = null
     }
 
@@ -398,14 +408,22 @@ class MotionPhysicsWorld {
         }
     }
 
-    /** Returns updated marks with live simulated positions applied to every [BodyMark]. */
-    fun applyToMarks(marks: List<MotionMark>): List<MotionMark> = marks.map { m ->
+    /** Returns updated marks with live simulated positions converted back into each body's local group space. */
+    fun applyToMarks(marks: List<MotionMark>): List<MotionMark> = applyWithChain(marks, emptyList())
+
+    private fun applyWithChain(marks: List<MotionMark>, chain: List<MotionScene.Companion.GroupTransform>): List<MotionMark> = marks.map { m ->
         when (m) {
             is BodyMark -> {
                 val s = bodies[m.id]
-                if (s != null) m.copy(x = s.x, y = s.y, vx = s.vx, vy = s.vy) else m
+                if (s != null) {
+                    val local = MotionScene.inverseChain(Vec2(s.x, s.y), chain)
+                    m.copy(x = local.x, y = local.y, vx = s.vx, vy = s.vy)
+                } else m
             }
-            is GroupMark -> m.copy(children = applyToMarks(m.children))
+            is GroupMark -> {
+                val nextChain = chain + MotionScene.Companion.GroupTransform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate)
+                m.copy(children = applyWithChain(m.children, nextChain))
+            }
             else -> m
         }
     }

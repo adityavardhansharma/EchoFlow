@@ -56,6 +56,7 @@ class MotionHandlesController {
     private data class TrackedHandle(
         val id: String,
         var pos: Vec2,
+        var lastDeclaredPos: Vec2,
         var scalar: Double,
         var lastSnapBucket: Long? = null,
         var pauseAutoSpinSec: Double = 0.0,
@@ -80,21 +81,26 @@ class MotionHandlesController {
         val seen = HashSet<String>()
         for ((m, chain) in collectHandlesWithChain(marks)) {
             seen += m.id
+            val declaredPos = Vec2(m.x, m.y)
             val existing = tracked[m.id]
             if (existing == null) {
                 val initScalar = initialScalar(m, view)
                 tracked[m.id] = TrackedHandle(
                     id = m.id,
-                    pos = Vec2(m.x, m.y),
+                    pos = declaredPos,
+                    lastDeclaredPos = declaredPos,
                     scalar = initScalar,
                     lastSnapBucket = m.snap?.let { round(initScalar / it).toLong() },
                     parentChain = chain,
                 )
             } else {
                 existing.parentChain = chain
-                if (activeHandleId != m.id && m.autoSpin == 0.0) {
-                    // Allow state-driven updates when not actively dragging or auto-spinning
-                    existing.pos = Vec2(m.x, m.y)
+                val declaredChanged = hypot(declaredPos.x - existing.lastDeclaredPos.x, declaredPos.y - existing.lastDeclaredPos.y) > 1e-4
+                if (declaredChanged) {
+                    existing.lastDeclaredPos = declaredPos
+                    if (activeHandleId != m.id && m.autoSpin == 0.0) {
+                        existing.pos = declaredPos
+                    }
                 }
             }
         }
@@ -135,7 +141,8 @@ class MotionHandlesController {
     /** Updates the actively dragged handle to [viewPos], applying inverse group transform, constraints, and magnetic snap. */
     fun dragTo(handle: HandleMark, viewPos: Vec2, view: ViewBox): HandleUpdate {
         val t = tracked.getOrPut(handle.id) {
-            TrackedHandle(handle.id, Vec2(handle.x, handle.y), initialScalar(handle, view))
+            val d = Vec2(handle.x, handle.y)
+            TrackedHandle(handle.id, d, d, initialScalar(handle, view))
         }
         t.pauseAutoSpinSec = 1.25
 
@@ -179,7 +186,8 @@ class MotionHandlesController {
             if (h.autoSpin == 0.0) continue
             if (activeHandleId == h.id) continue
             val t = tracked.getOrPut(h.id) {
-                TrackedHandle(h.id, Vec2(h.x, h.y), initialScalar(h, view))
+                val d = Vec2(h.x, h.y)
+                TrackedHandle(h.id, d, d, initialScalar(h, view))
             }
             if (t.pauseAutoSpinSec > 0.0) {
                 t.pauseAutoSpinSec = (t.pauseAutoSpinSec - dtSec).coerceAtLeast(0.0)

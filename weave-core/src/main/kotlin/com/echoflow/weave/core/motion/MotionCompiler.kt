@@ -154,6 +154,7 @@ object MotionCompiler {
                 stroke = word(n, "stroke") ?: "onSurface",
                 width = strokeW,
                 dashed = n.args["dashed"] == WBool.TRUE,
+                cap = word(n, "cap") ?: "round",
                 trim = trim,
                 opacity = opacity,
                 scale = scale,

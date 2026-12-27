@@ -155,6 +155,7 @@ data class LineMark(
     val stroke: String = "onSurface",
     val width: Double = 1.5,
     val dashed: Boolean = false,
+    val cap: String = "round",
     val trim: Double = 1.0,
     override val opacity: Double = 1.0,
     override val scale: Double = 1.0,
@@ -532,7 +533,7 @@ data class MotionScene(
     }
 
     companion object {
-        private data class GroupTransform(
+        internal data class GroupTransform(
             val tx: Double = 0.0,
             val ty: Double = 0.0,
             val ox: Double = 0.0,
@@ -548,7 +549,29 @@ data class MotionScene(
                 val ry = dx * kotlin.math.sin(rad) + dy * kotlin.math.cos(rad)
                 return Vec2(ox + rx + tx, oy + ry + ty)
             }
+
+            fun inverse(p: Vec2): Vec2 {
+                val dx = p.x - tx - ox
+                val dy = p.y - ty - oy
+                val rad = Math.toRadians(-rotateDeg)
+                val rx = dx * kotlin.math.cos(rad) - dy * kotlin.math.sin(rad)
+                val ry = dx * kotlin.math.sin(rad) + dy * kotlin.math.cos(rad)
+                val invScale = if (kotlin.math.abs(scale) > 1e-6) 1.0 / scale else 1.0
+                return Vec2(ox + rx * invScale, oy + ry * invScale)
+            }
         }
+
+        internal fun applyChain(p: Vec2, chain: List<GroupTransform>): Vec2 =
+            chain.foldRight(p) { t, acc -> t.apply(acc) }
+
+        internal fun inverseChain(p: Vec2, chain: List<GroupTransform>): Vec2 =
+            chain.fold(p) { acc, t -> t.inverse(acc) }
+
+        internal fun chainScale(chain: List<GroupTransform>): Double =
+            chain.fold(1.0) { acc, t -> acc * kotlin.math.abs(t.scale) }.coerceAtLeast(0.05)
+
+        internal fun chainRotateDeg(chain: List<GroupTransform>): Double =
+            chain.sumOf { it.rotateDeg }
 
         private fun transformBounds(b: Bounds, chain: List<GroupTransform>): Bounds {
             if (chain.isEmpty()) return b

@@ -94,62 +94,71 @@ class MotionParticlesEngine(seed: Long = 0x5EED1234L) {
         val dt = dtSec.coerceIn(0.0, 0.05)
         if (dt <= 0.0) return
 
-        // 1. Update trails
+        // 1. Update trails (in world coordinates so grouped marks leave trails where they are drawn)
         val seenTrails = HashSet<String>()
-        fun recordTrails(list: List<MotionMark>) {
+        fun recordTrails(list: List<MotionMark>, chain: List<MotionScene.Companion.GroupTransform>) {
             for ((idx, m) in list.withIndex()) {
                 when (m) {
                     is CircleMark -> if (m.trail > 0) {
                         val key = m.id ?: "circle#$idx"
                         seenTrails += key
-                        pushTrail(key, Vec2(m.x, m.y), m.trail)
+                        pushTrail(key, MotionScene.applyChain(Vec2(m.x, m.y), chain), m.trail)
                     }
                     is BodyMark -> if (m.trail > 0) {
                         seenTrails += m.id
-                        pushTrail(m.id, Vec2(m.x, m.y), m.trail)
+                        pushTrail(m.id, MotionScene.applyChain(Vec2(m.x, m.y), chain), m.trail)
                     }
-                    is GroupMark -> recordTrails(m.children)
+                    is GroupMark -> recordTrails(
+                        m.children,
+                        chain + MotionScene.Companion.GroupTransform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate),
+                    )
                     else -> Unit
                 }
             }
         }
-        recordTrails(marks)
+        recordTrails(marks, emptyList())
         trails.keys.retainAll(seenTrails)
 
-        // 2. Emit new particles
-        fun emitFrom(list: List<MotionMark>) {
+        // 2. Emit new particles (in world coordinates, including group rotation & scale)
+        fun emitFrom(list: List<MotionMark>, chain: List<MotionScene.Companion.GroupTransform>) {
             for ((idx, m) in list.withIndex()) {
                 when (m) {
                     is ParticlesMark -> {
+                        val worldOrigin = MotionScene.applyChain(Vec2(m.x, m.y), chain)
+                        val worldScale = MotionScene.chainScale(chain)
+                        val rotRad = Math.toRadians(MotionScene.chainRotateDeg(chain))
                         val key = m.id ?: "emit#$idx@${m.x.toInt()},${m.y.toInt()}"
                         val carry = (emitCarry[key] ?: 0.0) + m.rate * dt
                         val count = carry.toInt()
                         emitCarry[key] = carry - count
                         val spreadRad = m.spreadDeg * PI / 180.0
-                        val baseAngle = -PI * 0.5 // upward cone when spread < 360
+                        val baseAngle = -PI * 0.5 + rotRad // upward cone rotated by parent group
                         for (i in 0 until count) {
                             if (particles.size >= MAX_PARTICLES) particles.removeAt(0)
                             val angle = baseAngle + (nextRand() - 0.5) * spreadRad
-                            val spd = m.speed * (0.65 + 0.7 * nextRand())
+                            val spd = m.speed * worldScale * (0.65 + 0.7 * nextRand())
                             particles += ParticleDot(
-                                x = m.x,
-                                y = m.y,
+                                x = worldOrigin.x,
+                                y = worldOrigin.y,
                                 vx = cos(angle) * spd,
                                 vy = sin(angle) * spd,
                                 age = 0.0,
                                 life = m.life * (0.8 + 0.4 * nextRand()),
-                                gravity = m.gravity,
-                                r = m.r * (0.75 + 0.5 * nextRand()),
+                                gravity = m.gravity * worldScale,
+                                r = m.r * worldScale * (0.75 + 0.5 * nextRand()),
                                 tone = m.tone,
                             )
                         }
                     }
-                    is GroupMark -> emitFrom(m.children)
+                    is GroupMark -> emitFrom(
+                        m.children,
+                        chain + MotionScene.Companion.GroupTransform(m.tx, m.ty, m.ox, m.oy, m.scale, m.rotate),
+                    )
                     else -> Unit
                 }
             }
         }
-        emitFrom(marks)
+        emitFrom(marks, emptyList())
 
         // 3. Integrate particles & apply fields
         val it = particles.iterator()
