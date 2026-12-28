@@ -443,6 +443,7 @@ class SettingsViewModel(
                     CustomModelProvider.Enclave -> customProviderService.fetchModels(provider, apiKey = config.enclaveApiKey)
                     CustomModelProvider.Experiential -> customProviderService.fetchModels(provider, apiKey = config.experientialApiKey)
                     CustomModelProvider.Conifer -> customProviderService.fetchModels(provider, apiKey = config.coniferApiKey)
+                    CustomModelProvider.TrustedRouter -> customProviderService.fetchModels(provider, apiKey = config.trustedRouterApiKey)
                     CustomModelProvider.TensorX -> customProviderService.fetchModels(provider, apiKey = config.tensorxApiKey)
                     CustomModelProvider.Mistral -> customProviderService.fetchModels(provider, apiKey = config.mistralApiKey)
                     CustomModelProvider.Cloudflare -> customProviderService.fetchModels(
@@ -477,6 +478,7 @@ class SettingsViewModel(
                         CustomModelProvider.Enclave -> config.copy(enclaveModels = result.message)
                         CustomModelProvider.Experiential -> config.copy(experientialModels = result.message)
                         CustomModelProvider.Conifer -> config.copy(coniferModels = result.message)
+                        CustomModelProvider.TrustedRouter -> config.copy(trustedRouterModels = result.message)
                         CustomModelProvider.TensorX -> config.copy(tensorxModels = result.message)
                         CustomModelProvider.Mistral -> config.copy(
                             mistralModels = result.message,

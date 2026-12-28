@@ -124,6 +124,12 @@ data class CustomProviderConfig(
     val tensorxModel: String = "",
     val tensorxModels: String = "",
     val tensorxSelectedModels: String = "",
+    /** TrustedRouter: OpenAI-compatible gateway to many labs. */
+    val trustedRouterEnabled: Boolean = false,
+    val trustedRouterApiKey: String = "",
+    val trustedRouterModel: String = "",
+    val trustedRouterModels: String = "",
+    val trustedRouterSelectedModels: String = "",
     /**
      * Mistral: chat models from La Plateforme's OpenAI-compatible API, and the same key runs
      * Voxtral Small Transcribe 3 in Dictation instead of OpenRouter.
@@ -224,6 +230,8 @@ data class CustomProviderConfig(
         const val CONIFER_BASE_URL = "https://gateway-api.conifer.build/v1"
         const val PREFIX_TENSORX = "custom/tensorx/"
         const val TENSORX_BASE_URL = "https://api.tensorx.ai/v1"
+        const val PREFIX_TRUSTEDROUTER = "custom/trustedrouter/"
+        const val TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1"
         const val PREFIX_MISTRAL = "custom/mistral/"
         const val MISTRAL_BASE_URL = "https://api.mistral.ai/v1"
         const val PREFIX_CLOUDFLARE = "custom/cloudflare/"
@@ -242,7 +250,7 @@ data class CustomProviderModel(
     val isLocalLike: Boolean,
 )
 
-enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Neon, Conifer, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
+enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Neon, Conifer, TrustedRouter, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
 
 object CustomProviderCapabilities {
     /**
@@ -285,6 +293,19 @@ object CustomProviderCapabilities {
             payload.remove("top_p")
         }
         if (router || newGpt) payload.remove("max_tokens")?.let { payload["max_completion_tokens"] = it }
+    }
+
+    /**
+     * TrustedRouter's model list leaves `temperature` and `top_p` out of what Claude Opus 4.7 and
+     * later, OpenAI's GPT-5 and later, and its own routers accept, so those models don't get them.
+     */
+    fun dropTrustedRouterSampling(payload: MutableMap<String, in Any>, baseUrl: String, model: String) {
+        if (baseUrl.toHttpUrlOrNull()?.host != "api.trustedrouter.com") return
+        val id = model.trim().lowercase()
+        val newGpt = (GPT_MAJOR.find(id.substringAfterLast('/'))?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 5
+        if (!id.startsWith("trustedrouter/") && !newGpt && claudeSupportsSamplingParams(id)) return
+        payload.remove("temperature")
+        payload.remove("top_p")
     }
 
     private val GPT_MAJOR = Regex("""^gpt-(\d+)""")
@@ -336,6 +357,9 @@ object CustomProviderCapabilities {
 
     /** Conifer refuses, without charging, an image sent to a model that takes none. */
     fun coniferSupportsImages(model: String): Boolean = model.isNotBlank()
+
+    /** TrustedRouter is a gateway like Vercel: images go to any model, and a text-only one says so. */
+    fun trustedRouterSupportsImages(model: String): Boolean = model.isNotBlank()
 
     /**
      * Mistral's model list flags vision per model, and older dated versions of today's vision
@@ -649,6 +673,7 @@ class CustomProviderService(
         CustomProviderCapabilities.putStreamUsage(payload, baseUrl)
         CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
         CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
+        CustomProviderCapabilities.dropTrustedRouterSampling(payload, baseUrl, model)
         NeonGateway.adaptParams(payload, baseUrl, model)
         val label = if (NeonGateway.isGateway(baseUrl)) NeonGateway.LABEL else "OpenAI-compatible provider"
         val request = Request.Builder()
@@ -772,6 +797,7 @@ class CustomProviderService(
                 CustomModelProvider.Together -> fetchTogetherModels(apiKey)
                 CustomModelProvider.Enclave -> fetchOpenAiStyleModels(CustomProviderConfig.ENCLAVE_BASE_URL, apiKey)
                 CustomModelProvider.Conifer -> fetchConiferModels(apiKey)
+                CustomModelProvider.TrustedRouter -> fetchTrustedRouterModels(apiKey)
                 // `/models` has no chat flag and also lists embedding and native-API models.
                 CustomModelProvider.Experiential -> fetchOpenAiStyleModels(CustomProviderConfig.EXPERIENTIAL_BASE_URL, apiKey)
                     .filterNot { id -> listOf("embed", "rerank", "tts", "whisper", "transcribe", "jev").any { it in id.lowercase() } }
@@ -903,6 +929,18 @@ class CustomProviderService(
             ProviderHttpSupport.parseConiferNonChatIds(client.fetchText(request) { code, body -> customError("Conifer Gateway", code, body) })
         }.getOrDefault(emptySet())
         return ids.filterNot { it in nonChat }
+    }
+
+    /** The chat model list is public, so the key is checked on its own first and isn't sent with the list. */
+    private fun fetchTrustedRouterModels(apiKey: String): List<String> {
+        if (apiKey.isBlank()) throw Exception("API key is missing.")
+        val keyCheck = Request.Builder()
+            .url("${CustomProviderConfig.TRUSTEDROUTER_BASE_URL}/key")
+            .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+            .get()
+            .build()
+        client.fetchText(keyCheck) { code, body -> customError("TrustedRouter", code, body) }
+        return fetchModelsFromUrl("${CustomProviderConfig.TRUSTEDROUTER_BASE_URL}/models?output_modalities=text&view=compact", apiKey = "")
     }
 
     /** Mistral flags chat and vision models in `capabilities`; its list also holds OCR, embedding and speech models. */

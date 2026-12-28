@@ -408,6 +408,8 @@ internal fun ChatSurface(
                 CustomProviderCapabilities.experientialSupportsImages(selectedModelID.removePrefix(com.echoflow.data.CustomProviderConfig.PREFIX_EXPERIENTIAL))
             selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_CONIFER) ->
                 CustomProviderCapabilities.coniferSupportsImages(selectedModelID.removePrefix(com.echoflow.data.CustomProviderConfig.PREFIX_CONIFER))
+            selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_TRUSTEDROUTER) ->
+                CustomProviderCapabilities.trustedRouterSupportsImages(selectedModelID.removePrefix(com.echoflow.data.CustomProviderConfig.PREFIX_TRUSTEDROUTER))
             selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_MISTRAL) ->
                 CustomProviderCapabilities.mistralSupportsImages(selectedModelID.removePrefix(com.echoflow.data.CustomProviderConfig.PREFIX_MISTRAL), customProviderConfig)
             selectedModelID.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_GROQ) ||

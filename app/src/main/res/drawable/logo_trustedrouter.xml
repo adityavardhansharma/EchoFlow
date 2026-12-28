@@ -1,0 +1,16 @@
+<!-- TrustedRouter's merging-lines mark. White so it sits on the provider's dark brand chip. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M1.4,7.5H6.5L11,12 M1.4,16.5H4L8.5,12 M1.4,12H22.6"
+        android:strokeWidth="2"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15.5,10.1a1.9,1.9 0,1 1,0 3.8a1.9,1.9 0,1 1,0 -3.8z" />
+</vector>

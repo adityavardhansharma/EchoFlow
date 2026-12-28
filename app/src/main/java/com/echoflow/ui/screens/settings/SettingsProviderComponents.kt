@@ -142,6 +142,7 @@ internal fun directProviderBrand(provider: CustomModelProvider): DirectProviderB
     CustomModelProvider.Enclave -> DirectProviderBrand("Enclave", "Open-weight models via Enclave's router", "Enclave API key", "auto", R.drawable.logo_compatible, MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
     CustomModelProvider.Experiential -> DirectProviderBrand("Experiential Labs", "Many labs' models through one gateway", "xpl_...", "qwen3.8-27b", R.drawable.logo_compatible, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.onTertiary)
     CustomModelProvider.Conifer -> DirectProviderBrand("Conifer Gateway", "One key for many labs, or auto to pick for you", "sk-cg-...", "auto", R.drawable.logo_conifer, Color(0xFF131413))
+    CustomModelProvider.TrustedRouter -> DirectProviderBrand("TrustedRouter", "One key for models from many labs", "sk-tr-...", "anthropic/claude-sonnet-5.6", R.drawable.logo_trustedrouter, Color(0xFF111827))
     CustomModelProvider.TensorX -> DirectProviderBrand("TensorX", "EU-based hosting for open models", "TensorX API key", "deepseek/deepseek-v4-flash-0731", R.drawable.logo_compatible, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
     CustomModelProvider.Mistral -> DirectProviderBrand("Mistral", "Chat and Voxtral dictation", "Mistral API key", "mistral-medium-latest", R.drawable.logo_mistral, Color(0xFF1A1A1A))
     CustomModelProvider.Cloudflare -> DirectProviderBrand("Cloudflare Workers AI", "Models on Cloudflare's network", "Cloudflare API token", "@cf/meta/llama-3.3-70b-instruct-fp8-fast", R.drawable.logo_compatible, Color(0xFFF38020))
@@ -661,6 +662,7 @@ internal fun directProviderEnabled(config: CustomProviderConfig, provider: Custo
     CustomModelProvider.Enclave -> config.enclaveEnabled
     CustomModelProvider.Experiential -> config.experientialEnabled
     CustomModelProvider.Conifer -> config.coniferEnabled
+    CustomModelProvider.TrustedRouter -> config.trustedRouterEnabled
     CustomModelProvider.TensorX -> config.tensorxEnabled
     CustomModelProvider.Mistral -> config.mistralEnabled
     CustomModelProvider.Cloudflare -> config.cloudflareEnabled
@@ -683,6 +685,7 @@ internal fun setDirectProviderEnabled(config: CustomProviderConfig, provider: Cu
     CustomModelProvider.Enclave -> config.copy(enclaveEnabled = enabled)
     CustomModelProvider.Experiential -> config.copy(experientialEnabled = enabled)
     CustomModelProvider.Conifer -> config.copy(coniferEnabled = enabled)
+    CustomModelProvider.TrustedRouter -> config.copy(trustedRouterEnabled = enabled)
     CustomModelProvider.TensorX -> config.copy(tensorxEnabled = enabled)
     CustomModelProvider.Mistral -> config.copy(mistralEnabled = enabled)
     CustomModelProvider.Cloudflare -> config.copy(cloudflareEnabled = enabled)
@@ -705,6 +708,7 @@ internal fun directProviderApiKey(config: CustomProviderConfig, provider: Custom
     CustomModelProvider.Enclave -> config.enclaveApiKey
     CustomModelProvider.Experiential -> config.experientialApiKey
     CustomModelProvider.Conifer -> config.coniferApiKey
+    CustomModelProvider.TrustedRouter -> config.trustedRouterApiKey
     CustomModelProvider.TensorX -> config.tensorxApiKey
     CustomModelProvider.Mistral -> config.mistralApiKey
     CustomModelProvider.Cloudflare -> config.cloudflareApiKey
@@ -727,6 +731,7 @@ internal fun setDirectProviderApiKey(config: CustomProviderConfig, provider: Cus
     CustomModelProvider.Enclave -> config.copy(enclaveApiKey = value)
     CustomModelProvider.Experiential -> config.copy(experientialApiKey = value)
     CustomModelProvider.Conifer -> config.copy(coniferApiKey = value)
+    CustomModelProvider.TrustedRouter -> config.copy(trustedRouterApiKey = value)
     CustomModelProvider.TensorX -> config.copy(tensorxApiKey = value)
     CustomModelProvider.Mistral -> config.copy(mistralApiKey = value)
     CustomModelProvider.Cloudflare -> config.copy(cloudflareApiKey = value)
@@ -749,6 +754,7 @@ internal fun directProviderManualModel(config: CustomProviderConfig, provider: C
     CustomModelProvider.Enclave -> config.enclaveModel
     CustomModelProvider.Experiential -> config.experientialModel
     CustomModelProvider.Conifer -> config.coniferModel
+    CustomModelProvider.TrustedRouter -> config.trustedRouterModel
     CustomModelProvider.TensorX -> config.tensorxModel
     CustomModelProvider.Mistral -> config.mistralModel
     CustomModelProvider.Cloudflare -> config.cloudflareModel
@@ -769,6 +775,7 @@ internal fun setDirectProviderManualModel(config: CustomProviderConfig, provider
     CustomModelProvider.Enclave -> config.copy(enclaveModel = value)
     CustomModelProvider.Experiential -> config.copy(experientialModel = value)
     CustomModelProvider.Conifer -> config.copy(coniferModel = value)
+    CustomModelProvider.TrustedRouter -> config.copy(trustedRouterModel = value)
     CustomModelProvider.TensorX -> config.copy(tensorxModel = value)
     CustomModelProvider.Mistral -> config.copy(mistralModel = value)
     CustomModelProvider.Cloudflare -> config.copy(cloudflareModel = value)
@@ -789,6 +796,7 @@ internal fun directProviderAvailableModels(config: CustomProviderConfig, provide
     CustomModelProvider.Enclave -> config.enclaveModels
     CustomModelProvider.Experiential -> config.experientialModels
     CustomModelProvider.Conifer -> config.coniferModels
+    CustomModelProvider.TrustedRouter -> config.trustedRouterModels
     CustomModelProvider.TensorX -> config.tensorxModels
     CustomModelProvider.Mistral -> config.mistralModels
     CustomModelProvider.Cloudflare -> config.cloudflareModels
@@ -809,6 +817,7 @@ internal fun directProviderSelectedModels(config: CustomProviderConfig, provider
     CustomModelProvider.Enclave -> config.enclaveSelectedModels
     CustomModelProvider.Experiential -> config.experientialSelectedModels
     CustomModelProvider.Conifer -> config.coniferSelectedModels
+    CustomModelProvider.TrustedRouter -> config.trustedRouterSelectedModels
     CustomModelProvider.TensorX -> config.tensorxSelectedModels
     CustomModelProvider.Mistral -> config.mistralSelectedModels
     CustomModelProvider.Cloudflare -> config.cloudflareSelectedModels
@@ -829,6 +838,7 @@ internal fun setDirectProviderSelectedModels(config: CustomProviderConfig, provi
     CustomModelProvider.Enclave -> config.copy(enclaveSelectedModels = value)
     CustomModelProvider.Experiential -> config.copy(experientialSelectedModels = value)
     CustomModelProvider.Conifer -> config.copy(coniferSelectedModels = value)
+    CustomModelProvider.TrustedRouter -> config.copy(trustedRouterSelectedModels = value)
     CustomModelProvider.TensorX -> config.copy(tensorxSelectedModels = value)
     CustomModelProvider.Mistral -> config.copy(mistralSelectedModels = value)
     CustomModelProvider.Cloudflare -> config.copy(cloudflareSelectedModels = value)
@@ -851,7 +861,7 @@ internal fun directProviderAttachmentText(provider: CustomModelProvider): String
     CustomModelProvider.Cerebras -> "Images are available for Cerebras Gemma models. GPT OSS and GLM models are text-only; PDFs are off."
     CustomModelProvider.Sarvam -> "GLM 5.3 Flash, Gemma 4 31B, and DeepSeek V4.1 Flash take images. The other Sarvam models are text-only — documents are parsed on-device and sent as text. Your key also enables Saaras v4 in Dictation."
     CustomModelProvider.XAi -> "Images are available for Grok 4.3, 4.20, and 4.5 models. PDFs are off."
-    CustomModelProvider.Vercel, CustomModelProvider.Conifer, CustomModelProvider.Experiential ->
+    CustomModelProvider.Vercel, CustomModelProvider.Conifer, CustomModelProvider.TrustedRouter, CustomModelProvider.Experiential ->
         "Images are sent to the model you pick; the gateway reports it if that model is text-only. PDFs are off."
     CustomModelProvider.Neon ->
         "Images go to the models Neon lists as taking them. Text-only models refuse them; PDFs are off."
@@ -878,6 +888,7 @@ internal fun providerLabel(provider: CustomModelProvider): String = when (provid
     CustomModelProvider.Enclave -> "Enclave"
     CustomModelProvider.Experiential -> "Experiential Labs"
     CustomModelProvider.Conifer -> "Conifer Gateway"
+    CustomModelProvider.TrustedRouter -> "TrustedRouter"
     CustomModelProvider.TensorX -> "TensorX"
     CustomModelProvider.Mistral -> "Mistral"
     CustomModelProvider.Cloudflare -> "Cloudflare Workers AI"
