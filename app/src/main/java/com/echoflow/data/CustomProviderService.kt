@@ -940,7 +940,11 @@ class CustomProviderService(
             .get()
             .build()
         client.fetchText(keyCheck) { code, body -> customError("TrustedRouter", code, body) }
-        return fetchModelsFromUrl("${CustomProviderConfig.TRUSTEDROUTER_BASE_URL}/models?output_modalities=text&view=compact", apiKey = "")
+        val list = Request.Builder()
+            .url("${CustomProviderConfig.TRUSTEDROUTER_BASE_URL}/models?output_modalities=text&view=compact")
+            .get()
+            .build()
+        return ProviderHttpSupport.parseModelIds(client.fetchText(list) { code, body -> customError("TrustedRouter", code, body) })
     }
 
     /** Mistral flags chat and vision models in `capabilities`; its list also holds OCR, embedding and speech models. */

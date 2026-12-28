@@ -3,8 +3,14 @@ package com.echoflow.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.echoflow.ui.CustomProviderModelCatalog
+import com.echoflow.ui.SettingsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -18,6 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 class TrustedRouterProviderTest {
@@ -98,6 +105,57 @@ class TrustedRouterProviderTest {
         assertFalse(result.ok)
         assertEquals("TrustedRouter rejected the API key or request.", result.message)
         assertEquals(1, requests.size)
+    }
+
+    @Test fun `a failed model list says why, and is still asked for without the key`() = runTest {
+        val service = service { if (it.url.encodedPath == "/v1/key") 200 to """{"data":{}}""" else 429 to """{"error":{"message":"Too many requests. Try again in a minute."}}""" }
+        val result = service.fetchModels(CustomModelProvider.TrustedRouter, apiKey = "sk-tr-key")
+        assertFalse(result.ok)
+        assertEquals("Too many requests. Try again in a minute.", result.message)
+        assertNull(requests.last().header("Authorization"))
+    }
+
+    /** Fetches in Settings, saves [change] while the model list is on its way, and returns the message and what is saved after it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun fetchWhileSaving(change: CustomProviderConfig): Pair<String?, CustomProviderConfig> {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        try {
+            val repository = SettingsRepository(context).apply { saveCustomProviderConfig(config) }
+            val viewModel = settingsViewModel(repository, service {
+                if (it.url.encodedPath == "/v1/models") repository.saveCustomProviderConfig(change)
+                200 to """{"data":[{"id":"$glm"}]}"""
+            })
+            viewModel.fetchCustomProviderModels(CustomModelProvider.TrustedRouter, config)
+            val message = viewModel.customProviderFetchMessage.first { it != null }
+            return message to SettingsRepository(context).getCustomProviderConfigDirect()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun settingsViewModel(repository: SettingsRepository, service: CustomProviderService): SettingsViewModel {
+        val localModels = object : LocalModelDao by dao<LocalModelDao>() {
+            override suspend fun getAllLocalModelsSync() = emptyList<LocalModel>()
+        }
+        return SettingsViewModel(repository, dao(), localModels, ModelDownloadManager(context, localModels), dao(), dao(), dao(), dao(), dao(), dao())
+            .also { ReflectionHelpers.setField(it, "customProviderService", service) }
+    }
+
+    private inline fun <reified T : Any> dao(): T = ReflectionHelpers.createDeepProxy(T::class.java)
+
+    @Test fun `Fetch keeps settings that were saved while it ran`() = runTest {
+        val (message, saved) = fetchWhileSaving(config.copy(trustedRouterEnabled = false, coniferApiKey = "conifer-key"))
+        assertEquals("Fetched 1 models.", message)
+        assertEquals(glm, saved.trustedRouterModels)
+        assertFalse(saved.trustedRouterEnabled)
+        assertEquals("conifer-key", saved.coniferApiKey)
+    }
+
+    @Test fun `Fetch drops the models of a key that was replaced while it ran`() = runTest {
+        val (message, saved) = fetchWhileSaving(config.copy(trustedRouterApiKey = "sk-tr-new"))
+        assertEquals("The TrustedRouter key changed during the fetch. Fetch the models again.", message)
+        assertEquals("sk-tr-new", saved.trustedRouterApiKey)
+        assertEquals("", saved.trustedRouterModels)
     }
 
     @Test fun `chat goes to TrustedRouter with its own key`() = runTest {

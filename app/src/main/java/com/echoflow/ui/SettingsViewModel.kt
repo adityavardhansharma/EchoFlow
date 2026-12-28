@@ -460,6 +460,12 @@ class SettingsViewModel(
                         apiKey = config.openAiCompatibleApiKey,
                     )
                 }
+                // The settings can be saved again while a request runs.
+                val current = customProviderConfig.value
+                if (provider == CustomModelProvider.TrustedRouter && current.trustedRouterApiKey != config.trustedRouterApiKey.trim()) {
+                    _customProviderFetchMessage.value = "The TrustedRouter key changed during the fetch. Fetch the models again."
+                    return@launch
+                }
                 if (result.ok) {
                     val updated = when (provider) {
                         CustomModelProvider.OpenAi -> config.copy(openAiModels = result.message)
@@ -478,7 +484,7 @@ class SettingsViewModel(
                         CustomModelProvider.Enclave -> config.copy(enclaveModels = result.message)
                         CustomModelProvider.Experiential -> config.copy(experientialModels = result.message)
                         CustomModelProvider.Conifer -> config.copy(coniferModels = result.message)
-                        CustomModelProvider.TrustedRouter -> config.copy(trustedRouterModels = result.message)
+                        CustomModelProvider.TrustedRouter -> current.copy(trustedRouterModels = result.message)
                         CustomModelProvider.TensorX -> config.copy(tensorxModels = result.message)
                         CustomModelProvider.Mistral -> config.copy(
                             mistralModels = result.message,
