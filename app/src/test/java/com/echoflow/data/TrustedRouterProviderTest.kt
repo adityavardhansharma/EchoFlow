@@ -38,6 +38,7 @@ class TrustedRouterProviderTest {
         trustedRouterApiKey = "sk-tr-key",
         trustedRouterModel = sonnet,
         trustedRouterSelectedModels = "$sonnet\n$glm",
+        trustedRouterModels = "",
     )
 
     private val requests = mutableListOf<Request>()
