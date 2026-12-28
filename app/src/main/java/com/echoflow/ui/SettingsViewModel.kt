@@ -443,6 +443,7 @@ class SettingsViewModel(
                     CustomModelProvider.Enclave -> customProviderService.fetchModels(provider, apiKey = config.enclaveApiKey)
                     CustomModelProvider.Experiential -> customProviderService.fetchModels(provider, apiKey = config.experientialApiKey)
                     CustomModelProvider.Conifer -> customProviderService.fetchModels(provider, apiKey = config.coniferApiKey)
+                    CustomModelProvider.TrustedRouter -> customProviderService.fetchModels(provider, apiKey = config.trustedRouterApiKey)
                     CustomModelProvider.TensorX -> customProviderService.fetchModels(provider, apiKey = config.tensorxApiKey)
                     CustomModelProvider.Mistral -> customProviderService.fetchModels(provider, apiKey = config.mistralApiKey)
                     CustomModelProvider.Cloudflare -> customProviderService.fetchModels(
@@ -458,6 +459,12 @@ class SettingsViewModel(
                         baseUrl = config.openAiBaseUrl,
                         apiKey = config.openAiCompatibleApiKey,
                     )
+                }
+                // The settings can be saved again while a request runs.
+                val current = customProviderConfig.value
+                if (provider == CustomModelProvider.TrustedRouter && current.trustedRouterApiKey != config.trustedRouterApiKey.trim()) {
+                    _customProviderFetchMessage.value = "The TrustedRouter key changed during the fetch. Fetch the models again."
+                    return@launch
                 }
                 if (result.ok) {
                     val updated = when (provider) {
@@ -477,6 +484,7 @@ class SettingsViewModel(
                         CustomModelProvider.Enclave -> config.copy(enclaveModels = result.message)
                         CustomModelProvider.Experiential -> config.copy(experientialModels = result.message)
                         CustomModelProvider.Conifer -> config.copy(coniferModels = result.message)
+                        CustomModelProvider.TrustedRouter -> current.copy(trustedRouterModels = result.message)
                         CustomModelProvider.TensorX -> config.copy(tensorxModels = result.message)
                         CustomModelProvider.Mistral -> config.copy(
                             mistralModels = result.message,

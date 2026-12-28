@@ -185,6 +185,7 @@ internal const val PageCustomProviderTogether = "custom_provider_together"
 internal const val PageCustomProviderEnclave = "custom_provider_enclave"
 internal const val PageCustomProviderExperiential = "custom_provider_experiential"
 internal const val PageCustomProviderConifer = "custom_provider_conifer"
+internal const val PageCustomProviderTrustedRouter = "custom_provider_trustedrouter"
 internal const val PageCustomProviderTensorX = "custom_provider_tensorx"
 internal const val PageCustomProviderMistral = "custom_provider_mistral"
 internal const val PageCustomProviderCloudflare = "custom_provider_cloudflare"
@@ -213,7 +214,7 @@ internal fun settingsParentPage(page: String): String? = if (page.startsWith(Pag
     PageWeaveLibrary -> PageIntelligentUi
     PageCustomProviderOpenAi, PageCustomProviderClaude, PageCustomProviderGemini,
     PageCustomProviderCerebras, PageCustomProviderSarvam, PageCustomProviderXAi, PageCustomProviderVercel, PageCustomProviderNeon,
-    PageCustomProviderGroq, PageCustomProviderTogether, PageCustomProviderEnclave, PageCustomProviderExperiential, PageCustomProviderConifer, PageCustomProviderTensorX, PageCustomProviderMistral, PageCustomProviderCloudflare,
+    PageCustomProviderGroq, PageCustomProviderTogether, PageCustomProviderEnclave, PageCustomProviderExperiential, PageCustomProviderConifer, PageCustomProviderTrustedRouter, PageCustomProviderTensorX, PageCustomProviderMistral, PageCustomProviderCloudflare,
     PageCustomProviderDeepgram, PageCustomProviderElevenLabs,
     -> PageCustomProviderCloud
     else -> PageHome
@@ -326,6 +327,7 @@ fun SettingsScreen(
             PageCustomProviderEnclave -> DirectCloudBrandPage(viewModel, CustomModelProvider.Enclave, onBack = navigateBack)
             PageCustomProviderExperiential -> DirectCloudBrandPage(viewModel, CustomModelProvider.Experiential, onBack = navigateBack)
             PageCustomProviderConifer -> DirectCloudBrandPage(viewModel, CustomModelProvider.Conifer, onBack = navigateBack)
+            PageCustomProviderTrustedRouter -> DirectCloudBrandPage(viewModel, CustomModelProvider.TrustedRouter, onBack = navigateBack)
             PageCustomProviderTensorX -> DirectCloudBrandPage(viewModel, CustomModelProvider.TensorX, onBack = navigateBack)
             PageCustomProviderMistral -> DirectCloudBrandPage(viewModel, CustomModelProvider.Mistral, onBack = navigateBack)
             PageCustomProviderCloudflare -> DirectCloudBrandPage(viewModel, CustomModelProvider.Cloudflare, onBack = navigateBack)

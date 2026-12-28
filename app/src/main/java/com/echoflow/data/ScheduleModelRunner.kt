@@ -139,6 +139,7 @@ class ScheduleModelRunner(private val context: Context) {
             CustomProviderConfig.PREFIX_ENCLAVE to "enclave",
             CustomProviderConfig.PREFIX_EXPERIENTIAL to "experiential",
             CustomProviderConfig.PREFIX_CONIFER to "conifer",
+            CustomProviderConfig.PREFIX_TRUSTEDROUTER to "trustedrouter",
             CustomProviderConfig.PREFIX_TENSORX to "tensorx",
             CustomProviderConfig.PREFIX_MISTRAL to "mistral",
             CustomProviderConfig.PREFIX_CLOUDFLARE to "cloudflare",
