@@ -444,6 +444,7 @@ class SettingsViewModel(
                     CustomModelProvider.Experiential -> customProviderService.fetchModels(provider, apiKey = config.experientialApiKey)
                     CustomModelProvider.Conifer -> customProviderService.fetchModels(provider, apiKey = config.coniferApiKey)
                     CustomModelProvider.TrustedRouter -> customProviderService.fetchModels(provider, apiKey = config.trustedRouterApiKey)
+                    CustomModelProvider.AiApiNetwork -> customProviderService.fetchModels(provider, apiKey = config.aiApiNetworkApiKey)
                     CustomModelProvider.TensorX -> customProviderService.fetchModels(provider, apiKey = config.tensorxApiKey)
                     CustomModelProvider.Mistral -> customProviderService.fetchModels(provider, apiKey = config.mistralApiKey)
                     CustomModelProvider.Cloudflare -> customProviderService.fetchModels(
@@ -466,6 +467,10 @@ class SettingsViewModel(
                     _customProviderFetchMessage.value = "The TrustedRouter key changed during the fetch. Fetch the models again."
                     return@launch
                 }
+                if (provider == CustomModelProvider.AiApiNetwork && current.aiApiNetworkApiKey != config.aiApiNetworkApiKey.trim()) {
+                    _customProviderFetchMessage.value = "The AI API (aiapi.network) key changed during the fetch. Fetch the models again."
+                    return@launch
+                }
                 if (result.ok) {
                     val updated = when (provider) {
                         CustomModelProvider.OpenAi -> config.copy(openAiModels = result.message)
@@ -485,6 +490,7 @@ class SettingsViewModel(
                         CustomModelProvider.Experiential -> config.copy(experientialModels = result.message)
                         CustomModelProvider.Conifer -> config.copy(coniferModels = result.message)
                         CustomModelProvider.TrustedRouter -> current.copy(trustedRouterModels = result.message)
+                        CustomModelProvider.AiApiNetwork -> current.copy(aiApiNetworkModels = result.message)
                         CustomModelProvider.TensorX -> config.copy(tensorxModels = result.message)
                         CustomModelProvider.Mistral -> config.copy(
                             mistralModels = result.message,

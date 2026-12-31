@@ -134,6 +134,7 @@ internal class CustomProviderToolStreamer(
             CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
             CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
             CustomProviderCapabilities.dropTrustedRouterSampling(payload, baseUrl, model)
+            CustomProviderCapabilities.dropAiApiNetworkSampling(payload, baseUrl, model)
             NeonGateway.adaptParams(payload, baseUrl, model)
             val request = Request.Builder()
                 .url(joinUrl(baseUrl, "chat/completions"))

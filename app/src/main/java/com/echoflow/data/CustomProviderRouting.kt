@@ -21,6 +21,7 @@ object CustomProviderRouting {
         "experiential" to CustomProviderConfig.PREFIX_EXPERIENTIAL,
         "conifer" to CustomProviderConfig.PREFIX_CONIFER,
         "trustedrouter" to CustomProviderConfig.PREFIX_TRUSTEDROUTER,
+        "aiapi-network" to CustomProviderConfig.PREFIX_AIAPI_NETWORK,
         "tensorx" to CustomProviderConfig.PREFIX_TENSORX,
         "mistral" to CustomProviderConfig.PREFIX_MISTRAL,
         "cloudflare" to CustomProviderConfig.PREFIX_CLOUDFLARE,
@@ -49,6 +50,7 @@ object CustomProviderRouting {
         "experiential" -> CustomProviderCapabilities.experientialSupportsImages(model)
         "conifer" -> CustomProviderCapabilities.coniferSupportsImages(model)
         "trustedrouter" -> CustomProviderCapabilities.trustedRouterSupportsImages(model)
+        "aiapi-network" -> CustomProviderCapabilities.aiApiNetworkSupportsImages(model)
         "mistral" -> CustomProviderCapabilities.mistralSupportsImages(model, config)
         in openModelHosts -> CustomProviderCapabilities.openModelSupportsImages(model)
         "ollama" -> config.ollamaImagesEnabled
@@ -99,6 +101,7 @@ object CustomProviderRouting {
             "experiential" -> (cloud && config.experientialEnabled) to "Experiential Labs"
             "conifer" -> (cloud && config.coniferEnabled) to "Conifer Gateway"
             "trustedrouter" -> (cloud && config.trustedRouterEnabled) to "TrustedRouter"
+            "aiapi-network" -> (cloud && config.aiApiNetworkEnabled) to "AI API (aiapi.network)"
             "tensorx" -> (cloud && config.tensorxEnabled) to "TensorX"
             "mistral" -> (cloud && config.mistralEnabled) to "Mistral"
             "cloudflare" -> (cloud && config.cloudflareEnabled) to "Cloudflare Workers AI"
