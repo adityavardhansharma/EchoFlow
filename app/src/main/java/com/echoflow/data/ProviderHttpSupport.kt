@@ -60,6 +60,16 @@ internal object ProviderHttpSupport {
         }.distinct()
     }
 
+    /** Ids in AI API's model list whose `type` is `text`. */
+    fun parseTextModelIds(body: String): List<String> {
+        val map = runCatching { json.fromJson(body) as? Map<*, *> }.getOrNull() ?: return emptyList()
+        val items = map["data"] as? List<*> ?: return emptyList()
+        return items.mapNotNull { item ->
+            val entry = item as? Map<*, *> ?: return@mapNotNull null
+            if (entry["type"] == "text") entry["id"] as? String else null
+        }.distinct()
+    }
+
     /** Ids in Conifer's public catalog whose `output` has no text: embedding and decision models. */
     fun parseConiferNonChatIds(body: String): Set<String> {
         val map = runCatching { json.fromJson(body) as? Map<*, *> }.getOrNull() ?: return emptySet()

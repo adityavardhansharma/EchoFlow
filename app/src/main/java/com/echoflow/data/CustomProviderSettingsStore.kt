@@ -94,6 +94,11 @@ internal class CustomProviderSettingsStore(private val prefs: SharedPreferences)
             trustedRouterModel = prefs.getString("direct_trustedrouter_model", "").orEmpty(),
             trustedRouterModels = prefs.getString("direct_trustedrouter_models", "").orEmpty(),
             trustedRouterSelectedModels = prefs.getString("direct_trustedrouter_selected_models", "").orEmpty(),
+            aiApiNetworkEnabled = prefs.getBoolean("direct_aiapi_network_enabled", false),
+            aiApiNetworkApiKey = prefs.getString("direct_aiapi_network_api_key", "").orEmpty(),
+            aiApiNetworkModel = prefs.getString("direct_aiapi_network_model", "").orEmpty(),
+            aiApiNetworkModels = prefs.getString("direct_aiapi_network_models", "").orEmpty(),
+            aiApiNetworkSelectedModels = prefs.getString("direct_aiapi_network_selected_models", "").orEmpty(),
             mistralEnabled = prefs.getBoolean("direct_mistral_enabled", false),
             mistralApiKey = prefs.getString("direct_mistral_api_key", "").orEmpty(),
             mistralModel = prefs.getString("direct_mistral_model", "").orEmpty(),
@@ -209,6 +214,11 @@ internal class CustomProviderSettingsStore(private val prefs: SharedPreferences)
             .putString("direct_trustedrouter_model", clean.trustedRouterModel)
             .putString("direct_trustedrouter_models", clean.trustedRouterModels)
             .putString("direct_trustedrouter_selected_models", clean.trustedRouterSelectedModels)
+            .putBoolean("direct_aiapi_network_enabled", clean.aiApiNetworkEnabled)
+            .putString("direct_aiapi_network_api_key", clean.aiApiNetworkApiKey)
+            .putString("direct_aiapi_network_model", clean.aiApiNetworkModel)
+            .putString("direct_aiapi_network_models", clean.aiApiNetworkModels)
+            .putString("direct_aiapi_network_selected_models", clean.aiApiNetworkSelectedModels)
             .putBoolean("direct_mistral_enabled", clean.mistralEnabled)
             .putString("direct_mistral_api_key", clean.mistralApiKey)
             .putString("direct_mistral_model", clean.mistralModel)

@@ -23,6 +23,7 @@ internal object CustomProviderModelCatalog {
         addProvider(config.cloudApisEnabled && config.experientialEnabled, config.experientialSelectedModels, config.experientialModel, CustomProviderConfig.PREFIX_EXPERIENTIAL, "Experiential Labs", false)
         addProvider(config.cloudApisEnabled && config.coniferEnabled, config.coniferSelectedModels, config.coniferModel, CustomProviderConfig.PREFIX_CONIFER, "Conifer Gateway", false)
         addProvider(config.cloudApisEnabled && config.trustedRouterEnabled, config.trustedRouterSelectedModels, config.trustedRouterModel, CustomProviderConfig.PREFIX_TRUSTEDROUTER, "TrustedRouter", false)
+        addProvider(config.cloudApisEnabled && config.aiApiNetworkEnabled, config.aiApiNetworkSelectedModels, config.aiApiNetworkModel, CustomProviderConfig.PREFIX_AIAPI_NETWORK, "AI API (aiapi.network)", false)
         addProvider(config.cloudApisEnabled && config.tensorxEnabled, config.tensorxSelectedModels, config.tensorxModel, CustomProviderConfig.PREFIX_TENSORX, "TensorX", false)
         addProvider(config.cloudApisEnabled && config.mistralEnabled, config.mistralSelectedModels, config.mistralModel, CustomProviderConfig.PREFIX_MISTRAL, "Mistral", false)
         addProvider(config.cloudApisEnabled && config.cloudflareEnabled, config.cloudflareSelectedModels, config.cloudflareModel, CustomProviderConfig.PREFIX_CLOUDFLARE, "Cloudflare Workers AI", false)

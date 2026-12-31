@@ -24,6 +24,7 @@ internal class CustomProviderFlowRouter(private val service: CustomProviderServi
         "experiential" -> service.streamOpenAiCompatible(CustomProviderConfig.EXPERIENTIAL_BASE_URL, config.experientialApiKey, model, history, prompt, params)
         "conifer" -> service.streamOpenAiCompatible(CustomProviderConfig.CONIFER_BASE_URL, config.coniferApiKey, model, history, prompt, params)
         "trustedrouter" -> service.streamOpenAiCompatible(CustomProviderConfig.TRUSTEDROUTER_BASE_URL, config.trustedRouterApiKey, model, history, prompt, params)
+        "aiapi-network" -> service.streamOpenAiCompatible(CustomProviderConfig.AIAPI_NETWORK_BASE_URL, config.aiApiNetworkApiKey, model, history, prompt, params)
         "tensorx" -> service.streamOpenAiCompatible(CustomProviderConfig.TENSORX_BASE_URL, config.tensorxApiKey, model, history, prompt, params)
         "mistral" -> service.streamOpenAiCompatible(CustomProviderConfig.MISTRAL_BASE_URL, config.mistralApiKey, model, history, prompt, params)
         "cloudflare" -> flow {
@@ -51,6 +52,7 @@ internal class CustomProviderFlowRouter(private val service: CustomProviderServi
         "experiential" -> service.streamOpenAiTools(CustomProviderConfig.EXPERIENTIAL_BASE_URL, config.experientialApiKey, model, history, prompt, params, search)
         "conifer" -> service.streamOpenAiTools(CustomProviderConfig.CONIFER_BASE_URL, config.coniferApiKey, model, history, prompt, params, search)
         "trustedrouter" -> service.streamOpenAiTools(CustomProviderConfig.TRUSTEDROUTER_BASE_URL, config.trustedRouterApiKey, model, history, prompt, params, search)
+        "aiapi-network" -> service.streamOpenAiTools(CustomProviderConfig.AIAPI_NETWORK_BASE_URL, config.aiApiNetworkApiKey, model, history, prompt, params, search)
         "tensorx" -> service.streamOpenAiTools(CustomProviderConfig.TENSORX_BASE_URL, config.tensorxApiKey, model, history, prompt, params, search)
         "mistral" -> service.streamOpenAiTools(CustomProviderConfig.MISTRAL_BASE_URL, config.mistralApiKey, model, history, prompt, params, search)
         // Workers AI supports tool calls on only a few models, and Enclave doesn't document tool

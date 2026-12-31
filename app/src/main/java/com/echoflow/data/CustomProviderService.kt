@@ -130,6 +130,12 @@ data class CustomProviderConfig(
     val trustedRouterModel: String = "",
     val trustedRouterModels: String = "",
     val trustedRouterSelectedModels: String = "",
+    /** AI API (aiapi.network): OpenAI-compatible gateway to many labs. */
+    val aiApiNetworkEnabled: Boolean = false,
+    val aiApiNetworkApiKey: String = "",
+    val aiApiNetworkModel: String = "",
+    val aiApiNetworkModels: String = "",
+    val aiApiNetworkSelectedModels: String = "",
     /**
      * Mistral: chat models from La Plateforme's OpenAI-compatible API, and the same key runs
      * Voxtral Small Transcribe 3 in Dictation instead of OpenRouter.
@@ -232,6 +238,8 @@ data class CustomProviderConfig(
         const val TENSORX_BASE_URL = "https://api.tensorx.ai/v1"
         const val PREFIX_TRUSTEDROUTER = "custom/trustedrouter/"
         const val TRUSTEDROUTER_BASE_URL = "https://api.trustedrouter.com/v1"
+        const val PREFIX_AIAPI_NETWORK = "custom/aiapi-network/"
+        const val AIAPI_NETWORK_BASE_URL = "https://api.aiapi.network/v1"
         const val PREFIX_MISTRAL = "custom/mistral/"
         const val MISTRAL_BASE_URL = "https://api.mistral.ai/v1"
         const val PREFIX_CLOUDFLARE = "custom/cloudflare/"
@@ -250,7 +258,7 @@ data class CustomProviderModel(
     val isLocalLike: Boolean,
 )
 
-enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Neon, Conifer, TrustedRouter, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
+enum class CustomModelProvider { OpenAi, Claude, Gemini, Cerebras, Sarvam, XAi, Vercel, Neon, Conifer, TrustedRouter, AiApiNetwork, Groq, Together, Enclave, Experiential, TensorX, Mistral, Cloudflare, Deepgram, ElevenLabs, Ollama, OpenAiCompatible }
 
 object CustomProviderCapabilities {
     /**
@@ -308,6 +316,16 @@ object CustomProviderCapabilities {
         payload.remove("top_p")
     }
 
+    /** Newer Claude models and OpenAI's GPT-5 and later reject `temperature` / `top_p`, so AI API isn't sent them for those. */
+    fun dropAiApiNetworkSampling(payload: MutableMap<String, in Any>, baseUrl: String, model: String) {
+        if (baseUrl.toHttpUrlOrNull()?.host != "api.aiapi.network") return
+        val id = model.trim().lowercase()
+        val newGpt = (GPT_MAJOR.find(id)?.groupValues?.get(1)?.toIntOrNull() ?: 0) >= 5
+        if (!newGpt && claudeSupportsSamplingParams(id)) return
+        payload.remove("temperature")
+        payload.remove("top_p")
+    }
+
     private val GPT_MAJOR = Regex("""^gpt-(\d+)""")
 
     fun cerebrasSupportsImages(model: String): Boolean {
@@ -360,6 +378,9 @@ object CustomProviderCapabilities {
 
     /** TrustedRouter is a gateway like Vercel: images go to any model, and a text-only one says so. */
     fun trustedRouterSupportsImages(model: String): Boolean = model.isNotBlank()
+
+    /** AI API is a gateway like Vercel: images go to any model, and a text-only one says so. */
+    fun aiApiNetworkSupportsImages(model: String): Boolean = model.isNotBlank()
 
     /**
      * Mistral's model list flags vision per model, and older dated versions of today's vision
@@ -674,6 +695,7 @@ class CustomProviderService(
         CustomProviderCapabilities.dropGatewaySampling(payload, baseUrl, model)
         CustomProviderCapabilities.adaptConiferParams(payload, baseUrl, model)
         CustomProviderCapabilities.dropTrustedRouterSampling(payload, baseUrl, model)
+        CustomProviderCapabilities.dropAiApiNetworkSampling(payload, baseUrl, model)
         NeonGateway.adaptParams(payload, baseUrl, model)
         val label = if (NeonGateway.isGateway(baseUrl)) NeonGateway.LABEL else "OpenAI-compatible provider"
         val request = Request.Builder()
@@ -798,6 +820,7 @@ class CustomProviderService(
                 CustomModelProvider.Enclave -> fetchOpenAiStyleModels(CustomProviderConfig.ENCLAVE_BASE_URL, apiKey)
                 CustomModelProvider.Conifer -> fetchConiferModels(apiKey)
                 CustomModelProvider.TrustedRouter -> fetchTrustedRouterModels(apiKey)
+                CustomModelProvider.AiApiNetwork -> fetchAiApiNetworkModels(apiKey)
                 // `/models` has no chat flag and also lists embedding and native-API models.
                 CustomModelProvider.Experiential -> fetchOpenAiStyleModels(CustomProviderConfig.EXPERIENTIAL_BASE_URL, apiKey)
                     .filterNot { id -> listOf("embed", "rerank", "tts", "whisper", "transcribe", "jev").any { it in id.lowercase() } }
@@ -945,6 +968,17 @@ class CustomProviderService(
             .get()
             .build()
         return ProviderHttpSupport.parseModelIds(client.fetchText(list) { code, body -> customError("TrustedRouter", code, body) })
+    }
+
+    /** The list also holds image, video, audio and embedding models; only the text ones can chat. */
+    private fun fetchAiApiNetworkModels(apiKey: String): List<String> {
+        if (apiKey.isBlank()) throw Exception("API key is missing.")
+        val request = Request.Builder()
+            .url("${CustomProviderConfig.AIAPI_NETWORK_BASE_URL}/models")
+            .addHeader("Authorization", "Bearer ${apiKey.trim()}")
+            .get()
+            .build()
+        return ProviderHttpSupport.parseTextModelIds(client.fetchText(request) { code, body -> customError("AI API (aiapi.network)", code, body) })
     }
 
     /** Mistral flags chat and vision models in `capabilities`; its list also holds OCR, embedding and speech models. */

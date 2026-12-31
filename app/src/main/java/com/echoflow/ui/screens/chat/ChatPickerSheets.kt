@@ -507,6 +507,7 @@ internal fun ModelRow(
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_EXPERIENTIAL) -> "Experiential Labs"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_CONIFER) -> "Conifer Gateway"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_TRUSTEDROUTER) -> "TrustedRouter"
+        modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_AIAPI_NETWORK) -> "AI API (aiapi.network)"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_TENSORX) -> "TensorX"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_MISTRAL) -> "Mistral"
         modelId.startsWith(com.echoflow.data.CustomProviderConfig.PREFIX_CLOUDFLARE) -> "Cloudflare Workers AI"

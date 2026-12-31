@@ -20,6 +20,7 @@ class CustomProviderRoutingTest {
             CustomProviderConfig.PREFIX_EXPERIENTIAL to "experiential",
             CustomProviderConfig.PREFIX_CONIFER to "conifer",
             CustomProviderConfig.PREFIX_TRUSTEDROUTER to "trustedrouter",
+            CustomProviderConfig.PREFIX_AIAPI_NETWORK to "aiapi-network",
             CustomProviderConfig.PREFIX_TENSORX to "tensorx",
             CustomProviderConfig.PREFIX_MISTRAL to "mistral",
             CustomProviderConfig.PREFIX_CLOUDFLARE to "cloudflare",

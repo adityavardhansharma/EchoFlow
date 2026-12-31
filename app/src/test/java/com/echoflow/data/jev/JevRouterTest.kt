@@ -32,6 +32,7 @@ class JevRouterTest {
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "experiential"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "tensorx"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "trustedrouter"))
+        assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "aiapi-network"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "neon"))
         assertTrue(JevRouter.isCloudChat(isLocal = false, customProvider = "mistral"))
     }

@@ -374,6 +374,7 @@ internal fun DirectCloudApisPage(viewModel: SettingsViewModel, onOpen: (String) 
         CustomModelProvider.Neon to PageCustomProviderNeon,
         CustomModelProvider.Conifer to PageCustomProviderConifer,
         CustomModelProvider.TrustedRouter to PageCustomProviderTrustedRouter,
+        CustomModelProvider.AiApiNetwork to PageCustomProviderAiApiNetwork,
         CustomModelProvider.Groq to PageCustomProviderGroq,
         CustomModelProvider.Together to PageCustomProviderTogether,
         CustomModelProvider.Enclave to PageCustomProviderEnclave,
